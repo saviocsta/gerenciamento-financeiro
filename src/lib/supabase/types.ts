@@ -176,9 +176,26 @@ export type TransactionRow = {
   status: "paid" | "pending";
   is_mandatory: boolean;
   notes: string;
+  import_batch_id: string | null;
+  dedup_hash: string | null;
   deleted_at: string | null;
   created_at: string;
   updated_at: string;
+};
+
+export type ImportBatchRow = {
+  id: string;
+  user_id: string;
+  plan_id: string;
+  format: "xlsx" | "csv" | "ofx" | "json";
+  file_name: string;
+  imported_count: number;
+  skipped_count: number;
+  duplicate_count: number;
+  status: "completed" | "undone";
+  mapping: Json;
+  created_at: string;
+  undone_at: string | null;
 };
 
 export type AuditHistoryRow = {
@@ -358,6 +375,17 @@ export type Database = {
           name: string;
         };
         Update: Partial<ScenarioRow>;
+        Relationships: [];
+      };
+      import_batches: {
+        Row: ImportBatchRow;
+        Insert: Partial<ImportBatchRow> & {
+          user_id: string;
+          plan_id: string;
+          format: ImportBatchRow["format"];
+          file_name: string;
+        };
+        Update: Partial<ImportBatchRow>;
         Relationships: [];
       };
     };
