@@ -17,16 +17,30 @@ export async function GET() {
       );
     }
 
-    const [{ data: profile, error: profileError }, { data: plans, error: plansError }] =
-      await Promise.all([
-        supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
-        supabase
-          .from("plans")
-          .select("*")
-          .eq("user_id", user.id)
-          .order("sort_order", { ascending: true })
-          .order("created_at", { ascending: true }),
-      ]);
+    const [
+      { data: profile, error: profileError },
+      { data: plans, error: plansError },
+      { data: categories },
+      { data: creditCards },
+      { data: paySchedules },
+      { data: payEvents },
+      { data: holidays },
+      { data: transactions },
+    ] = await Promise.all([
+      supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
+      supabase
+        .from("plans")
+        .select("*")
+        .eq("user_id", user.id)
+        .order("sort_order", { ascending: true })
+        .order("created_at", { ascending: true }),
+      supabase.from("categories").select("*").eq("user_id", user.id),
+      supabase.from("credit_cards").select("*").eq("user_id", user.id),
+      supabase.from("pay_schedules").select("*").eq("user_id", user.id),
+      supabase.from("pay_events").select("*").eq("user_id", user.id),
+      supabase.from("holidays").select("*").eq("user_id", user.id),
+      supabase.from("transactions").select("*").eq("user_id", user.id),
+    ]);
 
     if (profileError || plansError) {
       return NextResponse.json(
@@ -37,7 +51,7 @@ export async function GET() {
 
     const exportDate = todayIsoInSaoPaulo();
     const payload = {
-      schemaVersion: 2,
+      schemaVersion: 3,
       application: "Meu Bolso",
       exportedAt: new Date().toISOString(),
       timezone: DEFAULT_TIMEZONE,
@@ -50,6 +64,12 @@ export async function GET() {
       },
       profile: profile ?? null,
       plans: plans ?? [],
+      categories: categories ?? [],
+      creditCards: creditCards ?? [],
+      paySchedules: paySchedules ?? [],
+      payEvents: payEvents ?? [],
+      holidays: holidays ?? [],
+      transactions: transactions ?? [],
     };
 
     return new NextResponse(JSON.stringify(payload, null, 2), {

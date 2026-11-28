@@ -3,7 +3,14 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getSupabasePublicConfig } from "./env";
 import type { Database } from "./types";
 
-const PROTECTED_PREFIXES = ["/inicio", "/planejamentos", "/conta"];
+const PROTECTED_PREFIXES = [
+  "/inicio",
+  "/lancamentos",
+  "/pagamentos",
+  "/categorias",
+  "/planejamentos",
+  "/conta",
+];
 const AUTH_ONLY_ROUTES = ["/entrar", "/cadastro", "/recuperar-senha"];
 
 function isPathMatching(pathname: string, prefixes: readonly string[]): boolean {

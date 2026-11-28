@@ -1,0 +1,124 @@
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+import type {
+  CategoryRow,
+  CreditCardRow,
+  HolidayRow,
+  PayEventRow,
+  PayScheduleRow,
+  TransactionRow,
+} from "@/lib/supabase/types";
+
+export interface PlanFinancialData {
+  holidays: HolidayRow[];
+  paySchedules: PayScheduleRow[];
+  payEvents: PayEventRow[];
+  categories: CategoryRow[];
+  creditCards: CreditCardRow[];
+  transactions: TransactionRow[];
+  trashedTransactions: TransactionRow[];
+  canUndo: boolean;
+  canRedo: boolean;
+}
+
+export async function getPlanFinancialData(
+  userId: string,
+  planId: string,
+): Promise<PlanFinancialData> {
+  const supabase = await createSupabaseServerClient();
+
+  const [
+    { data: holidaysData },
+    { data: schedulesData },
+    { data: eventsData },
+    { data: categoriesData },
+    { data: cardsData },
+    { data: activeTxData },
+    { data: trashedTxData },
+    { count: undoCount },
+    { count: redoCount },
+  ] = await Promise.all([
+    supabase
+      .from("holidays")
+      .select("*")
+      .eq("user_id", userId)
+      .or(`plan_id.is.null,plan_id.eq.${planId}`)
+      .order("date", { ascending: true }),
+    supabase
+      .from("pay_schedules")
+      .select("*")
+      .eq("plan_id", planId)
+      .order("created_at", { ascending: true }),
+    supabase
+      .from("pay_events")
+      .select("*")
+      .eq("plan_id", planId)
+      .order("adjusted_date", { ascending: true }),
+    supabase
+      .from("categories")
+      .select("*")
+      .eq("plan_id", planId)
+      .order("sort_order", { ascending: true })
+      .order("created_at", { ascending: true }),
+    supabase
+      .from("credit_cards")
+      .select("*")
+      .eq("plan_id", planId)
+      .order("created_at", { ascending: true }),
+    supabase
+      .from("transactions")
+      .select("*")
+      .eq("plan_id", planId)
+      .is("deleted_at", null)
+      .order("date", { ascending: false })
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("transactions")
+      .select("*")
+      .eq("plan_id", planId)
+      .not("deleted_at", "is", null)
+      .order("deleted_at", { ascending: false }),
+    supabase
+      .from("audit_history")
+      .select("id", { count: "exact", head: true })
+      .eq("plan_id", planId)
+      .is("undone_at", null),
+    supabase
+      .from("audit_history")
+      .select("id", { count: "exact", head: true })
+      .eq("plan_id", planId)
+      .not("undone_at", "is", null),
+  ]);
+
+  return {
+    holidays: holidaysData ?? [],
+    paySchedules: (schedulesData ?? []).map((item) => ({
+      ...item,
+      default_amount_cents: Number(item.default_amount_cents),
+    })),
+    payEvents: (eventsData ?? []).map((item) => ({
+      ...item,
+      amount_cents: Number(item.amount_cents),
+    })),
+    categories: (categoriesData ?? []).map((item) => ({
+      ...item,
+      monthly_limit_cents:
+        item.monthly_limit_cents === null
+          ? null
+          : Number(item.monthly_limit_cents),
+    })),
+    creditCards: (cardsData ?? []).map((item) => ({
+      ...item,
+      limit_cents: Number(item.limit_cents),
+    })),
+    transactions: (activeTxData ?? []).map((item) => ({
+      ...item,
+      amount_cents: Number(item.amount_cents),
+    })),
+    trashedTransactions: (trashedTxData ?? []).map((item) => ({
+      ...item,
+      amount_cents: Number(item.amount_cents),
+    })),
+    canUndo: (undoCount ?? 0) > 0,
+    canRedo: (redoCount ?? 0) > 0,
+  };
+}

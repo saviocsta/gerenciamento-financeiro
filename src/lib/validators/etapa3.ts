@@ -1,0 +1,186 @@
+import { z } from "zod";
+import { parseBrlToCents } from "@/lib/finance/money";
+
+const nonNegativeBrlCents = z
+  .string()
+  .trim()
+  .transform((raw, ctx) => {
+    if (!raw) return 0;
+    try {
+      const cents = parseBrlToCents(raw);
+      if (cents < 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Informe um valor maior ou igual a zero.",
+        });
+        return z.NEVER;
+      }
+      return cents;
+    } catch {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Valor inválido. Exemplo: 1.250,00.",
+      });
+      return z.NEVER;
+    }
+  });
+
+const optionalNonNegativeBrlCents = z
+  .string()
+  .trim()
+  .transform((raw, ctx) => {
+    if (!raw) return null;
+    try {
+      const cents = parseBrlToCents(raw);
+      if (cents < 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "O limite deve ser maior ou igual a zero.",
+        });
+        return z.NEVER;
+      }
+      return cents;
+    } catch {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Limite inválido. Exemplo: 800,00.",
+      });
+      return z.NEVER;
+    }
+  });
+
+const isoDate = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida (use AAAA-MM-DD).");
+
+const hexColor = z
+  .string()
+  .trim()
+  .regex(/^#[0-9A-Fa-f]{6}$/, "Cor hexadecimal inválida.");
+
+export const holidaySchema = z.object({
+  planId: z.string().uuid().optional().nullable(),
+  date: isoDate,
+  name: z.string().trim().min(2, "Informe o nome do feriado.").max(100),
+  scope: z.enum(["state", "municipal", "custom"]).default("municipal"),
+  isRecurringAnnual: z.boolean().default(true),
+});
+
+export const payScheduleSchema = z.object({
+  planId: z.string().uuid(),
+  name: z.string().trim().min(1, "Informe o nome do pagamento.").max(80),
+  frequency: z.enum(["monthly", "biweekly", "weekly", "custom"]),
+  ruleType: z.enum(["fixed_day", "nth_business_day", "custom_dates"]),
+  dayValue: z.coerce.number().int().min(1).max(31),
+  secondDayValue: z
+    .union([z.coerce.number().int().min(1).max(31), z.literal(""), z.null()])
+    .optional()
+    .transform((v) => (typeof v === "number" ? v : null)),
+  customDaysRaw: z.string().optional().default(""),
+  countSaturday: z.boolean().default(false),
+  anticipateNonBusinessDay: z.boolean().default(true),
+  postponeIfSaturday: z.boolean().default(false),
+  defaultAmountCents: nonNegativeBrlCents,
+  effectiveFrom: isoDate,
+});
+
+export const payEventSchema = z.object({
+  planId: z.string().uuid(),
+  payScheduleId: z.string().uuid().optional().nullable(),
+  referenceMonth: z.string().regex(/^\d{4}-\d{2}$/, "Mês inválido (AAAA-MM)."),
+  eventType: z.enum([
+    "salary",
+    "thirteenth",
+    "vacation",
+    "fgts_birthday",
+    "extra",
+    "no_salary",
+  ]),
+  label: z.string().trim().min(1, "Informe uma descrição.").max(100),
+  adjustedDate: isoDate,
+  amountCents: nonNegativeBrlCents,
+  status: z.enum(["expected", "received"]).default("expected"),
+  notes: z.string().trim().max(300).optional().default(""),
+});
+
+export const categorySchema = z.object({
+  planId: z.string().uuid(),
+  categoryId: z.string().uuid().optional(),
+  name: z.string().trim().min(1, "Informe o nome da categoria.").max(60),
+  kind: z.enum(["expense", "income", "savings"]).default("expense"),
+  color: hexColor,
+  icon: z.string().trim().min(1).max(40).default("tag"),
+  monthlyLimitCents: optionalNonNegativeBrlCents,
+  alertThresholdPct: z.coerce.number().int().min(1).max(100).default(80),
+});
+
+export const mergeCategoriesSchema = z
+  .object({
+    planId: z.string().uuid(),
+    sourceCategoryId: z.string().uuid(),
+    targetCategoryId: z.string().uuid(),
+  })
+  .refine((d) => d.sourceCategoryId !== d.targetCategoryId, {
+    message: "Escolha duas categorias diferentes para mesclar.",
+  });
+
+export const creditCardSchema = z.object({
+  planId: z.string().uuid(),
+  cardId: z.string().uuid().optional(),
+  name: z.string().trim().min(1, "Informe o nome do cartão.").max(60),
+  color: hexColor,
+  limitCents: nonNegativeBrlCents,
+  closingDay: z.coerce.number().int().min(1).max(31),
+  dueDay: z.coerce.number().int().min(1).max(31),
+  last4: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : null))
+    .refine((v) => v === null || /^[0-9]{4}$/.test(v), {
+      message: "Informe apenas os 4 últimos dígitos (ou deixe em branco).",
+    }),
+});
+
+export const transactionSchema = z.object({
+  planId: z.string().uuid(),
+  transactionId: z.string().uuid().optional(),
+  type: z.enum(["income", "expense", "savings"]),
+  description: z.string().trim().min(1, "Informe a descrição.").max(160),
+  amountCents: nonNegativeBrlCents.refine((v) => v > 0, {
+    message: "O valor deve ser maior que zero.",
+  }),
+  date: isoDate,
+  status: z.enum(["paid", "pending"]).default("pending"),
+  isMandatory: z.boolean().default(false),
+  categoryId: z
+    .string()
+    .optional()
+    .transform((v) => (v && v.trim() ? v.trim() : null)),
+  creditCardId: z
+    .string()
+    .optional()
+    .transform((v) => (v && v.trim() ? v.trim() : null)),
+  notes: z.string().trim().max(500).optional().default(""),
+  isRecurring: z.boolean().optional().default(false),
+  recurrenceFrequency: z
+    .enum(["monthly", "biweekly", "weekly", "yearly"])
+    .optional()
+    .default("monthly"),
+  recurrenceOccurrences: z.coerce.number().int().min(1).max(60).optional().default(12),
+});
+
+export const bulkTransactionUpdateSchema = z.object({
+  planId: z.string().uuid(),
+  ids: z.array(z.string().uuid()).min(1, "Selecione ao menos um lançamento."),
+  operation: z.enum([
+    "mark_paid",
+    "mark_pending",
+    "mark_mandatory",
+    "unmark_mandatory",
+    "set_category",
+    "soft_delete",
+  ]),
+  categoryId: z.string().uuid().optional().nullable(),
+});
