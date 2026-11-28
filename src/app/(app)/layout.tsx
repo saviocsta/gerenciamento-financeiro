@@ -1,4 +1,5 @@
 import {
+  BarChart3,
   CalendarClock,
   FolderKanban,
   Home,
@@ -78,6 +79,16 @@ export default async function AuthenticatedAppLayout({
                   aria-hidden="true"
                 />
                 Planejar
+              </Link>
+              <Link
+                href="/relatorios"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
+              >
+                <BarChart3
+                  className="h-4 w-4 text-[var(--accent)]"
+                  aria-hidden="true"
+                />
+                Relatórios
               </Link>
               <Link
                 href="/pagamentos"

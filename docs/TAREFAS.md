@@ -84,14 +84,15 @@ Legenda de status:
 ---
 
 ## Etapa 5 — Importação e Exportação
-- **Status:** `[ ]` Pendente
-- **Branch prevista:** `feat/etapa-5-importacao-exportacao`
+- **Status:** `[x]` Concluída (PR #6)
+- **Branch:** `feat/etapa-5-importacao-exportacao`
 - **Checklist:**
-  - [ ] Importação de XLSX, CSV, OFX e backup JSON
-  - [ ] Reconhecimento de listas e meses em colunas, mapeamento de colunas e remoção automática de linhas de total
-  - [ ] Detecção de duplicados, prévia editável, confirmação e desfazer importação
-  - [ ] Exportação em XLSX, CSV, PDF e JSON filtrável por planejamento, período e categoria
-  - [ ] Testes unitários dos parsers, integração e E2E (celular e computador) + PR + Preview Vercel
+  - [x] Migration de `import_batches` e colunas `import_batch_id` / `dedup_hash` com RLS estrito
+  - [x] Importação de XLSX, CSV, OFX e backup JSON com limite de 5 MB e validação de assinatura
+  - [x] Reconhecimento de listas e meses em colunas, mapeamento de colunas e remoção automática de linhas de total
+  - [x] Detecção de duplicados, prévia editável inline, confirmação e desfazer importação
+  - [x] Exportação em XLSX, CSV, PDF e JSON filtrável por planejamento, período e categoria + proteção contra injeção de fórmulas
+  - [x] Gráficos de receitas/despesas e categorias em `/relatorios` + testes unitários + CI + PR mesclado
 
 ---
 
