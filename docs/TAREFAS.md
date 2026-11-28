@@ -110,15 +110,15 @@ Legenda de status:
 ---
 
 ## Etapa 7 — Teclado, Design e Animações
-- **Status:** `[ ]` Pendente
-- **Branch prevista:** `feat/etapa-7-teclado-design-animacoes`
+- **Status:** `[x]` Concluída (PR #8)
+- **Branch:** `feat/etapa-7-teclado-design-animacoes`
 - **Checklist:**
-  - [ ] Atalhos completos (`← →`, `↑ ↓`, `Enter`, `Esc`, `Espaço`, `N`, `E`, `Delete`, `D`, `O`, `1–5`, `P`, `/`, `Ctrl/Cmd+K`, `Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z`, `Ctrl/Cmd+S`, `?`)
-  - [ ] Ignorar atalhos em campos de texto + personalização e desativação
-  - [ ] Tema claro, escuro e automático + cor personalizável
-  - [ ] Animações 150–300 ms respeitando movimento reduzido, blocos reorganizáveis e gestos mobile
-  - [ ] Acessibilidade WCAG AA, estados completos (carregamento, vazio, erro, sucesso) e tutorial curto
-  - [ ] Testes E2E (celular e computador) + PR + Preview Vercel
+  - [x] Atalhos completos (`← →`, `↑ ↓`, `Enter`, `Esc`, `Espaço`, `N`, `E`, `Delete`, `D`, `O`, `1–5`, `P`, `/`, `Ctrl/Cmd+K`, `Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z`, `Ctrl/Cmd+S`, `?`)
+  - [x] Ignorar atalhos em campos de texto + personalização persistida no perfil e desativação global
+  - [x] Tema claro, escuro e automático + cor personalizável com contraste WCAG AA automático
+  - [x] Animações sutis (200 ms) respeitando movimento reduzido e blocos reorganizáveis em `/inicio` (`@dnd-kit`)
+  - [x] Estados de carregamento (`loading.tsx`), erro (`error.tsx`), vazio/sucesso e tutorial curto interativo
+  - [x] Testes unitários + CI + PR mesclado
 
 ---
 

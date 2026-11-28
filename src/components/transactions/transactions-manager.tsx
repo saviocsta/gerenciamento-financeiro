@@ -15,7 +15,15 @@ import {
   Undo2,
   X,
 } from "lucide-react";
-import { useActionState, useMemo, useState, useTransition } from "react";
+import {
+  useActionState,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
+import { addYearMonths } from "@/lib/finance/forecast";
 import type { ActionResult } from "@/app/actions/auth";
 import {
   bulkUpdateTransactionsAction,
@@ -97,6 +105,8 @@ export function TransactionsManager({
     text: string;
   } | null>(null);
   const [isMutating, startMutation] = useTransition();
+  const [focusedIndex, setFocusedIndex] = useState<number>(-1);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const [, saveAction, isSaving] = useActionState<
     ActionResult | null,
@@ -234,6 +244,144 @@ export function TransactionsManager({
     });
   }
 
+  // Integração com os atalhos de teclado globais da Etapa 7
+  useEffect(() => {
+    function activeFocusedTx(): TransactionRow | null {
+      if (filteredTransactions.length === 0) return null;
+      const idx =
+        focusedIndex >= 0 && focusedIndex < filteredTransactions.length
+          ? focusedIndex
+          : 0;
+      return filteredTransactions[idx] ?? null;
+    }
+
+    const onPrevMonth = () =>
+      setMonthFilter((prev) =>
+        addYearMonths(prev && /^\d{4}-\d{2}$/.test(prev) ? prev : todayIso.slice(0, 7), -1),
+      );
+    const onNextMonth = () =>
+      setMonthFilter((prev) =>
+        addYearMonths(prev && /^\d{4}-\d{2}$/.test(prev) ? prev : todayIso.slice(0, 7), 1),
+      );
+    const onFocusSearch = () => searchInputRef.current?.focus();
+    const onNewItem = () => {
+      setEditingTx(null);
+      setTxType("expense");
+      setIsRecurring(false);
+      setShowModal(true);
+    };
+    const onEscape = () => {
+      setShowModal(false);
+      setDeletingSeriesTx(null);
+    };
+    const onNavUp = () =>
+      setFocusedIndex((prev) =>
+        filteredTransactions.length === 0
+          ? -1
+          : prev <= 0
+            ? filteredTransactions.length - 1
+            : prev - 1,
+      );
+    const onNavDown = () =>
+      setFocusedIndex((prev) =>
+        filteredTransactions.length === 0
+          ? -1
+          : prev >= filteredTransactions.length - 1
+            ? 0
+            : prev + 1,
+      );
+    const onSelectItem = () => {
+      const tx = activeFocusedTx();
+      if (tx) toggleSelect(tx.id);
+    };
+    const onOpenOrEdit = () => {
+      const tx = activeFocusedTx();
+      if (!tx) return;
+      setEditingTx(tx);
+      setTxType(tx.type);
+      setEditSeriesScope("single");
+      setIsRecurring(false);
+      setShowModal(true);
+    };
+    const onDuplicate = () => {
+      const tx = activeFocusedTx();
+      if (!tx) return;
+      setEditingTx({ ...tx, id: "" });
+      setTxType(tx.type);
+      setEditSeriesScope("single");
+      setIsRecurring(false);
+      setShowModal(true);
+    };
+    const onToggleMandatory = () => {
+      const tx = activeFocusedTx();
+      if (!tx) return;
+      runAction(() => toggleTransactionMandatoryAction(planId, tx.id));
+    };
+    const onDeleteItem = () => {
+      const tx = activeFocusedTx();
+      if (!tx) return;
+      if (tx.recurrence_id) {
+        setDeletingSeriesTx(tx);
+        return;
+      }
+      if (
+        typeof window !== "undefined" &&
+        window.confirm(`Mover "${tx.description}" para a lixeira?`)
+      ) {
+        runAction(() => softDeleteTransactionAction(planId, tx.id));
+      }
+    };
+    const onUndo = () => {
+      if (canUndo) runAction(() => undoLastTransactionAction(planId));
+    };
+    const onRedo = () => {
+      if (canRedo) runAction(() => redoLastTransactionAction(planId));
+    };
+    const onSave = () => {
+      if (!showModal) return;
+      const form = document.querySelector<HTMLFormElement>(
+        "div[role='dialog'] form",
+      );
+      form?.requestSubmit();
+    };
+
+    window.addEventListener("meubolso:prev-month", onPrevMonth);
+    window.addEventListener("meubolso:next-month", onNextMonth);
+    window.addEventListener("meubolso:focus-search", onFocusSearch);
+    window.addEventListener("meubolso:new-item", onNewItem);
+    window.addEventListener("meubolso:escape", onEscape);
+    window.addEventListener("meubolso:nav-up", onNavUp);
+    window.addEventListener("meubolso:nav-down", onNavDown);
+    window.addEventListener("meubolso:select-item", onSelectItem);
+    window.addEventListener("meubolso:open-item", onOpenOrEdit);
+    window.addEventListener("meubolso:edit-item", onOpenOrEdit);
+    window.addEventListener("meubolso:duplicate-item", onDuplicate);
+    window.addEventListener("meubolso:toggle-mandatory", onToggleMandatory);
+    window.addEventListener("meubolso:delete-item", onDeleteItem);
+    window.addEventListener("meubolso:undo", onUndo);
+    window.addEventListener("meubolso:redo", onRedo);
+    window.addEventListener("meubolso:save", onSave);
+
+    return () => {
+      window.removeEventListener("meubolso:prev-month", onPrevMonth);
+      window.removeEventListener("meubolso:next-month", onNextMonth);
+      window.removeEventListener("meubolso:focus-search", onFocusSearch);
+      window.removeEventListener("meubolso:new-item", onNewItem);
+      window.removeEventListener("meubolso:escape", onEscape);
+      window.removeEventListener("meubolso:nav-up", onNavUp);
+      window.removeEventListener("meubolso:nav-down", onNavDown);
+      window.removeEventListener("meubolso:select-item", onSelectItem);
+      window.removeEventListener("meubolso:open-item", onOpenOrEdit);
+      window.removeEventListener("meubolso:edit-item", onOpenOrEdit);
+      window.removeEventListener("meubolso:duplicate-item", onDuplicate);
+      window.removeEventListener("meubolso:toggle-mandatory", onToggleMandatory);
+      window.removeEventListener("meubolso:delete-item", onDeleteItem);
+      window.removeEventListener("meubolso:undo", onUndo);
+      window.removeEventListener("meubolso:redo", onRedo);
+      window.removeEventListener("meubolso:save", onSave);
+    };
+  });
+
   return (
     <div className="space-y-6">
       {/* CABEÇALHO */}
@@ -346,6 +494,7 @@ export function TransactionsManager({
                   aria-hidden="true"
                 />
                 <input
+                  ref={searchInputRef}
                   type="search"
                   aria-label="Buscar lançamentos"
                   value={searchQuery}
