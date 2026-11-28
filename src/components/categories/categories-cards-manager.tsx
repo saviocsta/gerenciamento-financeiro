@@ -111,15 +111,19 @@ export function CategoriesCardsManager({
     return res;
   }, null);
 
+  const validMonth = /^\d{4}-\d{2}$/.test(selectedMonth)
+    ? selectedMonth
+    : currentMonth;
+
   const spentByCategoryInMonth = useMemo(() => {
     const map = new Map<string, number>();
     for (const tx of transactions) {
-      if (tx.date.slice(0, 7) !== selectedMonth) continue;
+      if (tx.date.slice(0, 7) !== validMonth) continue;
       if (tx.type === "income" || !tx.category_id) continue;
       map.set(tx.category_id, (map.get(tx.category_id) ?? 0) + tx.amount_cents);
     }
     return map;
-  }, [transactions, selectedMonth]);
+  }, [transactions, validMonth]);
 
   const cardSummaries = useMemo(() => {
     return creditCards.map((card) =>
@@ -133,7 +137,7 @@ export function CategoriesCardsManager({
           dueDay: card.due_day,
           last4: card.last4,
         },
-        selectedMonth,
+        validMonth,
         transactions.map((tx) => ({
           id: tx.id,
           creditCardId: tx.credit_card_id,
@@ -145,7 +149,7 @@ export function CategoriesCardsManager({
         })),
       ),
     );
-  }, [creditCards, selectedMonth, transactions]);
+  }, [creditCards, validMonth, transactions]);
 
   function runAction(fn: () => Promise<ActionResult>) {
     setFeedback(null);
@@ -197,8 +201,12 @@ export function CategoriesCardsManager({
           <input
             type="month"
             aria-label="Mês de referência"
-            value={selectedMonth}
-            onChange={(e) => setSelectedMonth(e.target.value)}
+            value={validMonth}
+            onChange={(e) => {
+              if (/^\d{4}-\d{2}$/.test(e.target.value)) {
+                setSelectedMonth(e.target.value);
+              }
+            }}
             className="min-h-11 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm font-semibold text-[var(--fg)]"
           />
           {tab === "categories" ? (

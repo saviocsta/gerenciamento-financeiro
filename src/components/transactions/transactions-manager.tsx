@@ -330,13 +330,13 @@ export function TransactionsManager({
                 />
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex min-w-0 items-center gap-1.5">
                 <input
                   type="month"
                   aria-label="Filtrar por mês"
                   value={monthFilter}
                   onChange={(e) => setMonthFilter(e.target.value)}
-                  className="min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--fg)]"
+                  className="min-h-11 min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-2.5 text-sm text-[var(--fg)]"
                 />
                 {monthFilter && (
                   <button
