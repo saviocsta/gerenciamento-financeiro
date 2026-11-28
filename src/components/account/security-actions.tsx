@@ -1,6 +1,7 @@
 "use client";
 
 import { Download, LogOut, ShieldAlert, Trash2 } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import {
@@ -104,6 +105,20 @@ export function SecurityActions() {
               <Download className="h-4 w-4" aria-hidden="true" />
               Exportar dados em JSON
             </a>
+            <div className="mt-3 flex flex-wrap gap-3 text-xs">
+              <Link
+                href="/privacidade"
+                className="font-semibold text-[var(--accent)] hover:underline"
+              >
+                Política de Privacidade
+              </Link>
+              <Link
+                href="/termos"
+                className="font-semibold text-[var(--accent)] hover:underline"
+              >
+                Termos de Uso
+              </Link>
+            </div>
           </div>
         </div>
       </div>

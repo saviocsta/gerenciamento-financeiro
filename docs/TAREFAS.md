@@ -123,11 +123,11 @@ Legenda de status:
 ---
 
 ## Etapa 8 — Segurança, Testes, PWA e Publicação Final
-- **Status:** `[ ]` Pendente
-- **Branch prevista:** `feat/etapa-8-seguranca-pwa-lancamento`
+- **Status:** `[x]` Concluída (PR #9)
+- **Branch:** `feat/etapa-8-seguranca-pwa-lancamento`
 - **Checklist:**
-  - [ ] Endurecimento de segurança (headers, rate limiting, proteção XSS/CSRF/injeção e validação rigorosa de arquivos)
-  - [ ] Modelos de Política de Privacidade (LGPD) e Termos de Uso para revisão + fluxo de consentimento e backups
-  - [ ] PWA completo: instalável, salvamento automático, aviso sem conexão, sincronização, ícones e metadados
-  - [ ] Suíte completa de testes (unitários, integração RLS e E2E celular/desktop) com evidências
-  - [ ] Aprovação final e liberação da versão pública em produção na Vercel
+  - [x] Endurecimento de segurança: headers (`CSP`, `HSTS`, `X-Frame-Options`, `X-Content-Type-Options`, `Permissions-Policy`), rate limiting por janela deslizante, proteção CSRF same-origin, validação rigorosa de arquivos e 4 índices FK (0 alertas de Performance/RLS nos Supabase Advisors)
+  - [x] Modelos de Política de Privacidade (LGPD) e Termos de Uso (`docs/PRIVACIDADE.md`, `docs/TERMOS.md`, `/privacidade`, `/termos`) + links no cadastro, rodapé e tela Conta
+  - [x] PWA completo: manifest com ícones SVG/maskable e atalhos, Service Worker seguro (`/sw.js`), aviso offline/reconexão com sincronização automática e metadados OpenGraph/Apple Web App
+  - [x] Suíte completa de testes (52 testes unitários + RLS real no PostgreSQL + E2E desktop e celular) com evidências
+  - [x] Publicação completa na Vercel para revisão final do usuário

@@ -153,27 +153,27 @@ export default async function HomePage() {
             <div className="flex flex-col gap-6 rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8">
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
-                  Etapa 3 ativa · Pagamentos, categorias, cartões e lançamentos
+                  Versão completa · Organização financeira de ponta a ponta
                 </p>
                 <h2 className="text-xl font-bold text-[var(--fg)]">
-                  Controle completo entre pagamentos, limites e faturas em centavos
+                  Do salário por dia útil até previsões, importação, IA e PWA
                 </h2>
                 <ul className="mt-2 grid gap-1.5 text-sm text-[var(--fg-muted)] sm:grid-cols-2">
                   <li className="flex items-center gap-2">
                     <CheckCircle2 className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-                    Dias úteis, feriados, 13º, férias e valor disponível por dia
+                    Ciclos entre pagamentos, feriados, 13º, férias e valor por dia
                   </li>
                   <li className="flex items-center gap-2">
                     <CheckCircle2 className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-                    12 categorias padrão com alerta em 80% e faturas de cartões
+                    Parcelamentos até 420x, rolagem de saldo, metas e simulador &ldquo;e se?&rdquo;
                   </li>
                   <li className="flex items-center gap-2">
                     <CheckCircle2 className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-                    Lançamentos únicos/recorrentes, edição em massa, desfazer e lixeira
+                    Importação e exportação em XLSX, CSV, OFX, PDF e JSON com prévia editável
                   </li>
                   <li className="flex items-center gap-2">
                     <CheckCircle2 className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-                    Múltiplos planejamentos independentes com RLS no PostgreSQL
+                    Assistente IA isolado por planejamento, atalhos de teclado e PWA instalável
                   </li>
                 </ul>
               </div>
@@ -191,7 +191,15 @@ export default async function HomePage() {
       <footer className="border-t border-[var(--border)] bg-[var(--surface)]">
         <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-6 text-xs text-[var(--fg-muted)] sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <p>Meu Bolso · Gestão e planejamento financeiro em português do Brasil.</p>
-          <p>Fuso padrão: America/Sao_Paulo · Valores em centavos (BRL)</p>
+          <div className="flex flex-wrap items-center gap-4">
+            <Link href="/privacidade" className="font-semibold text-[var(--fg)] hover:text-[var(--accent)] hover:underline">
+              Privacidade (LGPD)
+            </Link>
+            <Link href="/termos" className="font-semibold text-[var(--fg)] hover:text-[var(--accent)] hover:underline">
+              Termos de Uso
+            </Link>
+            <span>America/Sao_Paulo · BRL</span>
+          </div>
         </div>
       </footer>
     </div>
