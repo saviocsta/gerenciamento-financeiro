@@ -1,0 +1,123 @@
+# Tarefas e Acompanhamento das Etapas — Meu Bolso
+
+Legenda de status:
+- `[ ]` Pendente
+- `[~]` Em andamento
+- `[x]` Concluído (testado e PR aberto/aprovado)
+
+---
+
+## Etapa 0 — Documentação Base
+- **Status:** `[x]` Em revisão (PR aberto para aprovação)
+- **Branch:** `docs/etapa-0-documentacao-base`
+- **Checklist:**
+  - [x] Inspecionar repositório, branch, remoto e histórico Git
+  - [x] Apresentar plano de implementação e obter aprovação
+  - [x] Criar `AGENTS.md` com regras permanentes resumidas
+  - [x] Criar `docs/ESPECIFICACAO.md` com a especificação completa
+  - [x] Criar `docs/TAREFAS.md` com acompanhamento das etapas
+  - [ ] Merge do PR após aprovação
+
+---
+
+## Etapa 1 — Base, Banco, Login e Publicação Antecipada
+- **Status:** `[ ]` Pendente
+- **Branch prevista:** `feat/etapa-1-base-banco-login`
+- **Checklist:**
+  - [ ] Instalar/verificar ambiente Node.js LTS e inicializar Next.js + TypeScript + Tailwind CSS + Zod + Vitest + Playwright
+  - [ ] Configurar `.env.example`, `README.md` inicial e GitHub Actions (`ci.yml` com lint, testes e build)
+  - [ ] Criar migrations iniciais do Supabase (`profiles`, triggers, índices e RLS)
+  - [ ] Implementar autenticação completa (e-mail/senha, Google, confirmação de e-mail, recuperação de senha, sair de todos os dispositivos)
+  - [ ] Implementar página de perfil, exportação dos dados da conta (JSON) e exclusão definitiva de conta
+  - [ ] Criar página inicial pública e página 404 personalizada
+  - [ ] Escrever e executar testes (unitários, integração RLS e E2E no navegador em celular e computador com capturas)
+  - [ ] Publicar primeira versão funcional na Vercel com banco e login reais e abrir PR para aprovação
+
+---
+
+## Etapa 2 — Vários Planejamentos
+- **Status:** `[ ]` Pendente
+- **Branch prevista:** `feat/etapa-2-planejamentos`
+- **Checklist:**
+  - [ ] Migrations de `plans` com isolamento total por `plan_id` e RLS
+  - [ ] Criar, renomear, duplicar, arquivar/desarquivar, excluir, escolher cor e ícone
+  - [ ] Seletor rápido de planejamento no cabeçalho
+  - [ ] Comparador lado a lado de dois planejamentos
+  - [ ] Testes unitários, integração RLS e E2E (celular e computador) + PR + Preview Vercel
+
+---
+
+## Etapa 3 — Pagamentos, Categorias, Cartões e Lançamentos
+- **Status:** `[ ]` Pendente
+- **Branch prevista:** `feat/etapa-3-pagamentos-categorias-lancamentos`
+- **Checklist:**
+  - [ ] Motor de dias úteis (`business-days.ts`) com feriados nacionais/locais, sábado útil/não útil, antecipação e adiamento (testado)
+  - [ ] Agenda de pagamentos (mensal, quinzenal, semanal, personalizado; ajustes mensais, mês sem salário, 13º, férias, saque-aniversário, renda extra)
+  - [ ] Visão entre pagamentos (saldo inicial, entradas, saídas, sobra e disponível por dia)
+  - [ ] 12 categorias padrão + CRUD completo (criar, renomear, reordenar, mesclar, excluir, cor, ícone, limite mensal com alerta em 80%)
+  - [ ] Cartões de crédito (limite, fechamento, vencimento e fatura)
+  - [ ] Lançamentos únicos e recorrentes (pago/pendente, obrigatório, observação, busca, filtros, edição em massa, desfazer/refazer e lixeira)
+  - [ ] Testes unitários, integração RLS e E2E (celular e computador) + PR + Preview Vercel
+
+---
+
+## Etapa 4 — Parcelas, Saldo, Metas e Previsões
+- **Status:** `[ ]` Pendente
+- **Branch prevista:** `feat/etapa-4-parcelas-saldo-previsoes`
+- **Checklist:**
+  - [ ] Parcelamentos (até 420 parcelas) com divisão exata em centavos
+  - [ ] Edição e exclusão em série ("só este", "este e os próximos" ou "todos")
+  - [ ] Rolagem automática de saldo positivo ou negativo para o mês seguinte e saldo inicial por data
+  - [ ] Previsão até qualquer data ou até a última parcela com alerta de saldo negativo
+  - [ ] Metas financeiras e simulador "e se?"
+  - [ ] Visões completas em painel, lista, calendário e tabela editável
+  - [ ] Testes unitários, integração RLS e E2E (celular e computador) + PR + Preview Vercel
+
+---
+
+## Etapa 5 — Importação e Exportação
+- **Status:** `[ ]` Pendente
+- **Branch prevista:** `feat/etapa-5-importacao-exportacao`
+- **Checklist:**
+  - [ ] Importação de XLSX, CSV, OFX e backup JSON
+  - [ ] Reconhecimento de listas e meses em colunas, mapeamento de colunas e remoção automática de linhas de total
+  - [ ] Detecção de duplicados, prévia editável, confirmação e desfazer importação
+  - [ ] Exportação em XLSX, CSV, PDF e JSON filtrável por planejamento, período e categoria
+  - [ ] Testes unitários dos parsers, integração e E2E (celular e computador) + PR + Preview Vercel
+
+---
+
+## Etapa 6 — Inteligência Artificial
+- **Status:** `[ ]` Pendente
+- **Branch prevista:** `feat/etapa-6-ia`
+- **Checklist:**
+  - [ ] Análise e chat isolados por planejamento usando somente resultados calculados pelo motor financeiro
+  - [ ] Sugestões de economia com valores reais e categorização que aprende com correções
+  - [ ] Chave apenas no servidor, limite de uso por usuário e bloqueio de recomendações de investimento
+  - [ ] Confirmação explícita do usuário antes de alterar dados e funcionamento completo sem IA configurada
+  - [ ] Testes unitários, integração e E2E (celular e computador) + PR + Preview Vercel
+
+---
+
+## Etapa 7 — Teclado, Design e Animações
+- **Status:** `[ ]` Pendente
+- **Branch prevista:** `feat/etapa-7-teclado-design-animacoes`
+- **Checklist:**
+  - [ ] Atalhos completos (`← →`, `↑ ↓`, `Enter`, `Esc`, `Espaço`, `N`, `E`, `Delete`, `D`, `O`, `1–5`, `P`, `/`, `Ctrl/Cmd+K`, `Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z`, `Ctrl/Cmd+S`, `?`)
+  - [ ] Ignorar atalhos em campos de texto + personalização e desativação
+  - [ ] Tema claro, escuro e automático + cor personalizável
+  - [ ] Animações 150–300 ms respeitando movimento reduzido, blocos reorganizáveis e gestos mobile
+  - [ ] Acessibilidade WCAG AA, estados completos (carregamento, vazio, erro, sucesso) e tutorial curto
+  - [ ] Testes E2E (celular e computador) + PR + Preview Vercel
+
+---
+
+## Etapa 8 — Segurança, Testes, PWA e Publicação Final
+- **Status:** `[ ]` Pendente
+- **Branch prevista:** `feat/etapa-8-seguranca-pwa-lancamento`
+- **Checklist:**
+  - [ ] Endurecimento de segurança (headers, rate limiting, proteção XSS/CSRF/injeção e validação rigorosa de arquivos)
+  - [ ] Modelos de Política de Privacidade (LGPD) e Termos de Uso para revisão + fluxo de consentimento e backups
+  - [ ] PWA completo: instalável, salvamento automático, aviso sem conexão, sincronização, ícones e metadados
+  - [ ] Suíte completa de testes (unitários, integração RLS e E2E celular/desktop) com evidências
+  - [ ] Aprovação final e liberação da versão pública em produção na Vercel
