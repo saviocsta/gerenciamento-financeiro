@@ -90,6 +90,11 @@ export const payScheduleSchema = z.object({
   cltLoanTotalCents: nonNegativeBrlCents.optional().default(0),
   cltLoanQ1Cents: nonNegativeBrlCents.optional().default(0),
   cltLoanQ2Cents: nonNegativeBrlCents.optional().default(0),
+  cltLoanEndMonth: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => (v && /^\d{4}-\d{2}$/.test(v) ? v : null)),
   q1AdvancePct: z.coerce.number().int().min(10).max(90).optional().default(40),
   effectiveFrom: isoDate,
 });
@@ -180,7 +185,7 @@ export const transactionSchema = z.object({
     .enum(["monthly", "biweekly", "weekly", "yearly"])
     .optional()
     .default("monthly"),
-  recurrenceOccurrences: z.coerce.number().int().min(1).max(60).optional().default(12),
+  recurrenceOccurrences: z.coerce.number().int().min(1).max(120).optional().default(12),
 });
 
 export const bulkTransactionUpdateSchema = z.object({

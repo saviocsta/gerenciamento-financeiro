@@ -44,6 +44,7 @@ export async function createPayScheduleAction(
     cltLoanTotalCents: formData.get("cltLoanTotal") ?? "0",
     cltLoanQ1Cents: formData.get("cltLoanQ1") ?? "0",
     cltLoanQ2Cents: formData.get("cltLoanQ2") ?? "0",
+    cltLoanEndMonth: formData.get("cltLoanEndMonth") ?? "",
     q1AdvancePct: formData.get("q1AdvancePct") ?? "40",
     effectiveFrom: formData.get("effectiveFrom"),
   });
@@ -146,6 +147,9 @@ export async function createPayScheduleAction(
       clt_loan_total_cents: breakdown ? breakdown.cltLoanTotalCents : 0,
       clt_loan_q1_cents: breakdown ? breakdown.cltLoanQ1Cents : 0,
       clt_loan_q2_cents: breakdown ? breakdown.cltLoanQ2Cents : 0,
+      clt_loan_end_month: parsed.data.hasCltLoan
+        ? parsed.data.cltLoanEndMonth
+        : null,
       q1_net_cents: breakdown ? breakdown.q1NetCents : null,
       q2_net_cents: breakdown ? breakdown.q2NetCents : null,
       effective_from: parsed.data.effectiveFrom,

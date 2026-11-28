@@ -59,6 +59,10 @@ export interface ResolvedPayScheduleInput extends PayScheduleRule {
   defaultAmountCents: Cents;
   q1NetCents?: Cents | null;
   q2NetCents?: Cents | null;
+  cltLoanEndMonth?: string | null;
+  cltLoanTotalCents?: Cents;
+  cltLoanQ1Cents?: Cents;
+  cltLoanQ2Cents?: Cents;
   isActive: boolean;
 }
 
@@ -112,6 +116,10 @@ export function buildEffectivePayEvents(
       }
 
       const generated = generatePayDatesForMonth(schedule, year, month, customHolidays);
+      const loanEnded = Boolean(
+        schedule.cltLoanEndMonth && refMonth > schedule.cltLoanEndMonth,
+      );
+
       generated.forEach((occurrence, idx) => {
         let occurrenceAmount = schedule.defaultAmountCents;
         let occurrenceLabel = schedule.name;
@@ -122,8 +130,16 @@ export function buildEffectivePayEvents(
           schedule.q1NetCents != null &&
           schedule.q2NetCents != null
         ) {
-          occurrenceAmount = idx === 0 ? schedule.q1NetCents : schedule.q2NetCents;
+          const basePart = idx === 0 ? schedule.q1NetCents : schedule.q2NetCents;
+          const loanRefund = loanEnded
+            ? idx === 0
+              ? (schedule.cltLoanQ1Cents ?? 0)
+              : (schedule.cltLoanQ2Cents ?? 0)
+            : 0;
+          occurrenceAmount = basePart + loanRefund;
           occurrenceLabel = `${schedule.name} (${idx === 0 ? "1ª quinzena" : "2ª quinzena"})`;
+        } else if (loanEnded && (schedule.cltLoanTotalCents ?? 0) > 0) {
+          occurrenceAmount = schedule.defaultAmountCents + (schedule.cltLoanTotalCents ?? 0);
         }
 
         results.push({
