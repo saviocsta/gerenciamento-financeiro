@@ -1,0 +1,64 @@
+import { NextResponse } from "next/server";
+import { DEFAULT_TIMEZONE, todayIsoInSaoPaulo } from "@/lib/finance/dates";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+
+export async function GET() {
+  try {
+    const supabase = await createSupabaseServerClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      return NextResponse.json(
+        { error: "Sessão expirada ou não autenticada." },
+        { status: 401 },
+      );
+    }
+
+    const { data: profile, error: profileError } = await supabase
+      .from("profiles")
+      .select("*")
+      .eq("id", user.id)
+      .maybeSingle();
+
+    if (profileError) {
+      return NextResponse.json(
+        { error: "Não foi possível consultar os dados do perfil." },
+        { status: 500 },
+      );
+    }
+
+    const exportDate = todayIsoInSaoPaulo();
+    const payload = {
+      schemaVersion: 1,
+      application: "Meu Bolso",
+      exportedAt: new Date().toISOString(),
+      timezone: DEFAULT_TIMEZONE,
+      account: {
+        id: user.id,
+        email: user.email,
+        createdAt: user.created_at,
+        lastSignInAt: user.last_sign_in_at,
+        providers: user.app_metadata?.providers ?? [],
+      },
+      profile: profile ?? null,
+    };
+
+    return new NextResponse(JSON.stringify(payload, null, 2), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Content-Disposition": `attachment; filename="meu-bolso-dados-${exportDate}.json"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  } catch (error) {
+    const message =
+      error instanceof Error
+        ? error.message
+        : "Erro interno ao exportar dados.";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}

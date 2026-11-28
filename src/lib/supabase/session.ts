@@ -1,0 +1,66 @@
+import { createServerClient } from "@supabase/ssr";
+import { NextResponse, type NextRequest } from "next/server";
+import { getSupabasePublicConfig } from "./env";
+import type { Database } from "./types";
+
+const PROTECTED_PREFIXES = ["/inicio", "/conta"];
+const AUTH_ONLY_ROUTES = ["/entrar", "/cadastro", "/recuperar-senha"];
+
+function isPathMatching(pathname: string, prefixes: readonly string[]): boolean {
+  return prefixes.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  );
+}
+
+export async function updateSession(request: NextRequest) {
+  let response = NextResponse.next({
+    request,
+  });
+
+  const config = getSupabasePublicConfig();
+  if (!config) {
+    return response;
+  }
+
+  const supabase = createServerClient<Database>(config.url, config.anonKey, {
+    cookies: {
+      getAll() {
+        return request.cookies.getAll();
+      },
+      setAll(cookiesToSet) {
+        cookiesToSet.forEach(({ name, value }) =>
+          request.cookies.set(name, value),
+        );
+        response = NextResponse.next({
+          request,
+        });
+        cookiesToSet.forEach(({ name, value, options }) =>
+          response.cookies.set(name, value, options),
+        );
+      },
+    },
+  });
+
+  // Sempre validar com getUser() no servidor (nunca confiar apenas em getSession()).
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  const { pathname } = request.nextUrl;
+
+  if (!user && isPathMatching(pathname, PROTECTED_PREFIXES)) {
+    const loginUrl = request.nextUrl.clone();
+    loginUrl.pathname = "/entrar";
+    loginUrl.searchParams.set("proximo", pathname);
+    return NextResponse.redirect(loginUrl);
+  }
+
+  if (user && isPathMatching(pathname, AUTH_ONLY_ROUTES)) {
+    const appUrl = request.nextUrl.clone();
+    appUrl.pathname = "/inicio";
+    appUrl.search = "";
+    return NextResponse.redirect(appUrl);
+  }
+
+  return response;
+}
