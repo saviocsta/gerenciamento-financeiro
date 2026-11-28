@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { todayIsoInSaoPaulo } from "@/lib/finance/dates";
+import { checkRateLimit } from "@/lib/security/rate-limit";
 import {
   generateCsvExport,
   generateJsonExport,
@@ -64,6 +65,18 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(
         { error: "Sessão expirada ou não autenticada." },
         { status: 401 },
+      );
+    }
+
+    const rl = checkRateLimit({
+      key: `reports-export:${user.id}`,
+      limit: 30,
+      windowMs: 60_000,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: "Muitas exportações seguidas. Aguarde um momento." },
+        { status: 429 },
       );
     }
 

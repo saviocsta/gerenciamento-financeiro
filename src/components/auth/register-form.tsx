@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useState, useTransition } from "react";
 import {
   registerAction,
@@ -127,6 +128,18 @@ export function RegisterForm({
           required
           error={state?.fieldErrors?.confirmPassword}
         />
+
+        <p className="text-xs leading-relaxed text-[var(--fg-muted)]">
+          Ao criar sua conta, você concorda com nossos{" "}
+          <Link href="/termos" className="font-semibold text-[var(--accent)] hover:underline">
+            Termos de Uso
+          </Link>{" "}
+          e com a{" "}
+          <Link href="/privacidade" className="font-semibold text-[var(--accent)] hover:underline">
+            Política de Privacidade (LGPD)
+          </Link>
+          .
+        </p>
 
         <Button type="submit" fullWidth loading={isPending}>
           Criar conta grátis
