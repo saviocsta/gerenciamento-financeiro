@@ -6,6 +6,9 @@ import type { Database } from "./types";
 const PROTECTED_PREFIXES = [
   "/inicio",
   "/lancamentos",
+  "/planejar",
+  "/relatorios",
+  "/ia",
   "/pagamentos",
   "/categorias",
   "/planejamentos",
