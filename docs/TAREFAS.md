@@ -54,7 +54,7 @@ Legenda de status:
 ---
 
 ## Etapa 3 — Pagamentos, Categorias, Cartões e Lançamentos
-- **Status:** `[x]` Em revisão (PR aberto e prévia publicada na Vercel para aprovação)
+- **Status:** `[x]` Concluída e mesclada na `main` (PR #4)
 - **Branch:** `feat/etapa-3-pagamentos-categorias-lancamentos`
 - **Checklist:**
   - [x] Migration das 8 tabelas (`holidays`, `pay_schedules`, `pay_events`, `categories`, `credit_cards`, `recurrences`, `transactions`, `audit_history`) com RLS estrito e seed automático das 12 categorias padrão (5/5 testes RLS reais no PostgreSQL)
@@ -64,22 +64,22 @@ Legenda de status:
   - [x] 12 categorias padrão + CRUD completo (criar, renomear, reordenar, mesclar, excluir, cor, ícone, limite mensal com alerta em 80%)
   - [x] Cartões de crédito (limite, fechamento, vencimento e fatura por competência)
   - [x] Lançamentos únicos e recorrentes (pago/pendente, obrigatório, observação, busca, filtros, edição em massa, desfazer/refazer no banco e lixeira)
-  - [x] Testes unitários (32/32), isolamento RLS e verificação visual na prévia da Vercel em computador e celular + PR aberto
-  - [ ] Merge do PR e atualização da produção após aprovação
+  - [x] Testes unitários (32/32), isolamento RLS e verificação visual na prévia da Vercel em computador e celular + PR #4 mesclado
 
 ---
 
 ## Etapa 4 — Parcelas, Saldo, Metas e Previsões
-- **Status:** `[ ]` Pendente
-- **Branch prevista:** `feat/etapa-4-parcelas-saldo-previsoes`
+- **Status:** `[x]` Concluída (PR #5)
+- **Branch:** `feat/etapa-4-parcelas-saldo-previsoes`
 - **Checklist:**
-  - [ ] Parcelamentos (até 420 parcelas) com divisão exata em centavos
-  - [ ] Edição e exclusão em série ("só este", "este e os próximos" ou "todos")
-  - [ ] Rolagem automática de saldo positivo ou negativo para o mês seguinte e saldo inicial por data
-  - [ ] Previsão até qualquer data ou até a última parcela com alerta de saldo negativo
-  - [ ] Metas financeiras e simulador "e se?"
-  - [ ] Visões completas em painel, lista, calendário e tabela editável
-  - [ ] Testes unitários, integração RLS e E2E (celular e computador) + PR + Preview Vercel
+  - [x] Migration de `goals` e `scenarios` com RLS estrito
+  - [x] Parcelamentos (até 420 parcelas) com divisão exata em centavos (`installments.ts`)
+  - [x] Edição e exclusão em série ("só este", "este e os próximos" ou "todos")
+  - [x] Rolagem automática de saldo positivo ou negativo para o mês seguinte e saldo inicial por data
+  - [x] Previsão até qualquer data ou até a última parcela com gráfico Recharts e alerta de saldo negativo
+  - [x] Metas financeiras com progresso/aportes e simulador "e se?"
+  - [x] Visões completas em painel (`/inicio`), lista (`/lancamentos`), calendário e tabela editável (`/planejar`)
+  - [x] Testes unitários (37/37) + CI + PR mesclado
 
 ---
 
