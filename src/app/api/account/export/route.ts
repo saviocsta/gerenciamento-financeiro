@@ -26,6 +26,9 @@ export async function GET() {
       { data: payEvents },
       { data: holidays },
       { data: transactions },
+      { data: goals },
+      { data: scenarios },
+      { data: importBatches },
     ] = await Promise.all([
       supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
       supabase
@@ -40,6 +43,9 @@ export async function GET() {
       supabase.from("pay_events").select("*").eq("user_id", user.id),
       supabase.from("holidays").select("*").eq("user_id", user.id),
       supabase.from("transactions").select("*").eq("user_id", user.id),
+      supabase.from("goals").select("*").eq("user_id", user.id),
+      supabase.from("scenarios").select("*").eq("user_id", user.id),
+      supabase.from("import_batches").select("*").eq("user_id", user.id),
     ]);
 
     if (profileError || plansError) {
@@ -51,7 +57,7 @@ export async function GET() {
 
     const exportDate = todayIsoInSaoPaulo();
     const payload = {
-      schemaVersion: 3,
+      schemaVersion: 5,
       application: "Meu Bolso",
       exportedAt: new Date().toISOString(),
       timezone: DEFAULT_TIMEZONE,
@@ -70,6 +76,9 @@ export async function GET() {
       payEvents: payEvents ?? [],
       holidays: holidays ?? [],
       transactions: transactions ?? [],
+      goals: goals ?? [],
+      scenarios: scenarios ?? [],
+      importBatches: importBatches ?? [],
     };
 
     return new NextResponse(JSON.stringify(payload, null, 2), {
