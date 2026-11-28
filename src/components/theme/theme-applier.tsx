@@ -6,6 +6,7 @@ import type { ThemePreference } from "@/lib/supabase/types";
 interface ThemeApplierProps {
   theme: ThemePreference;
   accentColor: string;
+  reducedMotion?: boolean;
 }
 
 function getContrastingForeground(hexColor: string): string {
@@ -22,10 +23,15 @@ function getContrastingForeground(hexColor: string): string {
   return luminance > 0.36 ? "#042f2e" : "#ffffff";
 }
 
-export function ThemeApplier({ theme, accentColor }: ThemeApplierProps) {
+export function ThemeApplier({
+  theme,
+  accentColor,
+  reducedMotion = false,
+}: ThemeApplierProps) {
   useEffect(() => {
     const root = document.documentElement;
     root.setAttribute("data-theme", theme);
+    root.setAttribute("data-reduced-motion", reducedMotion ? "true" : "false");
     if (/^#[0-9A-Fa-f]{6}$/.test(accentColor)) {
       root.style.setProperty("--accent", accentColor);
       root.style.setProperty(
@@ -33,7 +39,7 @@ export function ThemeApplier({ theme, accentColor }: ThemeApplierProps) {
         getContrastingForeground(accentColor),
       );
     }
-  }, [theme, accentColor]);
+  }, [theme, accentColor, reducedMotion]);
 
   return null;
 }

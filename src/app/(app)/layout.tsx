@@ -15,8 +15,11 @@ import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { signOutLocalAction } from "@/app/actions/auth";
 import { Logo } from "@/components/brand/logo";
+import { KeyboardProvider } from "@/components/keyboard/keyboard-provider";
+import { PageTransition } from "@/components/motion/page-transition";
 import { PlanSwitcher } from "@/components/plans/plan-switcher";
 import { ThemeApplier } from "@/components/theme/theme-applier";
+import type { CustomShortcutMap } from "@/lib/keyboard/shortcuts";
 import { getSupabasePublicConfig } from "@/lib/supabase/env";
 import { getUserPlansContext } from "@/lib/supabase/plans-queries";
 
@@ -40,10 +43,30 @@ export default async function AuthenticatedAppLayout({
 
   const theme = profile?.theme ?? "system";
   const accentColor = profile?.accent_color ?? "#0F766E";
+  const reducedMotion = profile?.reduced_motion ?? false;
+  const shortcutsEnabled = profile?.keyboard_shortcuts_enabled ?? true;
+  const shortcutOverrides =
+    profile?.keyboard_shortcuts &&
+    typeof profile.keyboard_shortcuts === "object" &&
+    !Array.isArray(profile.keyboard_shortcuts)
+      ? (profile.keyboard_shortcuts as CustomShortcutMap)
+      : {};
+  const onboardingCompleted = profile?.onboarding_completed ?? false;
 
   return (
     <div className="flex min-h-dvh flex-col bg-[var(--bg)] text-[var(--fg)]">
-      <ThemeApplier theme={theme} accentColor={accentColor} />
+      <ThemeApplier
+        theme={theme}
+        accentColor={accentColor}
+        reducedMotion={reducedMotion}
+      />
+      <KeyboardProvider
+        enabled={shortcutsEnabled}
+        overrides={shortcutOverrides}
+        activePlans={activePlans}
+        activePlanId={activePlan?.id ?? null}
+        onboardingCompleted={onboardingCompleted}
+      />
 
       <header className="sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 px-4 sm:gap-3 sm:px-6">
@@ -161,7 +184,9 @@ export default async function AuthenticatedAppLayout({
       </header>
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-24 pt-6 sm:px-6 sm:pb-12 sm:pt-8">
-        {children}
+        <PageTransition reducedMotionPreference={reducedMotion}>
+          {children}
+        </PageTransition>
       </main>
 
       <nav

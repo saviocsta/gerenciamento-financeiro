@@ -39,11 +39,19 @@ export function PlanSwitcher({ activePlans, activePlan }: PlanSwitcherProps) {
         setOpen(false);
       }
     }
+    function handleOpenShortcut() {
+      setOpen(true);
+    }
     document.addEventListener("mousedown", handleOutsideClick);
     document.addEventListener("keydown", handleEscape);
+    window.addEventListener("meubolso:open-plan-switcher", handleOpenShortcut);
     return () => {
       document.removeEventListener("mousedown", handleOutsideClick);
       document.removeEventListener("keydown", handleEscape);
+      window.removeEventListener(
+        "meubolso:open-plan-switcher",
+        handleOpenShortcut,
+      );
     };
   }, []);
 

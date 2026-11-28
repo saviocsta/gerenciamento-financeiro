@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
+import { KeyboardShortcutsEditor } from "@/components/account/keyboard-shortcuts-editor";
 import { ProfileForm } from "@/components/account/profile-form";
 import { SecurityActions } from "@/components/account/security-actions";
+import type { CustomShortcutMap } from "@/lib/keyboard/shortcuts";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -39,6 +41,32 @@ export default async function ContaPage() {
           Dados do perfil e aparência
         </h2>
         <ProfileForm profile={profile ?? null} email={user?.email ?? ""} />
+      </section>
+
+      <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xs">
+        <h2 className="mb-2 text-base font-bold text-[var(--fg)]">
+          Personalizar atalhos de teclado e tutorial
+        </h2>
+        <p className="mb-5 text-xs text-[var(--fg-muted)]">
+          Defina teclas de sua preferência para navegar mais rápido. Pressione{" "}
+          <kbd className="rounded border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 font-mono text-[11px]">
+            ?
+          </kbd>{" "}
+          ou{" "}
+          <kbd className="rounded border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 font-mono text-[11px]">
+            Ctrl/⌘+K
+          </kbd>{" "}
+          em qualquer tela.
+        </p>
+        <KeyboardShortcutsEditor
+          initialOverrides={
+            profile?.keyboard_shortcuts &&
+            typeof profile.keyboard_shortcuts === "object" &&
+            !Array.isArray(profile.keyboard_shortcuts)
+              ? (profile.keyboard_shortcuts as CustomShortcutMap)
+              : {}
+          }
+        />
       </section>
 
       <section aria-label="Segurança e dados">
