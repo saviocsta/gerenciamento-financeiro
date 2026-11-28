@@ -29,6 +29,10 @@ import {
   toggleTransactionStatusAction,
   undoLastTransactionAction,
 } from "@/app/actions/transactions";
+import {
+  softDeleteSeriesTransactionsAction,
+  updateSeriesTransactionsAction,
+} from "@/app/actions/planning";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -80,6 +84,11 @@ export function TransactionsManager({
 
   const [showModal, setShowModal] = useState(false);
   const [editingTx, setEditingTx] = useState<TransactionRow | null>(null);
+  const [editSeriesScope, setEditSeriesScope] = useState<
+    "single" | "this_and_following" | "all"
+  >("single");
+  const [deletingSeriesTx, setDeletingSeriesTx] =
+    useState<TransactionRow | null>(null);
   const [txType, setTxType] = useState<TransactionRow["type"]>("expense");
   const [isRecurring, setIsRecurring] = useState(false);
 
@@ -93,10 +102,26 @@ export function TransactionsManager({
     ActionResult | null,
     FormData
   >(async (prev, fd) => {
-    const res = await saveTransactionAction(prev, fd);
+    let res: ActionResult;
+    if (editingTx && editingTx.recurrence_id && editSeriesScope !== "single") {
+      res = await updateSeriesTransactionsAction({
+        planId,
+        transactionId: editingTx.id,
+        scope: editSeriesScope,
+        description: String(fd.get("description") ?? ""),
+        amount: String(fd.get("amount") ?? ""),
+        status: (String(fd.get("status") ?? "pending") as "paid" | "pending"),
+        isMandatory: fd.get("isMandatory") === "on",
+        categoryId: String(fd.get("categoryId") ?? "").trim() || null,
+        notes: String(fd.get("notes") ?? ""),
+      });
+    } else {
+      res = await saveTransactionAction(prev, fd);
+    }
     if (res.ok) {
       setShowModal(false);
       setEditingTx(null);
+      setEditSeriesScope("single");
       setIsRecurring(false);
     }
     if (res.message) {
@@ -614,11 +639,17 @@ export function TransactionsManager({
                                 Obrigatório
                               </span>
                             )}
-                            {tx.recurrence_id && (
-                              <span className="inline-flex items-center gap-0.5 rounded-full bg-[var(--surface-muted)] px-2 py-0.5 text-[10px] font-semibold text-[var(--fg-muted)]">
-                                <Repeat className="h-2.5 w-2.5" aria-hidden="true" />
-                                Recorrente
+                            {tx.installment_number && tx.installment_total ? (
+                              <span className="inline-flex items-center rounded-full bg-[var(--accent)]/15 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-[var(--accent)]">
+                                {tx.installment_number}/{tx.installment_total}
                               </span>
+                            ) : (
+                              tx.recurrence_id && (
+                                <span className="inline-flex items-center gap-0.5 rounded-full bg-[var(--surface-muted)] px-2 py-0.5 text-[10px] font-semibold text-[var(--fg-muted)]">
+                                  <Repeat className="h-2.5 w-2.5" aria-hidden="true" />
+                                  Recorrente
+                                </span>
+                              )
                             )}
                           </div>
 
@@ -712,11 +743,15 @@ export function TransactionsManager({
                             type="button"
                             disabled={isMutating}
                             aria-label={`Mover ${tx.description} para lixeira`}
-                            onClick={() =>
-                              runAction(() =>
-                                softDeleteTransactionAction(planId, tx.id),
-                              )
-                            }
+                            onClick={() => {
+                              if (tx.recurrence_id) {
+                                setDeletingSeriesTx(tx);
+                              } else {
+                                runAction(() =>
+                                  softDeleteTransactionAction(planId, tx.id),
+                                );
+                              }
+                            }}
                             className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--danger)] hover:bg-[var(--surface-muted)]"
                           >
                             <Trash2 className="h-4 w-4" aria-hidden="true" />
@@ -996,6 +1031,27 @@ export function TransactionsManager({
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
+                {editingTx?.recurrence_id && (
+                  <select
+                    aria-label="Escopo da edição em série"
+                    value={editSeriesScope}
+                    onChange={(e) =>
+                      setEditSeriesScope(
+                        e.target.value as
+                          | "single"
+                          | "this_and_following"
+                          | "all",
+                      )
+                    }
+                    className="mr-auto min-h-10 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-2.5 text-xs font-semibold text-[var(--fg)]"
+                  >
+                    <option value="single">Alterar só este</option>
+                    <option value="this_and_following">
+                      Este e os próximos
+                    </option>
+                    <option value="all">Todos da série</option>
+                  </select>
+                )}
                 <Button
                   type="button"
                   variant="outline"
@@ -1008,6 +1064,68 @@ export function TransactionsManager({
                 </Button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL ESCOPO EXCLUSÃO EM SÉRIE */}
+      {deletingSeriesTx && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="series-delete-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+        >
+          <div className="w-full max-w-sm rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-2xl">
+            <h2
+              id="series-delete-title"
+              className="text-base font-bold text-[var(--fg)]"
+            >
+              Excluir lançamento em série
+            </h2>
+            <p className="mt-1 text-xs text-[var(--fg-muted)]">
+              Escolha quais ocorrências de{" "}
+              <strong>{deletingSeriesTx.description}</strong> deseja mover para
+              a lixeira:
+            </p>
+            <div className="mt-4 space-y-2">
+              {(
+                [
+                  { id: "single", label: "Só este lançamento" },
+                  { id: "this_and_following", label: "Este e os próximos" },
+                  { id: "all", label: "Todos da série" },
+                ] as const
+              ).map((opt) => (
+                <Button
+                  key={opt.id}
+                  type="button"
+                  variant={opt.id === "all" ? "danger" : "outline"}
+                  fullWidth
+                  disabled={isMutating}
+                  onClick={() => {
+                    const target = deletingSeriesTx;
+                    setDeletingSeriesTx(null);
+                    runAction(() =>
+                      softDeleteSeriesTransactionsAction(
+                        planId,
+                        target.id,
+                        opt.id,
+                      ),
+                    );
+                  }}
+                >
+                  {opt.label}
+                </Button>
+              ))}
+              <Button
+                type="button"
+                variant="ghost"
+                fullWidth
+                onClick={() => setDeletingSeriesTx(null)}
+              >
+                Cancelar
+              </Button>
+            </div>
           </div>
         </div>
       )}

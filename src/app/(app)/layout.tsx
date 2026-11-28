@@ -5,6 +5,7 @@ import {
   ListChecks,
   LogOut,
   Tag,
+  TrendingUp,
   UserCircle2,
 } from "lucide-react";
 import Link from "next/link";
@@ -67,6 +68,16 @@ export default async function AuthenticatedAppLayout({
                   aria-hidden="true"
                 />
                 Lançamentos
+              </Link>
+              <Link
+                href="/planejar"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
+              >
+                <TrendingUp
+                  className="h-4 w-4 text-[var(--accent)]"
+                  aria-hidden="true"
+                />
+                Planejar
               </Link>
               <Link
                 href="/pagamentos"
@@ -151,6 +162,13 @@ export default async function AuthenticatedAppLayout({
             Lançar
           </Link>
           <Link
+            href="/planejar"
+            className="flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-[var(--fg)]"
+          >
+            <TrendingUp className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+            Planejar
+          </Link>
+          <Link
             href="/pagamentos"
             className="flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-[var(--fg)]"
           >
@@ -163,13 +181,6 @@ export default async function AuthenticatedAppLayout({
           >
             <Tag className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
             Categ.
-          </Link>
-          <Link
-            href="/planejamentos"
-            className="flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-[var(--fg)]"
-          >
-            <FolderKanban className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-            Planos
           </Link>
         </div>
       </nav>
