@@ -146,14 +146,14 @@ export function PaymentsManager({
     <div className="space-y-8">
       <div>
         <p className="text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
-          Ciclos, salários e feriados
+          Salário mensal, datas de recebimento e rendas extras
         </p>
         <h1 className="mt-1 text-2xl font-bold tracking-tight text-[var(--fg)]">
-          Pagamentos e visão entre salários
+          Salário e Renda
         </h1>
         <p className="mt-1 text-sm text-[var(--fg-muted)]">
-          Configure suas regras de recebimento com dias úteis reais, feriados
-          nacionais e locais, ajustes mensais, 13º, férias e renda extra.
+          Cadastre aqui o salário que você ganha por mês, a data de recebimento
+          (dias úteis e feriados), 13º salário, férias e rendas extras.
         </p>
       </div>
 

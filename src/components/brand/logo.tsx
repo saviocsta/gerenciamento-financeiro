@@ -14,15 +14,15 @@ export function Logo({ href = "/", size = "md" }: LogoProps) {
   return (
     <Link
       href={href}
-      className="inline-flex items-center gap-2.5 font-semibold tracking-tight text-[var(--fg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 rounded-lg"
+      className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg font-semibold tracking-tight text-[var(--fg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2"
     >
       <span
-        className={`inline-flex ${boxSize} items-center justify-center bg-[var(--accent)] text-[var(--accent-fg)] shadow-sm`}
+        className={`inline-flex shrink-0 ${boxSize} items-center justify-center bg-[var(--accent)] text-[var(--accent-fg)] shadow-sm`}
         aria-hidden="true"
       >
         <Wallet className={iconSize} />
       </span>
-      <span className={textSize}>Meu Bolso</span>
+      <span className={`${textSize} whitespace-nowrap`}>Meu Bolso</span>
     </Link>
   );
 }

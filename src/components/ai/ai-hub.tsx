@@ -239,11 +239,13 @@ export function AiHub({
       </div>
 
       <Alert variant="info" title="Transparência e segurança">
-        <span className="inline-flex items-center gap-1.5">
-          <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
-          Este assistente analisa apenas o planejamento <strong>{plan.name}</strong>,
-          não faz recomendações de investimentos e nunca altera seus dados sem
-          sua confirmação explícita.
+        <span className="flex items-start gap-2">
+          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>
+            Este assistente analisa apenas o planejamento{" "}
+            <strong>{plan.name}</strong>, não faz recomendações de investimentos
+            e nunca altera seus dados sem sua confirmação explícita.
+          </span>
         </span>
       </Alert>
 

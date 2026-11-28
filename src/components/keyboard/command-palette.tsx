@@ -111,7 +111,7 @@ export function CommandPalette({
               className="flex cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-sm font-medium text-[var(--fg)] aria-selected:bg-[var(--surface-muted)]"
             >
               <span className="flex items-center gap-2">
-                <ListChecks className="h-4 w-4 text-[var(--accent)]" /> Lançamentos
+                <ListChecks className="h-4 w-4 text-[var(--accent)]" /> Gastos e Entradas
               </span>
               <kbd className="rounded bg-[var(--bg)] px-1.5 py-0.5 text-[10px]">2</kbd>
             </Command.Item>
@@ -120,7 +120,7 @@ export function CommandPalette({
               className="flex cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-sm font-medium text-[var(--fg)] aria-selected:bg-[var(--surface-muted)]"
             >
               <span className="flex items-center gap-2">
-                <TrendingUp className="h-4 w-4 text-[var(--accent)]" /> Planejar (Previsão, Metas e Calendário)
+                <TrendingUp className="h-4 w-4 text-[var(--accent)]" /> Previsão e Metas (Parcelas e Calendário)
               </span>
               <kbd className="rounded bg-[var(--bg)] px-1.5 py-0.5 text-[10px]">3</kbd>
             </Command.Item>
@@ -129,7 +129,7 @@ export function CommandPalette({
               className="flex cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-sm font-medium text-[var(--fg)] aria-selected:bg-[var(--surface-muted)]"
             >
               <span className="flex items-center gap-2">
-                <BarChart3 className="h-4 w-4 text-[var(--accent)]" /> Relatórios, Importar e Exportar
+                <BarChart3 className="h-4 w-4 text-[var(--accent)]" /> Relatórios e Planilhas (Importar / Exportar)
               </span>
               <kbd className="rounded bg-[var(--bg)] px-1.5 py-0.5 text-[10px]">4</kbd>
             </Command.Item>
@@ -146,7 +146,7 @@ export function CommandPalette({
               onSelect={() => go("/pagamentos")}
               className="flex cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-[var(--fg)] aria-selected:bg-[var(--surface-muted)]"
             >
-              <CalendarClock className="h-4 w-4 text-[var(--accent)]" /> Pagamentos e Dias Úteis
+              <CalendarClock className="h-4 w-4 text-[var(--accent)]" /> Salário e Renda (Dias Úteis e Feriados)
             </Command.Item>
             <Command.Item
               onSelect={() => go("/categorias")}
@@ -158,7 +158,7 @@ export function CommandPalette({
               onSelect={() => go("/planejamentos")}
               className="flex cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-[var(--fg)] aria-selected:bg-[var(--surface-muted)]"
             >
-              <FolderKanban className="h-4 w-4 text-[var(--accent)]" /> Planejamentos
+              <FolderKanban className="h-4 w-4 text-[var(--accent)]" /> Meus Planos
             </Command.Item>
             <Command.Item
               onSelect={() => go("/conta")}
