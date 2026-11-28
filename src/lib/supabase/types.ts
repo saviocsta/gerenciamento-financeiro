@@ -8,6 +8,20 @@ export type Json =
 
 export type ThemePreference = "light" | "dark" | "system";
 
+export type PlanIconId =
+  | "wallet"
+  | "home"
+  | "briefcase"
+  | "plane"
+  | "heart"
+  | "car"
+  | "graduation-cap"
+  | "piggy-bank"
+  | "sparkles"
+  | "shopping-bag"
+  | "building"
+  | "target";
+
 export type ProfileRow = {
   id: string;
   email: string;
@@ -21,8 +35,25 @@ export type ProfileRow = {
   keyboard_shortcuts: Json;
   dashboard_layout: Json;
   onboarding_completed: boolean;
+  active_plan_id: string | null;
   terms_accepted_at: string | null;
   privacy_accepted_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type PlanRow = {
+  id: string;
+  user_id: string;
+  name: string;
+  description: string;
+  color: string;
+  icon: PlanIconId;
+  initial_balance_cents: number;
+  initial_balance_date: string;
+  is_archived: boolean;
+  archived_at: string | null;
+  sort_order: number;
   created_at: string;
   updated_at: string;
 };
@@ -48,6 +79,7 @@ export type Database = {
           keyboard_shortcuts?: Json;
           dashboard_layout?: Json;
           onboarding_completed?: boolean;
+          active_plan_id?: string | null;
           terms_accepted_at?: string | null;
           privacy_accepted_at?: string | null;
           created_at?: string;
@@ -66,8 +98,43 @@ export type Database = {
           keyboard_shortcuts?: Json;
           dashboard_layout?: Json;
           onboarding_completed?: boolean;
+          active_plan_id?: string | null;
           terms_accepted_at?: string | null;
           privacy_accepted_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      plans: {
+        Row: PlanRow;
+        Insert: {
+          id?: string;
+          user_id: string;
+          name: string;
+          description?: string;
+          color?: string;
+          icon?: PlanIconId;
+          initial_balance_cents?: number;
+          initial_balance_date?: string;
+          is_archived?: boolean;
+          archived_at?: string | null;
+          sort_order?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          name?: string;
+          description?: string;
+          color?: string;
+          icon?: PlanIconId;
+          initial_balance_cents?: number;
+          initial_balance_date?: string;
+          is_archived?: boolean;
+          archived_at?: string | null;
+          sort_order?: number;
           created_at?: string;
           updated_at?: string;
         };
