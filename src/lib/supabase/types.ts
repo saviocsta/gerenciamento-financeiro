@@ -201,6 +201,32 @@ export type AuditHistoryRow = {
   created_at: string;
 };
 
+export type GoalRow = {
+  id: string;
+  user_id: string;
+  plan_id: string;
+  name: string;
+  target_cents: number;
+  current_cents: number;
+  monthly_contribution_cents: number;
+  target_date: string | null;
+  color: string;
+  status: "active" | "completed" | "paused";
+  notes: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ScenarioRow = {
+  id: string;
+  user_id: string;
+  plan_id: string;
+  name: string;
+  adjustments: Json;
+  created_at: string;
+  updated_at: string;
+};
+
 export type Database = {
   __InternalSupabase: {
     PostgrestVersion: "12";
@@ -311,6 +337,27 @@ export type Database = {
           entity_id: string;
         };
         Update: Partial<AuditHistoryRow>;
+        Relationships: [];
+      };
+      goals: {
+        Row: GoalRow;
+        Insert: Partial<GoalRow> & {
+          user_id: string;
+          plan_id: string;
+          name: string;
+          target_cents: number;
+        };
+        Update: Partial<GoalRow>;
+        Relationships: [];
+      };
+      scenarios: {
+        Row: ScenarioRow;
+        Insert: Partial<ScenarioRow> & {
+          user_id: string;
+          plan_id: string;
+          name: string;
+        };
+        Update: Partial<ScenarioRow>;
         Relationships: [];
       };
     };
