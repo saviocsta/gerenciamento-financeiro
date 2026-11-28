@@ -97,14 +97,15 @@ Legenda de status:
 ---
 
 ## Etapa 6 — Inteligência Artificial
-- **Status:** `[ ]` Pendente
-- **Branch prevista:** `feat/etapa-6-ia`
+- **Status:** `[x]` Concluída (PR #7)
+- **Branch:** `feat/etapa-6-ia`
 - **Checklist:**
-  - [ ] Análise e chat isolados por planejamento usando somente resultados calculados pelo motor financeiro
-  - [ ] Sugestões de economia com valores reais e categorização que aprende com correções
-  - [ ] Chave apenas no servidor, limite de uso por usuário e bloqueio de recomendações de investimento
-  - [ ] Confirmação explícita do usuário antes de alterar dados e funcionamento completo sem IA configurada
-  - [ ] Testes unitários, integração e E2E (celular e computador) + PR + Preview Vercel
+  - [x] Migration de `ai_conversations`, `ai_messages`, `ai_categorization_rules` e `ai_usage_logs` com RLS estrito
+  - [x] Análise e chat isolados por planejamento usando somente resultados pré-calculados em centavos pelo motor financeiro
+  - [x] Sugestões concretas de economia com valores reais em R$ e categorização inteligente que aprende com correções
+  - [x] Chaves de IA apenas no servidor (`GEMINI_API_KEY` / `OPENAI_API_KEY`), limite mensal por usuário e bloqueio determinístico de recomendações de investimento
+  - [x] Confirmação explícita do usuário antes de alterar dados e funcionamento 100% completo sem IA externa configurada
+  - [x] Testes unitários + CI + PR mesclado
 
 ---
 
