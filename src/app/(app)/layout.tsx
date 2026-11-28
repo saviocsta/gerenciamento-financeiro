@@ -5,6 +5,7 @@ import {
   Home,
   ListChecks,
   LogOut,
+  Sparkles,
   Tag,
   TrendingUp,
   UserCircle2,
@@ -89,6 +90,16 @@ export default async function AuthenticatedAppLayout({
                   aria-hidden="true"
                 />
                 Relatórios
+              </Link>
+              <Link
+                href="/ia"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
+              >
+                <Sparkles
+                  className="h-4 w-4 text-[var(--accent)]"
+                  aria-hidden="true"
+                />
+                IA
               </Link>
               <Link
                 href="/pagamentos"
@@ -180,18 +191,18 @@ export default async function AuthenticatedAppLayout({
             Planejar
           </Link>
           <Link
-            href="/pagamentos"
+            href="/relatorios"
             className="flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-[var(--fg)]"
           >
-            <CalendarClock className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-            Pagar
+            <BarChart3 className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+            Relat.
           </Link>
           <Link
-            href="/categorias"
+            href="/ia"
             className="flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-[var(--fg)]"
           >
-            <Tag className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-            Categ.
+            <Sparkles className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+            IA
           </Link>
         </div>
       </nav>

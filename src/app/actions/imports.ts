@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { suggestCategoryForDescription } from "@/lib/ai/categorizer";
 import {
   buildCandidatesFromGrid,
   computeDedupHash,
@@ -122,17 +123,22 @@ export async function parseImportFileAction(
     return { ok: false, message: "Planejamento não encontrado." };
   }
 
-  const [{ data: existingTx }, { data: categories }] = await Promise.all([
-    supabase
-      .from("transactions")
-      .select("date, type, amount_cents, description, dedup_hash")
-      .eq("plan_id", planId)
-      .is("deleted_at", null),
-    supabase
-      .from("categories")
-      .select("id, name, kind")
-      .eq("plan_id", planId),
-  ]);
+  const [{ data: existingTx }, { data: categories }, { data: learnedRules }] =
+    await Promise.all([
+      supabase
+        .from("transactions")
+        .select("date, type, amount_cents, description, dedup_hash")
+        .eq("plan_id", planId)
+        .is("deleted_at", null),
+      supabase
+        .from("categories")
+        .select("id, name, kind")
+        .eq("plan_id", planId),
+      supabase
+        .from("ai_categorization_rules")
+        .select("pattern, category_id, hits")
+        .eq("plan_id", planId),
+    ]);
 
   const existingHashes = new Set<string>();
   for (const tx of existingTx ?? []) {
@@ -259,14 +265,27 @@ export async function parseImportFileAction(
       catByNormName.set(stripAccents(cat.name), cat.id);
     }
 
+    const ruleInputs = (learnedRules ?? []).map((r) => ({
+      pattern: r.pattern,
+      categoryId: r.category_id,
+      hits: r.hits,
+    }));
+
     const categoryIdByTempId: Record<string, string | null> = {};
     for (const cand of preview.candidates) {
       if (cand.categoryName) {
         const matched = catByNormName.get(stripAccents(cand.categoryName));
-        categoryIdByTempId[cand.tempId] = matched ?? null;
-      } else {
-        categoryIdByTempId[cand.tempId] = null;
+        if (matched) {
+          categoryIdByTempId[cand.tempId] = matched;
+          continue;
+        }
       }
+      const suggested = suggestCategoryForDescription(
+        cand.description,
+        ruleInputs,
+        categories ?? [],
+      );
+      categoryIdByTempId[cand.tempId] = suggested?.categoryId ?? null;
     }
 
     return {
