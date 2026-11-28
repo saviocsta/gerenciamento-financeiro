@@ -1,0 +1,152 @@
+"use client";
+
+import {
+  closestCenter,
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  arrayMove,
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import { ArrowDown, ArrowUp, GripVertical } from "lucide-react";
+import { useState, useTransition, type ReactNode } from "react";
+import { saveDashboardLayoutAction } from "@/app/actions/profile";
+import type { DashboardBlockId } from "@/lib/keyboard/shortcuts";
+
+interface DashboardBlockItem {
+  id: DashboardBlockId;
+  title: string;
+  content: ReactNode;
+}
+
+function SortableBlock({
+  item,
+  index,
+  total,
+  onMove,
+}: {
+  item: DashboardBlockItem;
+  index: number;
+  total: number;
+  onMove: (from: number, to: number) => void;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
+    useSortable({ id: item.id });
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+  };
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      className={`group relative ${isDragging ? "z-30 opacity-85" : ""}`}
+    >
+      <div className="mb-1.5 flex items-center justify-end gap-1 opacity-75 transition-opacity group-hover:opacity-100">
+        <span className="mr-auto text-[11px] font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
+          {item.title}
+        </span>
+        <button
+          type="button"
+          aria-label={`Mover bloco ${item.title} para cima`}
+          disabled={index === 0}
+          onClick={() => onMove(index, index - 1)}
+          className="rounded-lg p-1 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] disabled:opacity-35"
+        >
+          <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          aria-label={`Mover bloco ${item.title} para baixo`}
+          disabled={index === total - 1}
+          onClick={() => onMove(index, index + 1)}
+          className="rounded-lg p-1 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] disabled:opacity-35"
+        >
+          <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          aria-label={`Arrastar bloco ${item.title}`}
+          {...attributes}
+          {...listeners}
+          className="cursor-grab rounded-lg p-1 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] active:cursor-grabbing"
+        >
+          <GripVertical className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      </div>
+      {item.content}
+    </div>
+  );
+}
+
+export function ReorderableDashboard({
+  initialOrder,
+  blocks,
+}: {
+  initialOrder: DashboardBlockId[];
+  blocks: Record<DashboardBlockId, { title: string; content: ReactNode }>;
+}) {
+  const [order, setOrder] = useState<DashboardBlockId[]>(initialOrder);
+  const [, startTransition] = useTransition();
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    }),
+  );
+
+  function persistOrder(next: DashboardBlockId[]) {
+    setOrder(next);
+    startTransition(async () => {
+      await saveDashboardLayoutAction(next);
+    });
+  }
+
+  function handleDragEnd(event: DragEndEvent) {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    const oldIndex = order.indexOf(active.id as DashboardBlockId);
+    const newIndex = order.indexOf(over.id as DashboardBlockId);
+    if (oldIndex < 0 || newIndex < 0) return;
+    persistOrder(arrayMove(order, oldIndex, newIndex));
+  }
+
+  function handleMove(from: number, to: number) {
+    if (to < 0 || to >= order.length) return;
+    persistOrder(arrayMove(order, from, to));
+  }
+
+  return (
+    <DndContext
+      sensors={sensors}
+      collisionDetection={closestCenter}
+      onDragEnd={handleDragEnd}
+    >
+      <SortableContext items={order} strategy={verticalListSortingStrategy}>
+        <div className="space-y-5">
+          {order.map((id, index) => (
+            <SortableBlock
+              key={id}
+              item={{ id, ...blocks[id] }}
+              index={index}
+              total={order.length}
+              onMove={handleMove}
+            />
+          ))}
+        </div>
+      </SortableContext>
+    </DndContext>
+  );
+}
