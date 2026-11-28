@@ -1,16 +1,23 @@
 "use client";
 
 import {
+  ArrowDownRight,
+  ArrowUpRight,
   Banknote,
+  Calendar,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Circle,
   CreditCard,
   Pencil,
+  PiggyBank,
   Plus,
   Redo2,
   Repeat,
   RotateCcw,
+  Scale,
   Search,
   Star,
   Trash2,
@@ -77,6 +84,30 @@ function centsToInput(cents: number): string {
   const reais = Math.floor(cents / 100);
   const centavos = String(cents % 100).padStart(2, "0");
   return `${reais.toLocaleString("pt-BR")},${centavos}`;
+}
+
+const MONTH_NAMES_PT = [
+  "Janeiro",
+  "Fevereiro",
+  "Março",
+  "Abril",
+  "Maio",
+  "Junho",
+  "Julho",
+  "Agosto",
+  "Setembro",
+  "Outubro",
+  "Novembro",
+  "Dezembro",
+] as const;
+
+function formatYearMonthLongPt(ym: string): string {
+  const m = /^(\d{4})-(\d{2})$/.exec(ym);
+  if (!m) return "Todos os meses";
+  const year = Number(m[1]);
+  const monthIdx = Number(m[2]) - 1;
+  const name = MONTH_NAMES_PT[monthIdx] ?? m[2];
+  return `${name} de ${year}`;
 }
 
 export function TransactionsManager({
@@ -651,12 +682,88 @@ export function TransactionsManager({
 
       {view === "active" ? (
         <>
-          {/* FILTROS E BUSCA */}
-          <section className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-              <div className="relative lg:col-span-2">
+          {/* BARRA DE PERÍODO E FILTROS (LIMPA E SEM CORTES) */}
+          <section className="space-y-3.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-xs">
+            {/* Linha 1: Navegador de Mês + Busca */}
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex items-center rounded-xl border border-[var(--border)] bg-[var(--bg)] p-1">
+                  <button
+                    type="button"
+                    aria-label="Mês anterior"
+                    onClick={() =>
+                      setMonthFilter((prev) =>
+                        addYearMonths(
+                          prev && /^\d{4}-\d{2}$/.test(prev)
+                            ? prev
+                            : todayIso.slice(0, 7),
+                          -1,
+                        ),
+                      )
+                    }
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
+                  >
+                    <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                  </button>
+
+                  <span className="inline-flex min-w-[165px] items-center justify-center gap-1.5 px-3 text-sm font-bold text-[var(--fg)]">
+                    <Calendar
+                      className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
+                      aria-hidden="true"
+                    />
+                    <span className="whitespace-nowrap">
+                      {formatYearMonthLongPt(monthFilter)}
+                    </span>
+                  </span>
+
+                  <button
+                    type="button"
+                    aria-label="Próximo mês"
+                    onClick={() =>
+                      setMonthFilter((prev) =>
+                        addYearMonths(
+                          prev && /^\d{4}-\d{2}$/.test(prev)
+                            ? prev
+                            : todayIso.slice(0, 7),
+                          1,
+                        ),
+                      )
+                    }
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
+                  >
+                    <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+
+                <div className="inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setMonthFilter(todayIso.slice(0, 7))}
+                    className={`min-h-10 rounded-xl px-3 text-xs font-semibold transition-colors ${
+                      monthFilter === todayIso.slice(0, 7)
+                        ? "border-2 border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--fg)]"
+                        : "border border-[var(--border)] bg-[var(--bg)] text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                    }`}
+                  >
+                    Mês atual
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMonthFilter("")}
+                    className={`min-h-10 rounded-xl px-3 text-xs font-semibold transition-colors ${
+                      monthFilter === ""
+                        ? "border-2 border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--fg)]"
+                        : "border border-[var(--border)] bg-[var(--bg)] text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                    }`}
+                  >
+                    Todos os meses
+                  </button>
+                </div>
+              </div>
+
+              <div className="relative flex-1 lg:max-w-sm">
                 <Search
-                  className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-[var(--fg-muted)]"
+                  className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-[var(--fg-muted)]"
                   aria-hidden="true"
                 />
                 <input
@@ -666,30 +773,13 @@ export function TransactionsManager({
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Buscar por descrição ou observação..."
-                  className="min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] pl-9 pr-3 text-sm text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none"
+                  className="min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] pl-10 pr-3 text-sm text-[var(--fg)] placeholder:text-[var(--fg-muted)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/20"
                 />
               </div>
+            </div>
 
-              <div className="flex min-w-0 items-center gap-1.5">
-                <input
-                  type="month"
-                  aria-label="Filtrar por mês"
-                  value={monthFilter}
-                  onChange={(e) => setMonthFilter(e.target.value)}
-                  className="min-h-11 min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-2.5 text-sm text-[var(--fg)]"
-                />
-                {monthFilter && (
-                  <button
-                    type="button"
-                    onClick={() => setMonthFilter("")}
-                    aria-label="Mostrar todos os meses"
-                    className="min-h-11 shrink-0 rounded-xl border border-[var(--border)] px-2.5 text-xs text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
-                  >
-                    Todos
-                  </button>
-                )}
-              </div>
-
+            {/* Linha 2: Filtros simétricos */}
+            <div className="grid grid-cols-2 gap-2.5 border-t border-[var(--border)] pt-3.5 sm:grid-cols-4">
               <select
                 aria-label="Filtrar por tipo"
                 value={typeFilter}
@@ -698,12 +788,12 @@ export function TransactionsManager({
                     e.target.value as "all" | TransactionRow["type"],
                   )
                 }
-                className="min-h-11 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--fg)]"
+                className="min-h-10 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-xs font-medium text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none"
               >
-                <option value="all">Todos os tipos</option>
-                <option value="expense">Saídas</option>
-                <option value="income">Entradas</option>
-                <option value="savings">Guardado</option>
+                <option value="all">Tipo: Todos</option>
+                <option value="expense">Tipo: Saídas</option>
+                <option value="income">Tipo: Entradas</option>
+                <option value="savings">Tipo: Guardado</option>
               </select>
 
               <select
@@ -714,22 +804,20 @@ export function TransactionsManager({
                     e.target.value as "all" | "paid" | "pending",
                   )
                 }
-                className="min-h-11 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--fg)]"
+                className="min-h-10 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-xs font-medium text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none"
               >
-                <option value="all">Pagos e pendentes</option>
-                <option value="paid">Apenas pagos</option>
-                <option value="pending">Apenas pendentes</option>
+                <option value="all">Status: Todos</option>
+                <option value="paid">Status: Pagos</option>
+                <option value="pending">Status: Pendentes</option>
               </select>
-            </div>
 
-            <div className="flex flex-wrap items-center gap-3">
               <select
                 aria-label="Filtrar por categoria"
                 value={categoryFilter}
                 onChange={(e) => setCategoryFilter(e.target.value)}
-                className="min-h-9 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-xs text-[var(--fg)]"
+                className="min-h-10 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-xs font-medium text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none"
               >
-                <option value="all">Todas as categorias</option>
+                <option value="all">Categoria: Todas</option>
                 {categories.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
@@ -737,64 +825,112 @@ export function TransactionsManager({
                 ))}
               </select>
 
-              <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-[var(--fg)]">
-                <input
-                  type="checkbox"
-                  checked={mandatoryOnly}
-                  onChange={(e) => setMandatoryOnly(e.target.checked)}
-                  className="h-4 w-4 rounded accent-[var(--accent)]"
+              <button
+                type="button"
+                aria-pressed={mandatoryOnly}
+                onClick={() => setMandatoryOnly((prev) => !prev)}
+                className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-colors ${
+                  mandatoryOnly
+                    ? "border-2 border-amber-500 bg-amber-500/15 text-amber-500 dark:text-amber-300"
+                    : "border border-[var(--border)] bg-[var(--bg)] text-[var(--fg-muted)] hover:border-[var(--fg-muted)] hover:text-[var(--fg)]"
+                }`}
+              >
+                <Star
+                  className={`h-3.5 w-3.5 ${mandatoryOnly ? "fill-current" : ""}`}
+                  aria-hidden="true"
                 />
                 Apenas obrigatórios
-              </label>
+              </button>
             </div>
           </section>
 
           {/* RESUMO DO PERÍODO FILTRADO */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5">
-              <p className="text-[11px] font-medium text-[var(--fg-muted)]">
-                Entradas (incl. Salário e 13º)
-              </p>
-              <p className="mt-0.5 text-base font-bold tabular-nums text-[var(--success)]">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div className="rounded-2xl border border-emerald-500/25 bg-[var(--surface)] p-4 shadow-xs">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-[var(--fg-muted)]">
+                  Entradas
+                </p>
+                <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/15 text-[var(--success)]">
+                  <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                </span>
+              </div>
+              <p className="mt-2 text-lg font-extrabold tabular-nums text-[var(--success)]">
                 +{formatCentsToBrl(totals.income)}
               </p>
               {totals.autoIncome > 0 && (
-                <p className="mt-0.5 text-[10px] text-[var(--fg-muted)]">
-                  Automático de Salário e Renda: +{formatCentsToBrl(totals.autoIncome)}
+                <p className="mt-1 text-[11px] text-[var(--fg-muted)]">
+                  Salário e 13º: +{formatCentsToBrl(totals.autoIncome)}
                 </p>
               )}
             </div>
-            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5">
-              <p className="text-[11px] font-medium text-[var(--fg-muted)]">
-                Saídas
-              </p>
-              <p className="mt-0.5 text-base font-bold tabular-nums text-[var(--danger)]">
+
+            <div className="rounded-2xl border border-rose-500/25 bg-[var(--surface)] p-4 shadow-xs">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-[var(--fg-muted)]">
+                  Saídas
+                </p>
+                <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-rose-500/15 text-[var(--danger)]">
+                  <ArrowDownRight className="h-4 w-4" aria-hidden="true" />
+                </span>
+              </div>
+              <p className="mt-2 text-lg font-extrabold tabular-nums text-[var(--danger)]">
                 -{formatCentsToBrl(totals.expense)}
               </p>
               {totals.payrollLoanTotal > 0 && (
-                <p className="mt-0.5 text-[10px] text-[var(--fg-muted)]">
-                  + {formatCentsToBrl(totals.payrollLoanTotal)} já descontado em folha CLT
+                <p className="mt-1 text-[11px] text-[var(--fg-muted)]">
+                  + {formatCentsToBrl(totals.payrollLoanTotal)} já em folha CLT
                 </p>
               )}
             </div>
-            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5">
-              <p className="text-[11px] font-medium text-[var(--fg-muted)]">
-                Guardado
-              </p>
-              <p className="mt-0.5 text-base font-bold tabular-nums text-[var(--accent)]">
+
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-xs">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-[var(--fg-muted)]">
+                  Guardado
+                </p>
+                <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--accent)]/15 text-[var(--accent)]">
+                  <PiggyBank className="h-4 w-4" aria-hidden="true" />
+                </span>
+              </div>
+              <p className="mt-2 text-lg font-extrabold tabular-nums text-[var(--accent)]">
                 {formatCentsToBrl(totals.savings)}
               </p>
-            </div>
-            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5">
-              <p className="text-[11px] font-medium text-[var(--fg-muted)]">
-                Resultado filtrado
+              <p className="mt-1 text-[11px] text-[var(--fg-muted)]">
+                Reserva e metas do período
               </p>
+            </div>
+
+            <div
+              className={`rounded-2xl border p-4 shadow-xs ${
+                totals.net < 0
+                  ? "border-rose-500/40 bg-rose-500/5"
+                  : "border-[var(--accent)]/40 bg-[var(--accent)]/8"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-[var(--fg-muted)]">
+                  Saldo do período
+                </p>
+                <span
+                  className={`inline-flex h-7 w-7 items-center justify-center rounded-lg ${
+                    totals.net < 0
+                      ? "bg-rose-500/15 text-[var(--danger)]"
+                      : "bg-[var(--accent)]/15 text-[var(--accent)]"
+                  }`}
+                >
+                  <Scale className="h-4 w-4" aria-hidden="true" />
+                </span>
+              </div>
               <p
-                className={`mt-0.5 text-base font-bold tabular-nums ${
+                className={`mt-2 text-lg font-extrabold tabular-nums ${
                   totals.net < 0 ? "text-[var(--danger)]" : "text-[var(--fg)]"
                 }`}
               >
                 {formatCentsToBrl(totals.net)}
+              </p>
+              <p className="mt-1 text-[11px] text-[var(--fg-muted)]">
+                {totals.net < 0 ? "Atenção: despesas acima das entradas" : "Sobra prevista no filtro"}
               </p>
             </div>
           </div>
