@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { checkRateLimit, isTrustedSameOrigin } from "@/lib/security/rate-limit";
 import {
   createSupabaseAdminClient,
   createSupabaseServerClient,
@@ -7,6 +8,18 @@ import { deleteAccountSchema } from "@/lib/validators/auth";
 
 export async function POST(request: NextRequest) {
   try {
+    if (
+      !isTrustedSameOrigin({
+        originHeader: request.headers.get("origin"),
+        hostHeader: request.headers.get("host"),
+      })
+    ) {
+      return NextResponse.json(
+        { error: "Origem da requisição não autorizada." },
+        { status: 403 },
+      );
+    }
+
     const body = await request.json().catch(() => null);
     const parsed = deleteAccountSchema.safeParse(body);
 
@@ -31,6 +44,18 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: "Sessão expirada ou não autenticada." },
         { status: 401 },
+      );
+    }
+
+    const rl = checkRateLimit({
+      key: `account-delete:${user.id}`,
+      limit: 5,
+      windowMs: 60_000,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: "Muitas tentativas em sequência. Aguarde alguns instantes." },
+        { status: 429 },
       );
     }
 

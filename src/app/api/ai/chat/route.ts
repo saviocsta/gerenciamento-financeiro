@@ -10,6 +10,7 @@ import {
   getAiMonthlyLimit,
 } from "@/lib/ai/provider";
 import { todayIsoInSaoPaulo } from "@/lib/finance/dates";
+import { checkRateLimit, isTrustedSameOrigin } from "@/lib/security/rate-limit";
 import { getPlanFinancialData } from "@/lib/supabase/etapa3-queries";
 import { getPlanGoalsAndScenarios } from "@/lib/supabase/etapa4-queries";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -26,6 +27,18 @@ const chatBodySchema = z.object({
 
 export async function POST(request: NextRequest) {
   try {
+    if (
+      !isTrustedSameOrigin({
+        originHeader: request.headers.get("origin"),
+        hostHeader: request.headers.get("host"),
+      })
+    ) {
+      return NextResponse.json(
+        { error: "Origem da requisição não autorizada." },
+        { status: 403 },
+      );
+    }
+
     const raw = await request.json().catch(() => null);
     const parsed = chatBodySchema.safeParse(raw);
     if (!parsed.success) {
@@ -48,6 +61,23 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: "Sessão expirada ou não autenticada." },
         { status: 401 },
+      );
+    }
+
+    const burstLimit = checkRateLimit({
+      key: `ai-chat:${user.id}`,
+      limit: 15,
+      windowMs: 60_000,
+    });
+    if (!burstLimit.allowed) {
+      return NextResponse.json(
+        {
+          error: `Muitas mensagens seguidas. Aguarde ${burstLimit.retryAfterSeconds}s e tente novamente.`,
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(burstLimit.retryAfterSeconds) },
+        },
       );
     }
 
