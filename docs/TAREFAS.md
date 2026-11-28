@@ -21,7 +21,7 @@ Legenda de status:
 ---
 
 ## Etapa 1 — Base, Banco, Login e Publicação Antecipada
-- **Status:** `[x]` Em revisão (PR aberto para aprovação)
+- **Status:** `[x]` Concluída e mesclada na `main` (PR #2)
 - **Branch:** `feat/etapa-1-base-banco-login`
 - **Ambiente publicado (Vercel):** https://meu-bolso-sigma-five.vercel.app
 - **Banco de dados (Supabase):** projeto `meu-bolso` (`sa-east-1`, São Paulo)
@@ -34,19 +34,22 @@ Legenda de status:
   - [x] Criar página inicial pública, manifest PWA inicial e página 404 personalizada
   - [x] Executar testes unitários (16/16), teste real de isolamento RLS no PostgreSQL (6/6) e verificação visual no navegador em computador e celular
   - [x] Publicar primeira versão funcional na Vercel com Supabase conectado e abrir PR para aprovação
-  - [ ] Configurações manuais opcionais no painel (a cargo do usuário): adicionar `SUPABASE_SERVICE_ROLE_KEY` na Vercel (para exclusão de conta), adicionar URL da Vercel em *Authentication → URL Configuration* no Supabase e cadastrar credenciais OAuth do Google no Supabase
+  - [x] Configurações nos painéis concluídas: `SUPABASE_SERVICE_ROLE_KEY` na Vercel, URLs de redirecionamento e provedor Google OAuth ativados no Supabase
+  - [x] Merge do PR #2 após aprovação
 
 ---
 
 ## Etapa 2 — Vários Planejamentos
-- **Status:** `[ ]` Pendente
-- **Branch prevista:** `feat/etapa-2-planejamentos`
+- **Status:** `[x]` Em revisão (PR aberto e prévia publicada na Vercel para aprovação)
+- **Branch:** `feat/etapa-2-planejamentos`
 - **Checklist:**
-  - [ ] Migrations de `plans` com isolamento total por `plan_id` e RLS
-  - [ ] Criar, renomear, duplicar, arquivar/desarquivar, excluir, escolher cor e ícone
-  - [ ] Seletor rápido de planejamento no cabeçalho
-  - [ ] Comparador lado a lado de dois planejamentos
-  - [ ] Testes unitários, integração RLS e E2E (celular e computador) + PR + Preview Vercel
+  - [x] Migration de `plans` e `profiles.active_plan_id` com isolamento total por `user_id`, RLS e trigger de posse (6/6 testes reais no PostgreSQL)
+  - [x] Criar, editar/renomear, duplicar, arquivar/restaurar, excluir com confirmação, escolher cor e ícone, e definir saldo inicial por data
+  - [x] Seletor rápido de planejamento no cabeçalho (desktop e celular)
+  - [x] Comparador lado a lado de dois planejamentos com cálculo determinístico de diferença em centavos
+  - [x] Exportação da conta (`/api/account/export`) atualizada para incluir os planejamentos
+  - [x] Testes unitários (22/22), isolamento RLS e verificação visual na prévia da Vercel em computador e celular + PR aberto
+  - [ ] Merge do PR e atualização da produção após aprovação
 
 ---
 

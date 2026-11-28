@@ -153,27 +153,27 @@ export default async function HomePage() {
             <div className="flex flex-col gap-6 rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8">
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
-                  Versão inicial · Etapa 1 ativa
+                  Etapa 2 ativa · Múltiplos planejamentos
                 </p>
                 <h2 className="text-xl font-bold text-[var(--fg)]">
-                  Base pronta com banco PostgreSQL real e autenticação segura
+                  Banco PostgreSQL real, login seguro e planejamentos independentes
                 </h2>
                 <ul className="mt-2 grid gap-1.5 text-sm text-[var(--fg-muted)] sm:grid-cols-2">
                   <li className="flex items-center gap-2">
                     <CheckCircle2 className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-                    Cadastro, confirmação de e-mail e Google
+                    Planejamentos ilimitados com cor, ícone e saldo inicial
                   </li>
                   <li className="flex items-center gap-2">
                     <CheckCircle2 className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-                    Recuperação de senha e sair de todos os dispositivos
+                    Duplicar, arquivar, restaurar e trocar rapidamente no topo
                   </li>
                   <li className="flex items-center gap-2">
                     <CheckCircle2 className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-                    Perfil editável e exportação de dados em JSON
+                    Comparar dois planejamentos lado a lado em centavos exatos
                   </li>
                   <li className="flex items-center gap-2">
                     <CheckCircle2 className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-                    Isolamento por Row Level Security (RLS)
+                    Login e-mail/Google, perfil, exportação JSON e RLS ativo
                   </li>
                 </ul>
               </div>

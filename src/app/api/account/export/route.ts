@@ -17,22 +17,27 @@ export async function GET() {
       );
     }
 
-    const { data: profile, error: profileError } = await supabase
-      .from("profiles")
-      .select("*")
-      .eq("id", user.id)
-      .maybeSingle();
+    const [{ data: profile, error: profileError }, { data: plans, error: plansError }] =
+      await Promise.all([
+        supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
+        supabase
+          .from("plans")
+          .select("*")
+          .eq("user_id", user.id)
+          .order("sort_order", { ascending: true })
+          .order("created_at", { ascending: true }),
+      ]);
 
-    if (profileError) {
+    if (profileError || plansError) {
       return NextResponse.json(
-        { error: "Não foi possível consultar os dados do perfil." },
+        { error: "Não foi possível consultar os dados da conta." },
         { status: 500 },
       );
     }
 
     const exportDate = todayIsoInSaoPaulo();
     const payload = {
-      schemaVersion: 1,
+      schemaVersion: 2,
       application: "Meu Bolso",
       exportedAt: new Date().toISOString(),
       timezone: DEFAULT_TIMEZONE,
@@ -44,6 +49,7 @@ export async function GET() {
         providers: user.app_metadata?.providers ?? [],
       },
       profile: profile ?? null,
+      plans: plans ?? [],
     };
 
     return new NextResponse(JSON.stringify(payload, null, 2), {
