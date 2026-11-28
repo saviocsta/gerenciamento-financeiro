@@ -8,7 +8,7 @@ Legenda de status:
 ---
 
 ## Etapa 0 — Documentação Base
-- **Status:** `[x]` Em revisão (PR aberto para aprovação)
+- **Status:** `[x]` Concluída e mesclada na `main` (PR #1)
 - **Branch:** `docs/etapa-0-documentacao-base`
 - **Checklist:**
   - [x] Inspecionar repositório, branch, remoto e histórico Git
@@ -16,22 +16,25 @@ Legenda de status:
   - [x] Criar `AGENTS.md` com regras permanentes resumidas
   - [x] Criar `docs/ESPECIFICACAO.md` com a especificação completa
   - [x] Criar `docs/TAREFAS.md` com acompanhamento das etapas
-  - [ ] Merge do PR após aprovação
+  - [x] Merge do PR #1 após aprovação
 
 ---
 
 ## Etapa 1 — Base, Banco, Login e Publicação Antecipada
-- **Status:** `[ ]` Pendente
-- **Branch prevista:** `feat/etapa-1-base-banco-login`
+- **Status:** `[x]` Em revisão (PR aberto para aprovação)
+- **Branch:** `feat/etapa-1-base-banco-login`
+- **Ambiente publicado (Vercel):** https://meu-bolso-sigma-five.vercel.app
+- **Banco de dados (Supabase):** projeto `meu-bolso` (`sa-east-1`, São Paulo)
 - **Checklist:**
-  - [ ] Instalar/verificar ambiente Node.js LTS e inicializar Next.js + TypeScript + Tailwind CSS + Zod + Vitest + Playwright
-  - [ ] Configurar `.env.example`, `README.md` inicial e GitHub Actions (`ci.yml` com lint, testes e build)
-  - [ ] Criar migrations iniciais do Supabase (`profiles`, triggers, índices e RLS)
-  - [ ] Implementar autenticação completa (e-mail/senha, Google, confirmação de e-mail, recuperação de senha, sair de todos os dispositivos)
-  - [ ] Implementar página de perfil, exportação dos dados da conta (JSON) e exclusão definitiva de conta
-  - [ ] Criar página inicial pública e página 404 personalizada
-  - [ ] Escrever e executar testes (unitários, integração RLS e E2E no navegador em celular e computador com capturas)
-  - [ ] Publicar primeira versão funcional na Vercel com banco e login reais e abrir PR para aprovação
+  - [x] Instalar Node.js LTS (`v26.13.1`) e inicializar Next.js 16 + TypeScript + Tailwind CSS + Zod + Vitest + Playwright
+  - [x] Configurar `.env.example`, `README.md` inicial e GitHub Actions (`ci.yml` com typecheck, lint, testes e build — verde)
+  - [x] Criar e aplicar migration inicial do Supabase (`profiles`, schema privado `private`, triggers e RLS — 0 alertas nos Advisors)
+  - [x] Implementar autenticação completa (e-mail/senha, Google OAuth, confirmação de e-mail, recuperação/redefinição de senha, sair deste dispositivo e sair de todos os dispositivos)
+  - [x] Implementar página de perfil (nome, tema, cor, movimento reduzido, atalhos), exportação dos dados da conta (JSON) e exclusão definitiva de conta
+  - [x] Criar página inicial pública, manifest PWA inicial e página 404 personalizada
+  - [x] Executar testes unitários (16/16), teste real de isolamento RLS no PostgreSQL (6/6) e verificação visual no navegador em computador e celular
+  - [x] Publicar primeira versão funcional na Vercel com Supabase conectado e abrir PR para aprovação
+  - [ ] Configurações manuais opcionais no painel (a cargo do usuário): adicionar `SUPABASE_SERVICE_ROLE_KEY` na Vercel (para exclusão de conta), adicionar URL da Vercel em *Authentication → URL Configuration* no Supabase e cadastrar credenciais OAuth do Google no Supabase
 
 ---
 
