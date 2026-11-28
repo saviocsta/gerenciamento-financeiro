@@ -82,6 +82,15 @@ export const payScheduleSchema = z.object({
   anticipateNonBusinessDay: z.boolean().default(true),
   postponeIfSaturday: z.boolean().default(false),
   defaultAmountCents: nonNegativeBrlCents,
+  grossAmountCents: optionalNonNegativeBrlCents.optional().default(null),
+  isClt: z.boolean().optional().default(false),
+  dependentsCount: z.coerce.number().int().min(0).max(20).optional().default(0),
+  companyDiscountsRaw: z.string().optional().default("[]"),
+  hasCltLoan: z.boolean().optional().default(false),
+  cltLoanTotalCents: nonNegativeBrlCents.optional().default(0),
+  cltLoanQ1Cents: nonNegativeBrlCents.optional().default(0),
+  cltLoanQ2Cents: nonNegativeBrlCents.optional().default(0),
+  q1AdvancePct: z.coerce.number().int().min(10).max(90).optional().default(40),
   effectiveFrom: isoDate,
 });
 
@@ -154,6 +163,9 @@ export const transactionSchema = z.object({
   date: isoDate,
   status: z.enum(["paid", "pending"]).default("pending"),
   isMandatory: z.boolean().default(false),
+  isCltPayrollLoan: z.boolean().optional().default(false),
+  payrollLoanQ1Cents: nonNegativeBrlCents.optional().default(0),
+  payrollLoanQ2Cents: nonNegativeBrlCents.optional().default(0),
   categoryId: z
     .string()
     .optional()

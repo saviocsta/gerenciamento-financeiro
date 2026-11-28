@@ -33,6 +33,7 @@ export interface CycleTransactionItem {
   amountCents: Cents;
   date: string;
   status: "paid" | "pending";
+  isCltPayrollLoan?: boolean;
 }
 
 export interface PayCycleSummary {
@@ -56,6 +57,8 @@ export interface ResolvedPayScheduleInput extends PayScheduleRule {
   id: string;
   name: string;
   defaultAmountCents: Cents;
+  q1NetCents?: Cents | null;
+  q2NetCents?: Cents | null;
   isActive: boolean;
 }
 
@@ -110,15 +113,28 @@ export function buildEffectivePayEvents(
 
       const generated = generatePayDatesForMonth(schedule, year, month, customHolidays);
       generated.forEach((occurrence, idx) => {
+        let occurrenceAmount = schedule.defaultAmountCents;
+        let occurrenceLabel = schedule.name;
+
+        if (
+          schedule.frequency === "biweekly" &&
+          generated.length === 2 &&
+          schedule.q1NetCents != null &&
+          schedule.q2NetCents != null
+        ) {
+          occurrenceAmount = idx === 0 ? schedule.q1NetCents : schedule.q2NetCents;
+          occurrenceLabel = `${schedule.name} (${idx === 0 ? "1ª quinzena" : "2ª quinzena"})`;
+        }
+
         results.push({
           id: `auto-${schedule.id}-${refMonth}-${idx}`,
           payScheduleId: schedule.id,
           referenceMonth: refMonth,
           eventType: "salary",
-          label: schedule.name,
+          label: occurrenceLabel,
           scheduledDate: occurrence.scheduledDate,
           adjustedDate: occurrence.adjustedDate,
-          amountCents: assertSafeCents(schedule.defaultAmountCents),
+          amountCents: assertSafeCents(occurrenceAmount),
           status: "expected",
         });
       });
@@ -212,6 +228,7 @@ export function calculatePayCycleSummary(params: {
   // Saldo inicial do ciclo = saldo inicial do plano + movimentações entre initialBalanceDate e cycleStartDate (exclusivo)
   let openingBalanceCents = initialBalanceCents;
   for (const tx of transactions) {
+    if (tx.isCltPayrollLoan) continue;
     if (tx.date >= initialBalanceDate && tx.date < cycleStartDate) {
       if (tx.type === "income") {
         openingBalanceCents = assertSafeCents(openingBalanceCents + tx.amountCents);
@@ -234,6 +251,7 @@ export function calculatePayCycleSummary(params: {
   let totalOutflowsCents = 0;
 
   for (const tx of transactions) {
+    if (tx.isCltPayrollLoan) continue;
     if (tx.date >= cycleStartDate && tx.date <= cycleEndDate) {
       if (tx.type === "income") {
         otherInflowsCents = assertSafeCents(otherInflowsCents + tx.amountCents);
