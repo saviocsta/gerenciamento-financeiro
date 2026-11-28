@@ -198,6 +198,47 @@ export type ImportBatchRow = {
   undone_at: string | null;
 };
 
+export type AiConversationRow = {
+  id: string;
+  user_id: string;
+  plan_id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AiMessageRow = {
+  id: string;
+  user_id: string;
+  plan_id: string;
+  conversation_id: string;
+  role: "user" | "assistant";
+  content: string;
+  proposed_action: Json | null;
+  action_status: "pending" | "confirmed" | "rejected" | null;
+  created_at: string;
+};
+
+export type AiCategorizationRuleRow = {
+  id: string;
+  user_id: string;
+  plan_id: string;
+  pattern: string;
+  category_id: string;
+  hits: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AiUsageLogRow = {
+  id: string;
+  user_id: string;
+  plan_id: string;
+  month: string;
+  request_count: number;
+  updated_at: string;
+};
+
 export type AuditHistoryRow = {
   id: string;
   user_id: string;
@@ -386,6 +427,48 @@ export type Database = {
           file_name: string;
         };
         Update: Partial<ImportBatchRow>;
+        Relationships: [];
+      };
+      ai_conversations: {
+        Row: AiConversationRow;
+        Insert: Partial<AiConversationRow> & {
+          user_id: string;
+          plan_id: string;
+        };
+        Update: Partial<AiConversationRow>;
+        Relationships: [];
+      };
+      ai_messages: {
+        Row: AiMessageRow;
+        Insert: Partial<AiMessageRow> & {
+          user_id: string;
+          plan_id: string;
+          conversation_id: string;
+          role: "user" | "assistant";
+          content: string;
+        };
+        Update: Partial<AiMessageRow>;
+        Relationships: [];
+      };
+      ai_categorization_rules: {
+        Row: AiCategorizationRuleRow;
+        Insert: Partial<AiCategorizationRuleRow> & {
+          user_id: string;
+          plan_id: string;
+          pattern: string;
+          category_id: string;
+        };
+        Update: Partial<AiCategorizationRuleRow>;
+        Relationships: [];
+      };
+      ai_usage_logs: {
+        Row: AiUsageLogRow;
+        Insert: Partial<AiUsageLogRow> & {
+          user_id: string;
+          plan_id: string;
+          month: string;
+        };
+        Update: Partial<AiUsageLogRow>;
         Relationships: [];
       };
     };

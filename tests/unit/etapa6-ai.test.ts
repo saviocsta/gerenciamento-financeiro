@@ -1,0 +1,218 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildPlanFinancialDigest,
+  containsInvestmentAdviceRequest,
+  detectProposedActionFromPrompt,
+  INVESTMENT_REFUSAL_MESSAGE,
+} from "@/lib/ai/analyzer";
+import {
+  extractPatternFromDescription,
+  suggestCategoryForDescription,
+} from "@/lib/ai/categorizer";
+import { generateAiAssistantReply } from "@/lib/ai/provider";
+import type { CategoryRow, PlanRow, TransactionRow } from "@/lib/supabase/types";
+
+const mockPlan: PlanRow = {
+  id: "plan-1",
+  user_id: "user-1",
+  name: "Pessoal",
+  description: "",
+  color: "#0F766E",
+  icon: "wallet",
+  initial_balance_cents: 100000,
+  initial_balance_date: "2026-11-01",
+  is_archived: false,
+  archived_at: null,
+  sort_order: 0,
+  created_at: "2026-11-01T00:00:00Z",
+  updated_at: "2026-11-01T00:00:00Z",
+};
+
+const mockCategories: CategoryRow[] = [
+  {
+    id: "cat-food",
+    user_id: "user-1",
+    plan_id: "plan-1",
+    name: "Alimentação",
+    kind: "expense",
+    color: "#EA580C",
+    icon: "utensils",
+    monthly_limit_cents: 80000,
+    alert_threshold_pct: 80,
+    sort_order: 1,
+    is_default: true,
+    created_at: "2026-11-01T00:00:00Z",
+    updated_at: "2026-11-01T00:00:00Z",
+  },
+  {
+    id: "cat-leisure",
+    user_id: "user-1",
+    plan_id: "plan-1",
+    name: "Lazer",
+    kind: "expense",
+    color: "#7C3AED",
+    icon: "sparkles",
+    monthly_limit_cents: null,
+    alert_threshold_pct: 80,
+    sort_order: 2,
+    is_default: true,
+    created_at: "2026-11-01T00:00:00Z",
+    updated_at: "2026-11-01T00:00:00Z",
+  },
+];
+
+const mockTransactions: TransactionRow[] = [
+  {
+    id: "tx-1",
+    user_id: "user-1",
+    plan_id: "plan-1",
+    category_id: "cat-food",
+    credit_card_id: null,
+    recurrence_id: null,
+    installment_number: null,
+    installment_total: null,
+    statement_month: null,
+    type: "expense",
+    description: "iFood Restaurante",
+    amount_cents: 100000, // R$ 1.000,00 sobre limite de R$ 800,00 -> excesso R$ 200,00
+    date: "2026-11-10",
+    status: "paid",
+    is_mandatory: false,
+    notes: "",
+    import_batch_id: null,
+    dedup_hash: null,
+    deleted_at: null,
+    created_at: "2026-11-10T00:00:00Z",
+    updated_at: "2026-11-10T00:00:00Z",
+  },
+  {
+    id: "tx-2",
+    user_id: "user-1",
+    plan_id: "plan-1",
+    category_id: "cat-leisure",
+    credit_card_id: null,
+    recurrence_id: null,
+    installment_number: null,
+    installment_total: null,
+    statement_month: null,
+    type: "expense",
+    description: "Cinema Shopping",
+    amount_cents: 40000, // R$ 400,00 opcional -> 15% = R$ 60,00
+    date: "2026-11-12",
+    status: "paid",
+    is_mandatory: false,
+    notes: "",
+    import_batch_id: null,
+    dedup_hash: null,
+    deleted_at: null,
+    created_at: "2026-11-12T00:00:00Z",
+    updated_at: "2026-11-12T00:00:00Z",
+  },
+];
+
+describe("Etapa 6 — Inteligência Artificial determinística, segurança e categorização", () => {
+  it("gera diagnóstico e sugestões concretas de economia em centavos exatos", () => {
+    const digest = buildPlanFinancialDigest({
+      plan: mockPlan,
+      todayIso: "2026-11-15",
+      schedules: [],
+      payEvents: [],
+      holidays: [],
+      categories: mockCategories,
+      transactions: mockTransactions,
+      goals: [],
+    });
+
+    expect(digest.budgetAlerts).toHaveLength(1);
+    expect(digest.budgetAlerts[0]).toMatchObject({
+      name: "Alimentação",
+      exceeded: true,
+      usagePct: 125,
+    });
+
+    // Sugestão 1: trazer Alimentação ao limite = economia de R$ 200,00 (20000 centavos)
+    expect(digest.savingsSuggestions[0].monthlySavingsCents).toBe(20000);
+    expect(digest.savingsSuggestions[0].sixMonthSavingsCents).toBe(120000);
+  });
+
+  it("bloqueia recomendações de investimento tanto no detector quanto na resposta", async () => {
+    expect(
+      containsInvestmentAdviceRequest("Qual ação ou FII devo comprar hoje?"),
+    ).toBe(true);
+    expect(
+      containsInvestmentAdviceRequest("Onde investir meu dinheiro no Tesouro?"),
+    ).toBe(true);
+    expect(
+      containsInvestmentAdviceRequest("Onde posso economizar no mercado?"),
+    ).toBe(false);
+
+    const digest = buildPlanFinancialDigest({
+      plan: mockPlan,
+      todayIso: "2026-11-15",
+      schedules: [],
+      payEvents: [],
+      holidays: [],
+      categories: mockCategories,
+      transactions: mockTransactions,
+      goals: [],
+    });
+
+    const reply = await generateAiAssistantReply({
+      userMessage: "Me indique qual criptomoeda ou CDB comprar",
+      digest,
+      proposedAction: null,
+      history: [],
+    });
+
+    expect(reply.content).toBe(INVESTMENT_REFUSAL_MESSAGE);
+  });
+
+  it("extrai propostas de alteração que exigem confirmação explícita", () => {
+    const limitAction = detectProposedActionFromPrompt(
+      "Definir limite de Alimentação para 1.200,00",
+      mockCategories,
+    );
+    expect(limitAction).toMatchObject({
+      kind: "set_category_limit",
+      categoryId: "cat-food",
+      monthlyLimitCents: 120000,
+    });
+
+    const goalAction = detectProposedActionFromPrompt(
+      "Criar meta Viagem de 6000",
+      mockCategories,
+    );
+    expect(goalAction).toMatchObject({
+      kind: "create_goal",
+      name: "Viagem",
+      targetCents: 600000,
+    });
+  });
+
+  it("aprende regras de categorização com prioridade sobre o dicionário padrão", () => {
+    expect(extractPatternFromDescription("PIX Padaria Estrela 2/3")).toBe(
+      "padaria estrela",
+    );
+
+    const builtin = suggestCategoryForDescription(
+      "Compra iFood Delivery",
+      [],
+      mockCategories,
+    );
+    expect(builtin).toMatchObject({
+      categoryId: "cat-food",
+      source: "builtin",
+    });
+
+    // Regra aprendida pelo usuário sobrescreve o padrão embutido
+    const learned = suggestCategoryForDescription(
+      "Compra iFood Delivery",
+      [{ pattern: "ifood", categoryId: "cat-leisure", hits: 3 }],
+      mockCategories,
+    );
+    expect(learned).toMatchObject({
+      categoryId: "cat-leisure",
+      source: "learned",
+    });
+  });
+});
