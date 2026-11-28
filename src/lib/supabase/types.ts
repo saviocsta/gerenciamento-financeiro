@@ -58,6 +58,149 @@ export type PlanRow = {
   updated_at: string;
 };
 
+export type HolidayRow = {
+  id: string;
+  user_id: string;
+  plan_id: string | null;
+  date: string;
+  name: string;
+  scope: "national" | "state" | "municipal" | "custom";
+  is_recurring_annual: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type PayScheduleRow = {
+  id: string;
+  user_id: string;
+  plan_id: string;
+  name: string;
+  frequency: "monthly" | "biweekly" | "weekly" | "custom";
+  rule_type: "fixed_day" | "nth_business_day" | "custom_dates";
+  day_value: number;
+  second_day_value: number | null;
+  custom_days: number[];
+  count_saturday: boolean;
+  anticipate_non_business_day: boolean;
+  postpone_if_saturday: boolean;
+  default_amount_cents: number;
+  is_active: boolean;
+  effective_from: string;
+  effective_to: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type PayEventRow = {
+  id: string;
+  user_id: string;
+  plan_id: string;
+  pay_schedule_id: string | null;
+  reference_month: string;
+  event_type: "salary" | "thirteenth" | "vacation" | "fgts_birthday" | "extra" | "no_salary";
+  label: string;
+  scheduled_date: string;
+  adjusted_date: string;
+  amount_cents: number;
+  status: "expected" | "received";
+  notes: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type CategoryRow = {
+  id: string;
+  user_id: string;
+  plan_id: string;
+  name: string;
+  kind: "expense" | "income" | "savings";
+  color: string;
+  icon: string;
+  monthly_limit_cents: number | null;
+  alert_threshold_pct: number;
+  sort_order: number;
+  is_default: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type CreditCardRow = {
+  id: string;
+  user_id: string;
+  plan_id: string;
+  name: string;
+  color: string;
+  limit_cents: number;
+  closing_day: number;
+  due_day: number;
+  last4: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type RecurrenceRow = {
+  id: string;
+  user_id: string;
+  plan_id: string;
+  kind: "recurring" | "installment";
+  frequency: "monthly" | "biweekly" | "weekly" | "yearly";
+  description: string;
+  type: "income" | "expense" | "savings";
+  amount_cents: number;
+  total_installments: number | null;
+  start_date: string;
+  end_date: string | null;
+  category_id: string | null;
+  credit_card_id: string | null;
+  is_mandatory: boolean;
+  notes: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type TransactionRow = {
+  id: string;
+  user_id: string;
+  plan_id: string;
+  category_id: string | null;
+  credit_card_id: string | null;
+  recurrence_id: string | null;
+  installment_number: number | null;
+  installment_total: number | null;
+  statement_month: string | null;
+  type: "income" | "expense" | "savings";
+  description: string;
+  amount_cents: number;
+  date: string;
+  status: "paid" | "pending";
+  is_mandatory: boolean;
+  notes: string;
+  deleted_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AuditHistoryRow = {
+  id: string;
+  user_id: string;
+  plan_id: string;
+  batch_id: string;
+  action_type:
+    | "create"
+    | "update"
+    | "soft_delete"
+    | "restore"
+    | "bulk_update"
+    | "bulk_delete";
+  entity_type: "transaction";
+  entity_id: string;
+  before_state: Json | null;
+  after_state: Json | null;
+  undone_at: string | null;
+  created_at: string;
+};
+
 export type Database = {
   __InternalSupabase: {
     PostgrestVersion: "12";
@@ -66,92 +209,114 @@ export type Database = {
     Tables: {
       profiles: {
         Row: ProfileRow;
-        Insert: {
-          id: string;
-          email: string;
-          full_name?: string;
-          avatar_url?: string | null;
-          timezone?: string;
-          theme?: ThemePreference;
-          accent_color?: string;
-          reduced_motion?: boolean;
-          keyboard_shortcuts_enabled?: boolean;
-          keyboard_shortcuts?: Json;
-          dashboard_layout?: Json;
-          onboarding_completed?: boolean;
-          active_plan_id?: string | null;
-          terms_accepted_at?: string | null;
-          privacy_accepted_at?: string | null;
-          created_at?: string;
-          updated_at?: string;
-        };
-        Update: {
-          id?: string;
-          email?: string;
-          full_name?: string;
-          avatar_url?: string | null;
-          timezone?: string;
-          theme?: ThemePreference;
-          accent_color?: string;
-          reduced_motion?: boolean;
-          keyboard_shortcuts_enabled?: boolean;
-          keyboard_shortcuts?: Json;
-          dashboard_layout?: Json;
-          onboarding_completed?: boolean;
-          active_plan_id?: string | null;
-          terms_accepted_at?: string | null;
-          privacy_accepted_at?: string | null;
-          created_at?: string;
-          updated_at?: string;
-        };
+        Insert: Partial<ProfileRow> & { id: string; email: string };
+        Update: Partial<ProfileRow>;
         Relationships: [];
       };
       plans: {
         Row: PlanRow;
-        Insert: {
-          id?: string;
+        Insert: Partial<PlanRow> & { user_id: string; name: string };
+        Update: Partial<PlanRow>;
+        Relationships: [];
+      };
+      holidays: {
+        Row: HolidayRow;
+        Insert: Partial<HolidayRow> & {
           user_id: string;
+          date: string;
           name: string;
-          description?: string;
-          color?: string;
-          icon?: PlanIconId;
-          initial_balance_cents?: number;
-          initial_balance_date?: string;
-          is_archived?: boolean;
-          archived_at?: string | null;
-          sort_order?: number;
-          created_at?: string;
-          updated_at?: string;
         };
-        Update: {
-          id?: string;
-          user_id?: string;
-          name?: string;
-          description?: string;
-          color?: string;
-          icon?: PlanIconId;
-          initial_balance_cents?: number;
-          initial_balance_date?: string;
-          is_archived?: boolean;
-          archived_at?: string | null;
-          sort_order?: number;
-          created_at?: string;
-          updated_at?: string;
+        Update: Partial<HolidayRow>;
+        Relationships: [];
+      };
+      pay_schedules: {
+        Row: PayScheduleRow;
+        Insert: Partial<PayScheduleRow> & {
+          user_id: string;
+          plan_id: string;
+          name: string;
         };
+        Update: Partial<PayScheduleRow>;
+        Relationships: [];
+      };
+      pay_events: {
+        Row: PayEventRow;
+        Insert: Partial<PayEventRow> & {
+          user_id: string;
+          plan_id: string;
+          reference_month: string;
+          label: string;
+          scheduled_date: string;
+          adjusted_date: string;
+        };
+        Update: Partial<PayEventRow>;
+        Relationships: [];
+      };
+      categories: {
+        Row: CategoryRow;
+        Insert: Partial<CategoryRow> & {
+          user_id: string;
+          plan_id: string;
+          name: string;
+        };
+        Update: Partial<CategoryRow>;
+        Relationships: [];
+      };
+      credit_cards: {
+        Row: CreditCardRow;
+        Insert: Partial<CreditCardRow> & {
+          user_id: string;
+          plan_id: string;
+          name: string;
+          closing_day: number;
+          due_day: number;
+        };
+        Update: Partial<CreditCardRow>;
+        Relationships: [];
+      };
+      recurrences: {
+        Row: RecurrenceRow;
+        Insert: Partial<RecurrenceRow> & {
+          user_id: string;
+          plan_id: string;
+          description: string;
+          type: "income" | "expense" | "savings";
+          amount_cents: number;
+          start_date: string;
+        };
+        Update: Partial<RecurrenceRow>;
+        Relationships: [];
+      };
+      transactions: {
+        Row: TransactionRow;
+        Insert: Partial<TransactionRow> & {
+          user_id: string;
+          plan_id: string;
+          type: "income" | "expense" | "savings";
+          description: string;
+          amount_cents: number;
+          date: string;
+        };
+        Update: Partial<TransactionRow>;
+        Relationships: [];
+      };
+      audit_history: {
+        Row: AuditHistoryRow;
+        Insert: Partial<AuditHistoryRow> & {
+          user_id: string;
+          plan_id: string;
+          batch_id: string;
+          action_type: AuditHistoryRow["action_type"];
+          entity_type: "transaction";
+          entity_id: string;
+        };
+        Update: Partial<AuditHistoryRow>;
         Relationships: [];
       };
     };
-    Views: {
-      [_ in never]: never;
-    };
-    Functions: {
-      [_ in never]: never;
-    };
-    Enums: {
-      [_ in never]: never;
-    };
-    CompositeTypes: {
-      [_ in never]: never;
-    };
+    Views: { [_ in never]: never };
+    Functions: { [_ in never]: never };
+    Enums: { [_ in never]: never };
+    CompositeTypes: { [_ in never]: never };
   };
 };
