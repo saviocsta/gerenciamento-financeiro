@@ -74,6 +74,9 @@ export async function saveTransactionAction(
     date: formData.get("date"),
     status: formData.get("status") ?? "pending",
     isMandatory: formData.get("isMandatory") === "on",
+    isCltPayrollLoan: formData.get("isCltPayrollLoan") === "on",
+    payrollLoanQ1Cents: formData.get("payrollLoanQ1") ?? "0",
+    payrollLoanQ2Cents: formData.get("payrollLoanQ2") ?? "0",
     categoryId: formData.get("categoryId") ?? "",
     creditCardId: formData.get("creditCardId") ?? "",
     notes: formData.get("notes") ?? "",
@@ -145,6 +148,16 @@ export async function saveTransactionAction(
         date: parsed.data.date,
         status: parsed.data.status,
         is_mandatory: parsed.data.isMandatory,
+        is_clt_payroll_loan:
+          parsed.data.type === "expense" ? parsed.data.isCltPayrollLoan : false,
+        payroll_loan_q1_cents:
+          parsed.data.type === "expense" && parsed.data.isCltPayrollLoan
+            ? parsed.data.payrollLoanQ1Cents
+            : 0,
+        payroll_loan_q2_cents:
+          parsed.data.type === "expense" && parsed.data.isCltPayrollLoan
+            ? parsed.data.payrollLoanQ2Cents
+            : 0,
         category_id: parsed.data.categoryId,
         credit_card_id:
           parsed.data.type === "expense" ? parsed.data.creditCardId : null,
@@ -229,6 +242,16 @@ export async function saveTransactionAction(
       date: occurrenceDate,
       status: idx === 0 ? parsed.data.status : ("pending" as const),
       is_mandatory: parsed.data.isMandatory,
+      is_clt_payroll_loan:
+        parsed.data.type === "expense" ? parsed.data.isCltPayrollLoan : false,
+      payroll_loan_q1_cents:
+        parsed.data.type === "expense" && parsed.data.isCltPayrollLoan
+          ? parsed.data.payrollLoanQ1Cents
+          : 0,
+      payroll_loan_q2_cents:
+        parsed.data.type === "expense" && parsed.data.isCltPayrollLoan
+          ? parsed.data.payrollLoanQ2Cents
+          : 0,
       notes: parsed.data.notes,
     };
   });

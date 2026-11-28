@@ -11,7 +11,7 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
-import { useActionState, useState, useTransition } from "react";
+import { useActionState, useMemo, useState, useTransition } from "react";
 import type { ActionResult } from "@/app/actions/auth";
 import {
   createHolidayAction,
@@ -31,8 +31,12 @@ import {
   getBrazilianNationalHolidays,
   type HolidayEntry,
 } from "@/lib/finance/business-days";
+import {
+  calculateCltNetSalary,
+  type CompanyDiscountItem,
+} from "@/lib/finance/clt-salary";
 import { formatIsoDateBr } from "@/lib/finance/dates";
-import { formatCentsToBrl } from "@/lib/finance/money";
+import { formatCentsToBrl, parseBrlToCents } from "@/lib/finance/money";
 import type { PayCycleSummary } from "@/lib/finance/pay-cycles";
 import type {
   HolidayRow,
@@ -79,6 +83,65 @@ export function PaymentsManager({
     useState<PayScheduleRow["rule_type"]>("nth_business_day");
   const [eventType, setEventType] =
     useState<PayEventRow["event_type"]>("extra");
+
+  // Estado da calculadora CLT (Salário Bruto -> Descontos -> Líquido)
+  const [grossInput, setGrossInput] = useState("3.500,00");
+  const [isClt, setIsClt] = useState(true);
+  const [dependentsCount, setDependentsCount] = useState(0);
+  const [companyDiscounts, setCompanyDiscounts] = useState<CompanyDiscountItem[]>(
+    [],
+  );
+  const [newDiscountLabel, setNewDiscountLabel] = useState("");
+  const [newDiscountAmount, setNewDiscountAmount] = useState("");
+  const [hasCltLoan, setHasCltLoan] = useState(false);
+  const [cltLoanTotalInput, setCltLoanTotalInput] = useState("");
+  const [cltLoanQ1Input, setCltLoanQ1Input] = useState("");
+  const [cltLoanQ2Input, setCltLoanQ2Input] = useState("");
+  const [q1AdvancePct, setQ1AdvancePct] = useState(40);
+
+  const safeParseCents = (raw: string): number => {
+    if (!raw.trim()) return 0;
+    try {
+      return Math.max(0, parseBrlToCents(raw));
+    } catch {
+      return 0;
+    }
+  };
+
+  const cltPreview = useMemo(() => {
+    const grossCents = safeParseCents(grossInput);
+    return calculateCltNetSalary({
+      grossSalaryCents: grossCents,
+      isClt,
+      dependentsCount,
+      companyDiscounts,
+      hasCltLoan,
+      cltLoanTotalCents: safeParseCents(cltLoanTotalInput),
+      frequency,
+      cltLoanQ1Cents: safeParseCents(cltLoanQ1Input),
+      cltLoanQ2Cents: safeParseCents(cltLoanQ2Input),
+      q1AdvancePct,
+    });
+  }, [
+    grossInput,
+    isClt,
+    dependentsCount,
+    companyDiscounts,
+    hasCltLoan,
+    cltLoanTotalInput,
+    frequency,
+    cltLoanQ1Input,
+    cltLoanQ2Input,
+    q1AdvancePct,
+  ]);
+
+  function addCompanyDiscount(label: string, amountCents: number) {
+    if (!label.trim() || amountCents <= 0) return;
+    setCompanyDiscounts((prev) => [
+      ...prev,
+      { label: label.trim().slice(0, 80), amountCents },
+    ]);
+  }
 
   const [notice, setNotice] = useState<{
     variant: "success" | "error";
@@ -241,31 +304,323 @@ export function PaymentsManager({
       <div className="grid gap-6 lg:grid-cols-2">
         <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xs">
           <h2 className="text-base font-bold text-[var(--fg)]">
-            Nova regra de pagamento
+            Cadastrar salário mensal (Bruto → Líquido CLT)
           </h2>
           <p className="mt-1 text-xs text-[var(--fg-muted)]">
-            Configure salário mensal, quinzenal, semanal ou dias personalizados
-            com cálculo automático de dias úteis e feriados.
+            Informe seu salário bruto, descontos CLT obrigatórios, descontos
+            opcionais da empresa e eventual empréstimo consignado. O valor
+            líquido entra automaticamente no seu saldo todo mês.
           </p>
 
           <form action={scheduleAction} className="mt-4 space-y-4">
             <input type="hidden" name="planId" value={planId} />
+            <input
+              type="hidden"
+              name="defaultAmount"
+              value={(cltPreview.netMonthlyCents / 100)
+                .toFixed(2)
+                .replace(".", ",")}
+            />
+            <input
+              type="hidden"
+              name="companyDiscountsRaw"
+              value={JSON.stringify(companyDiscounts)}
+            />
 
             <div className="grid gap-3 sm:grid-cols-2">
               <Input
                 name="name"
-                label="Nome"
+                label="Nome da renda"
+                defaultValue="Salário CLT"
                 placeholder="Ex.: Salário CLT, Pró-labore"
                 required
                 error={scheduleState?.fieldErrors?.name}
               />
               <Input
-                name="defaultAmount"
-                label="Valor padrão (R$)"
-                placeholder="4.500,00"
+                name="grossAmount"
+                label="Salário bruto mensal (R$)"
+                value={grossInput}
+                onChange={(e) => setGrossInput(e.target.value)}
+                placeholder="3.500,00"
                 required
                 error={scheduleState?.fieldErrors?.defaultAmountCents}
               />
+            </div>
+
+            {/* DESCONTOS OBRIGATÓRIOS CLT */}
+            <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="flex cursor-pointer items-center gap-2.5 text-xs font-semibold text-[var(--fg)]">
+                  <input
+                    type="checkbox"
+                    name="isClt"
+                    checked={isClt}
+                    onChange={(e) => setIsClt(e.target.checked)}
+                    className="h-4 w-4 rounded accent-[var(--accent)]"
+                  />
+                  <span>Calcular descontos obrigatórios CLT (INSS + IRRF)</span>
+                </label>
+
+                {isClt && (
+                  <label className="flex items-center gap-2 text-xs text-[var(--fg-muted)]">
+                    Dependentes:
+                    <input
+                      type="number"
+                      name="dependentsCount"
+                      min={0}
+                      max={20}
+                      value={dependentsCount}
+                      onChange={(e) =>
+                        setDependentsCount(
+                          Math.max(0, Math.min(20, Number(e.target.value) || 0)),
+                        )
+                      }
+                      className="h-8 w-14 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-center text-xs text-[var(--fg)]"
+                    />
+                  </label>
+                )}
+              </div>
+
+              {/* DESCONTOS OPCIONAIS DA EMPRESA */}
+              <div className="border-t border-[var(--border)] pt-3">
+                <p className="text-xs font-semibold text-[var(--fg)]">
+                  A empresa desconta mais alguma coisa? (opcional)
+                </p>
+                <p className="mt-0.5 text-[11px] text-[var(--fg-muted)]">
+                  Ex.: Vale-Transporte, Plano de Saúde, Vale-Refeição, Convênio
+                  Farmácia, Odontológico.
+                </p>
+
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const vt6 = Math.round(cltPreview.grossSalaryCents * 0.06);
+                      if (vt6 > 0) addCompanyDiscount("Vale-Transporte (6%)", vt6);
+                    }}
+                    className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--fg)] hover:border-[var(--accent)]"
+                  >
+                    + Vale-Transporte (6%)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewDiscountLabel("Plano de Saúde");
+                      setNewDiscountAmount("150,00");
+                    }}
+                    className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--fg)] hover:border-[var(--accent)]"
+                  >
+                    + Plano de Saúde
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewDiscountLabel("Vale-Refeição / Alimentação");
+                      setNewDiscountAmount("50,00");
+                    }}
+                    className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--fg)] hover:border-[var(--accent)]"
+                  >
+                    + Vale-Refeição
+                  </button>
+                </div>
+
+                <div className="mt-2.5 flex flex-col gap-2 sm:flex-row">
+                  <input
+                    type="text"
+                    value={newDiscountLabel}
+                    onChange={(e) => setNewDiscountLabel(e.target.value)}
+                    placeholder="Nome do desconto (ex.: Plano de Saúde)"
+                    className="min-h-9 flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs text-[var(--fg)]"
+                  />
+                  <input
+                    type="text"
+                    value={newDiscountAmount}
+                    onChange={(e) => setNewDiscountAmount(e.target.value)}
+                    placeholder="Valor (ex.: 120,00)"
+                    className="min-h-9 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs tabular-nums text-[var(--fg)] sm:w-28"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      const cents = safeParseCents(newDiscountAmount);
+                      if (newDiscountLabel.trim() && cents > 0) {
+                        addCompanyDiscount(newDiscountLabel, cents);
+                        setNewDiscountLabel("");
+                        setNewDiscountAmount("");
+                      }
+                    }}
+                    className="min-h-9 px-3 text-xs"
+                  >
+                    Adicionar
+                  </Button>
+                </div>
+
+                {companyDiscounts.length > 0 && (
+                  <ul className="mt-2.5 space-y-1.5">
+                    {companyDiscounts.map((item, idx) => (
+                      <li
+                        key={`${item.label}-${idx}`}
+                        className="flex items-center justify-between rounded-lg bg-[var(--surface)] px-3 py-1.5 text-xs"
+                      >
+                        <span className="text-[var(--fg)]">{item.label}</span>
+                        <span className="flex items-center gap-2">
+                          <span className="font-semibold tabular-nums text-[var(--danger)]">
+                            -{formatCentsToBrl(item.amountCents)}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={`Remover ${item.label}`}
+                            onClick={() =>
+                              setCompanyDiscounts((prev) =>
+                                prev.filter((_, i) => i !== idx),
+                              )
+                            }
+                            className="text-[var(--fg-muted)] hover:text-[var(--danger)]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              {/* EMPRÉSTIMO CONSIGNADO CLT */}
+              <div className="border-t border-[var(--border)] pt-3">
+                <label className="flex cursor-pointer items-center gap-2.5 text-xs font-semibold text-[var(--fg)]">
+                  <input
+                    type="checkbox"
+                    name="hasCltLoan"
+                    checked={hasCltLoan}
+                    onChange={(e) => setHasCltLoan(e.target.checked)}
+                    className="h-4 w-4 rounded accent-[var(--accent)]"
+                  />
+                  <span>
+                    Tenho empréstimo CLT já descontado direto no salário
+                  </span>
+                </label>
+
+                {hasCltLoan && (
+                  <div className="mt-3 space-y-2.5">
+                    {frequency === "biweekly" ? (
+                      <>
+                        <p className="text-[11px] text-[var(--fg-muted)]">
+                          Como você recebe por quinzena, informe quanto é
+                          descontado na 1ª quinzena e quanto na 2ª quinzena:
+                        </p>
+                        <div className="grid gap-2.5 sm:grid-cols-2">
+                          <Input
+                            name="cltLoanQ1"
+                            label="Desconto na 1ª quinzena (R$)"
+                            value={cltLoanQ1Input}
+                            onChange={(e) => setCltLoanQ1Input(e.target.value)}
+                            placeholder="0,00"
+                          />
+                          <Input
+                            name="cltLoanQ2"
+                            label="Desconto na 2ª quinzena (R$)"
+                            value={cltLoanQ2Input}
+                            onChange={(e) => setCltLoanQ2Input(e.target.value)}
+                            placeholder="193,00"
+                          />
+                        </div>
+                      </>
+                    ) : (
+                      <Input
+                        name="cltLoanTotal"
+                        label="Valor descontado por mês no salário (R$)"
+                        value={cltLoanTotalInput}
+                        onChange={(e) => setCltLoanTotalInput(e.target.value)}
+                        placeholder="193,00"
+                      />
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* RESUMO AO VIVO DO SALÁRIO LÍQUIDO */}
+            <div className="rounded-xl border border-[var(--accent)]/40 bg-[var(--accent)]/10 p-4 text-xs">
+              <p className="font-bold uppercase tracking-wider text-[var(--accent)]">
+                Demonstrativo automático do salário líquido
+              </p>
+              <div className="mt-2.5 space-y-1 tabular-nums">
+                <div className="flex justify-between text-[var(--fg)]">
+                  <span>Salário bruto</span>
+                  <span className="font-semibold">
+                    {formatCentsToBrl(cltPreview.grossSalaryCents)}
+                  </span>
+                </div>
+                {isClt && (
+                  <>
+                    <div className="flex justify-between text-[var(--fg-muted)]">
+                      <span>(-) INSS progressivo CLT</span>
+                      <span className="text-[var(--danger)]">
+                        -{formatCentsToBrl(cltPreview.inssCents)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-[var(--fg-muted)]">
+                      <span>
+                        (-) IRRF CLT
+                        {cltPreview.irrfCents === 0
+                          ? " (isento)"
+                          : cltPreview.irrfUsedSimplified
+                            ? " (desconto simplificado)"
+                            : ""}
+                      </span>
+                      <span className="text-[var(--danger)]">
+                        -{formatCentsToBrl(cltPreview.irrfCents)}
+                      </span>
+                    </div>
+                  </>
+                )}
+                {cltPreview.companyDiscountsTotalCents > 0 && (
+                  <div className="flex justify-between text-[var(--fg-muted)]">
+                    <span>(-) Outros descontos da empresa</span>
+                    <span className="text-[var(--danger)]">
+                      -{formatCentsToBrl(cltPreview.companyDiscountsTotalCents)}
+                    </span>
+                  </div>
+                )}
+                {cltPreview.cltLoanTotalCents > 0 && (
+                  <div className="flex justify-between text-[var(--fg-muted)]">
+                    <span>(-) Empréstimo CLT em folha</span>
+                    <span className="text-[var(--danger)]">
+                      -{formatCentsToBrl(cltPreview.cltLoanTotalCents)}
+                    </span>
+                  </div>
+                )}
+                <div className="mt-2 flex items-baseline justify-between border-t border-[var(--accent)]/30 pt-2 text-sm font-extrabold text-[var(--fg)]">
+                  <span>Salário líquido disponível/mês</span>
+                  <span className="text-base text-[var(--success)]">
+                    {formatCentsToBrl(cltPreview.netMonthlyCents)}
+                  </span>
+                </div>
+                {frequency === "biweekly" &&
+                  cltPreview.q1NetCents !== null &&
+                  cltPreview.q2NetCents !== null && (
+                    <div className="mt-2 grid grid-cols-2 gap-2 border-t border-[var(--accent)]/20 pt-2 text-[11px]">
+                      <div className="rounded-lg bg-[var(--surface)] px-2.5 py-1.5">
+                        <span className="block text-[var(--fg-muted)]">
+                          1ª quinzena líquida
+                        </span>
+                        <strong className="text-xs text-[var(--success)]">
+                          {formatCentsToBrl(cltPreview.q1NetCents)}
+                        </strong>
+                      </div>
+                      <div className="rounded-lg bg-[var(--surface)] px-2.5 py-1.5">
+                        <span className="block text-[var(--fg-muted)]">
+                          2ª quinzena líquida
+                        </span>
+                        <strong className="text-xs text-[var(--success)]">
+                          {formatCentsToBrl(cltPreview.q2NetCents)}
+                        </strong>
+                      </div>
+                    </div>
+                  )}
+              </div>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
@@ -274,7 +629,7 @@ export function PaymentsManager({
                   htmlFor="pay-frequency"
                   className="block text-sm font-medium text-[var(--fg)]"
                 >
-                  Frequência
+                  Como você recebe?
                 </label>
                 <select
                   id="pay-frequency"
@@ -285,8 +640,8 @@ export function PaymentsManager({
                   }
                   className="block min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--fg)]"
                 >
-                  <option value="monthly">Mensal</option>
-                  <option value="biweekly">Quinzenal</option>
+                  <option value="monthly">Mensal (1x por mês)</option>
+                  <option value="biweekly">Quinzenal (1ª e 2ª quinzena)</option>
                   <option value="weekly">Semanal</option>
                   <option value="custom">Personalizado</option>
                 </select>
@@ -314,6 +669,29 @@ export function PaymentsManager({
                 </select>
               </div>
             </div>
+
+            {frequency === "biweekly" && (
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="q1-advance-pct"
+                  className="block text-xs font-medium text-[var(--fg-muted)]"
+                >
+                  Percentual do adiantamento na 1ª quinzena (padrão CLT: 40% do
+                  bruto)
+                </label>
+                <select
+                  id="q1-advance-pct"
+                  name="q1AdvancePct"
+                  value={q1AdvancePct}
+                  onChange={(e) => setQ1AdvancePct(Number(e.target.value))}
+                  className="block min-h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--fg)]"
+                >
+                  <option value={40}>40% na 1ª quinzena / restante na 2ª</option>
+                  <option value={50}>50% na 1ª quinzena / restante na 2ª</option>
+                  <option value={30}>30% na 1ª quinzena / restante na 2ª</option>
+                </select>
+              </div>
+            )}
 
             <div className="grid gap-3 sm:grid-cols-2">
               <Input
@@ -454,8 +832,30 @@ export function PaymentsManager({
                           )}
                         </div>
                         <p className="mt-1 text-sm font-bold tabular-nums text-[var(--success)]">
-                          {formatCentsToBrl(sched.default_amount_cents)}
+                          Líquido: {formatCentsToBrl(sched.default_amount_cents)}
                         </p>
+                        {sched.gross_amount_cents !== null && (
+                          <p className="mt-0.5 text-[11px] tabular-nums text-[var(--fg-muted)]">
+                            Bruto: {formatCentsToBrl(sched.gross_amount_cents)}
+                            {sched.inss_cents > 0
+                              ? ` · INSS -${formatCentsToBrl(sched.inss_cents)}`
+                              : ""}
+                            {sched.irrf_cents > 0
+                              ? ` · IRRF -${formatCentsToBrl(sched.irrf_cents)}`
+                              : ""}
+                            {sched.clt_loan_total_cents > 0
+                              ? ` · Empréstimo CLT -${formatCentsToBrl(sched.clt_loan_total_cents)}`
+                              : ""}
+                          </p>
+                        )}
+                        {sched.frequency === "biweekly" &&
+                          sched.q1_net_cents !== null &&
+                          sched.q2_net_cents !== null && (
+                            <p className="mt-0.5 text-[11px] font-medium tabular-nums text-[var(--fg)]">
+                              1ª quinzena: {formatCentsToBrl(sched.q1_net_cents)} ·
+                              2ª quinzena: {formatCentsToBrl(sched.q2_net_cents)}
+                            </p>
+                          )}
                         <p className="mt-1 text-xs text-[var(--fg-muted)]">
                           {sched.rule_type === "nth_business_day"
                             ? `${sched.day_value}º dia útil${sched.count_saturday ? " (com sábado)" : " (sem sábado)"}`

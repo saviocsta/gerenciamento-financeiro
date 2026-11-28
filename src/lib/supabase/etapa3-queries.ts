@@ -94,6 +94,15 @@ export async function getPlanFinancialData(
     paySchedules: (schedulesData ?? []).map((item) => ({
       ...item,
       default_amount_cents: Number(item.default_amount_cents),
+      gross_amount_cents:
+        item.gross_amount_cents === null ? null : Number(item.gross_amount_cents),
+      inss_cents: Number(item.inss_cents ?? 0),
+      irrf_cents: Number(item.irrf_cents ?? 0),
+      clt_loan_total_cents: Number(item.clt_loan_total_cents ?? 0),
+      clt_loan_q1_cents: Number(item.clt_loan_q1_cents ?? 0),
+      clt_loan_q2_cents: Number(item.clt_loan_q2_cents ?? 0),
+      q1_net_cents: item.q1_net_cents === null ? null : Number(item.q1_net_cents),
+      q2_net_cents: item.q2_net_cents === null ? null : Number(item.q2_net_cents),
     })),
     payEvents: (eventsData ?? []).map((item) => ({
       ...item,
@@ -113,10 +122,16 @@ export async function getPlanFinancialData(
     transactions: (activeTxData ?? []).map((item) => ({
       ...item,
       amount_cents: Number(item.amount_cents),
+      is_clt_payroll_loan: Boolean(item.is_clt_payroll_loan),
+      payroll_loan_q1_cents: Number(item.payroll_loan_q1_cents ?? 0),
+      payroll_loan_q2_cents: Number(item.payroll_loan_q2_cents ?? 0),
     })),
     trashedTransactions: (trashedTxData ?? []).map((item) => ({
       ...item,
       amount_cents: Number(item.amount_cents),
+      is_clt_payroll_loan: Boolean(item.is_clt_payroll_loan),
+      payroll_loan_q1_cents: Number(item.payroll_loan_q1_cents ?? 0),
+      payroll_loan_q2_cents: Number(item.payroll_loan_q2_cents ?? 0),
     })),
     canUndo: (undoCount ?? 0) > 0,
     canRedo: (redoCount ?? 0) > 0,

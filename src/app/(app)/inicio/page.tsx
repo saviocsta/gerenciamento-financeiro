@@ -102,6 +102,8 @@ export default async function InicioPage({
       anticipateNonBusinessDay: s.anticipate_non_business_day,
       postponeIfSaturday: s.postpone_if_saturday,
       defaultAmountCents: s.default_amount_cents,
+      q1NetCents: s.q1_net_cents,
+      q2NetCents: s.q2_net_cents,
       isActive: s.is_active,
       effectiveFrom: s.effective_from,
       effectiveTo: s.effective_to,
@@ -124,6 +126,7 @@ export default async function InicioPage({
       amountCents: t.amount_cents,
       date: t.date,
       status: t.status,
+      isCltPayrollLoan: t.is_clt_payroll_loan,
     })),
     customHolidays: data.holidays.map((h) => ({
       date: h.date,

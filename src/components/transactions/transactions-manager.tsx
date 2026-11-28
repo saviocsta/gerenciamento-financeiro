@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Banknote,
   CheckCircle2,
   Circle,
   CreditCard,
@@ -15,6 +16,7 @@ import {
   Undo2,
   X,
 } from "lucide-react";
+import Link from "next/link";
 import {
   useActionState,
   useEffect,
@@ -23,7 +25,8 @@ import {
   useState,
   useTransition,
 } from "react";
-import { addYearMonths } from "@/lib/finance/forecast";
+import { addYearMonths, parseYearMonth } from "@/lib/finance/forecast";
+import { buildEffectivePayEvents } from "@/lib/finance/pay-cycles";
 import type { ActionResult } from "@/app/actions/auth";
 import {
   bulkUpdateTransactionsAction,
@@ -49,6 +52,9 @@ import { formatCentsToBrl, sumCents } from "@/lib/finance/money";
 import type {
   CategoryRow,
   CreditCardRow,
+  HolidayRow,
+  PayEventRow,
+  PayScheduleRow,
   TransactionRow,
 } from "@/lib/supabase/types";
 
@@ -59,6 +65,9 @@ interface TransactionsManagerProps {
   creditCards: CreditCardRow[];
   transactions: TransactionRow[];
   trashedTransactions: TransactionRow[];
+  paySchedules?: PayScheduleRow[];
+  payEvents?: PayEventRow[];
+  holidays?: HolidayRow[];
   canUndo: boolean;
   canRedo: boolean;
 }
@@ -76,6 +85,9 @@ export function TransactionsManager({
   creditCards,
   transactions,
   trashedTransactions,
+  paySchedules = [],
+  payEvents = [],
+  holidays = [],
   canUndo,
   canRedo,
 }: TransactionsManagerProps) {
@@ -99,6 +111,7 @@ export function TransactionsManager({
     useState<TransactionRow | null>(null);
   const [txType, setTxType] = useState<TransactionRow["type"]>("expense");
   const [isRecurring, setIsRecurring] = useState(false);
+  const [isCltPayrollLoan, setIsCltPayrollLoan] = useState(false);
 
   const [feedback, setFeedback] = useState<{
     variant: "success" | "error";
@@ -175,15 +188,108 @@ export function TransactionsManager({
     searchQuery,
   ]);
 
+  // Entradas automáticas vindas de "Salário e Renda" (salário líquido, 13º, férias, saque-aniversário, renda extra)
+  const automaticIncomeEvents = useMemo(() => {
+    const monthsSet = new Set<string>();
+    if (monthFilter && /^\d{4}-\d{2}$/.test(monthFilter)) {
+      monthsSet.add(monthFilter);
+    } else {
+      monthsSet.add(todayIso.slice(0, 7));
+      for (const tx of transactions) {
+        if (/^\d{4}-\d{2}/.test(tx.date)) monthsSet.add(tx.date.slice(0, 7));
+      }
+      for (const ev of payEvents) {
+        if (/^\d{4}-\d{2}$/.test(ev.reference_month)) {
+          monthsSet.add(ev.reference_month);
+        }
+      }
+    }
+
+    const months = Array.from(monthsSet)
+      .sort()
+      .map((ym) => parseYearMonth(ym));
+
+    const effective = buildEffectivePayEvents(
+      paySchedules.map((s) => ({
+        id: s.id,
+        name: s.name,
+        frequency: s.frequency,
+        ruleType: s.rule_type,
+        dayValue: s.day_value,
+        secondDayValue: s.second_day_value,
+        customDays: s.custom_days,
+        countSaturday: s.count_saturday,
+        anticipateNonBusinessDay: s.anticipate_non_business_day,
+        postponeIfSaturday: s.postpone_if_saturday,
+        defaultAmountCents: s.default_amount_cents,
+        q1NetCents: s.q1_net_cents,
+        q2NetCents: s.q2_net_cents,
+        isActive: s.is_active,
+        effectiveFrom: s.effective_from,
+        effectiveTo: s.effective_to,
+      })),
+      payEvents.map((e) => ({
+        id: e.id,
+        payScheduleId: e.pay_schedule_id,
+        referenceMonth: e.reference_month,
+        eventType: e.event_type,
+        label: e.label,
+        scheduledDate: e.scheduled_date,
+        adjustedDate: e.adjusted_date,
+        amountCents: e.amount_cents,
+        status: e.status,
+        notes: e.notes,
+      })),
+      months,
+      holidays.map((h) => ({
+        date: h.date,
+        name: h.name,
+        scope: h.scope,
+        isRecurringAnnual: h.is_recurring_annual,
+      })),
+    );
+
+    const q = searchQuery.trim().toLocaleLowerCase("pt-BR");
+    return effective.filter((ev) => {
+      if (ev.amountCents <= 0) return false;
+      if (monthFilter && ev.adjustedDate.slice(0, 7) !== monthFilter && ev.referenceMonth !== monthFilter) {
+        return false;
+      }
+      if (typeFilter !== "all" && typeFilter !== "income") return false;
+      if (categoryFilter !== "all") return false;
+      if (mandatoryOnly) return false;
+      if (q && !ev.label.toLocaleLowerCase("pt-BR").includes(q)) return false;
+      return true;
+    });
+  }, [
+    monthFilter,
+    todayIso,
+    transactions,
+    paySchedules,
+    payEvents,
+    holidays,
+    typeFilter,
+    categoryFilter,
+    mandatoryOnly,
+    searchQuery,
+  ]);
+
   const totals = useMemo(() => {
-    const income = sumCents(
+    const manualIncome = sumCents(
       filteredTransactions
         .filter((t) => t.type === "income")
         .map((t) => t.amount_cents),
     );
+    const autoIncome = sumCents(automaticIncomeEvents.map((ev) => ev.amountCents));
+    const income = manualIncome + autoIncome;
     const expense = sumCents(
       filteredTransactions
-        .filter((t) => t.type === "expense")
+        .filter((t) => t.type === "expense" && !t.is_clt_payroll_loan)
+        .map((t) => t.amount_cents),
+    );
+    const payrollLoanTotal = sumCents(
+      filteredTransactions
+        .filter((t) => t.type === "expense" && t.is_clt_payroll_loan)
         .map((t) => t.amount_cents),
     );
     const savings = sumCents(
@@ -191,8 +297,15 @@ export function TransactionsManager({
         .filter((t) => t.type === "savings")
         .map((t) => t.amount_cents),
     );
-    return { income, expense, savings, net: income - expense - savings };
-  }, [filteredTransactions]);
+    return {
+      income,
+      autoIncome,
+      expense,
+      payrollLoanTotal,
+      savings,
+      net: income - expense - savings,
+    };
+  }, [filteredTransactions, automaticIncomeEvents]);
 
   function runAction(fn: () => Promise<ActionResult>) {
     setFeedback(null);
@@ -388,10 +501,10 @@ export function TransactionsManager({
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
-            Entradas, saídas e recorrências
+            Contas do mês, despesas e entradas
           </p>
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-[var(--fg)]">
-            Lançamentos
+            Gastos e Entradas
           </h1>
         </div>
 
@@ -587,11 +700,16 @@ export function TransactionsManager({
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5">
               <p className="text-[11px] font-medium text-[var(--fg-muted)]">
-                Entradas
+                Entradas (incl. Salário e 13º)
               </p>
               <p className="mt-0.5 text-base font-bold tabular-nums text-[var(--success)]">
                 +{formatCentsToBrl(totals.income)}
               </p>
+              {totals.autoIncome > 0 && (
+                <p className="mt-0.5 text-[10px] text-[var(--fg-muted)]">
+                  Automático de Salário e Renda: +{formatCentsToBrl(totals.autoIncome)}
+                </p>
+              )}
             </div>
             <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5">
               <p className="text-[11px] font-medium text-[var(--fg-muted)]">
@@ -600,6 +718,11 @@ export function TransactionsManager({
               <p className="mt-0.5 text-base font-bold tabular-nums text-[var(--danger)]">
                 -{formatCentsToBrl(totals.expense)}
               </p>
+              {totals.payrollLoanTotal > 0 && (
+                <p className="mt-0.5 text-[10px] text-[var(--fg-muted)]">
+                  + {formatCentsToBrl(totals.payrollLoanTotal)} já descontado em folha CLT
+                </p>
+              )}
             </div>
             <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5">
               <p className="text-[11px] font-medium text-[var(--fg-muted)]">
@@ -696,6 +819,64 @@ export function TransactionsManager({
             </div>
           )}
 
+          {/* ENTRADAS AUTOMÁTICAS VINDAS DE SALÁRIO E RENDA (SALÁRIO, 13º, FÉRIAS, ETC.) */}
+          {automaticIncomeEvents.length > 0 && (
+            <section className="rounded-2xl border border-[var(--accent)]/35 bg-[var(--surface)] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Banknote
+                    className="h-4 w-4 text-[var(--success)]"
+                    aria-hidden="true"
+                  />
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--fg)]">
+                    Entradas automáticas de Salário e Renda ({automaticIncomeEvents.length})
+                  </h2>
+                </div>
+                <Link
+                  href="/pagamentos"
+                  className="text-xs font-semibold text-[var(--accent)] hover:underline"
+                >
+                  Editar em Salário e Renda →
+                </Link>
+              </div>
+              <p className="mt-1 text-[11px] text-[var(--fg-muted)]">
+                Já somadas automaticamente nas suas Entradas acima — você não
+                precisa lançar salário nem 13º manualmente aqui.
+              </p>
+              <ul className="mt-3 divide-y divide-[var(--border)]">
+                {automaticIncomeEvents.map((ev) => (
+                  <li
+                    key={ev.id}
+                    className="flex items-center justify-between gap-3 py-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-semibold text-[var(--fg)]">
+                        {ev.label}
+                      </span>
+                      <span className="ml-2 rounded-full bg-[var(--accent)]/12 px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
+                        {ev.eventType === "thirteenth"
+                          ? "13º salário"
+                          : ev.eventType === "vacation"
+                            ? "Férias"
+                            : ev.eventType === "fgts_birthday"
+                              ? "Saque-aniversário"
+                              : ev.eventType === "extra"
+                                ? "Renda extra"
+                                : "Salário"}
+                      </span>
+                      <span className="ml-2 tabular-nums text-[var(--fg-muted)]">
+                        {formatIsoDateBr(ev.adjustedDate)}
+                      </span>
+                    </div>
+                    <span className="shrink-0 font-bold tabular-nums text-[var(--success)]">
+                      +{formatCentsToBrl(ev.amountCents)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           {/* LISTA DE LANÇAMENTOS */}
           {filteredTransactions.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-10 text-center">
@@ -786,6 +967,15 @@ export function TransactionsManager({
                               <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-300">
                                 <Star className="h-2.5 w-2.5" aria-hidden="true" />
                                 Obrigatório
+                              </span>
+                            )}
+                            {tx.is_clt_payroll_loan && (
+                              <span className="inline-flex items-center rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold text-sky-600 dark:text-sky-300">
+                                Empréstimo CLT (folha)
+                                {tx.payroll_loan_q1_cents > 0 ||
+                                tx.payroll_loan_q2_cents > 0
+                                  ? ` · 1ªQ ${formatCentsToBrl(tx.payroll_loan_q1_cents)} / 2ªQ ${formatCentsToBrl(tx.payroll_loan_q2_cents)}`
+                                  : ""}
                               </span>
                             )}
                             {tx.installment_number && tx.installment_total ? (
@@ -881,6 +1071,7 @@ export function TransactionsManager({
                             onClick={() => {
                               setEditingTx(tx);
                               setTxType(tx.type);
+                              setIsCltPayrollLoan(Boolean(tx.is_clt_payroll_loan));
                               setIsRecurring(false);
                               setShowModal(true);
                             }}
@@ -1030,6 +1221,21 @@ export function TransactionsManager({
                 <input type="hidden" name="type" value={txType} />
               </div>
 
+              {txType === "income" && (
+                <div className="rounded-xl border border-[var(--accent)]/30 bg-[var(--accent)]/10 p-3 text-xs text-[var(--fg)]">
+                  <strong>Dica:</strong> seu salário mensal, 13º e férias
+                  cadastrados em{" "}
+                  <Link
+                    href="/pagamentos"
+                    className="font-semibold text-[var(--accent)] underline"
+                  >
+                    Salário e Renda
+                  </Link>{" "}
+                  já entram automaticamente. Use <strong>Entrada</strong> aqui
+                  apenas para dinheiro avulso extra.
+                </div>
+              )}
+
               <Input
                 name="description"
                 label="Descrição"
@@ -1140,6 +1346,60 @@ export function TransactionsManager({
                   />
                   <span>Marcar como gasto/compromisso obrigatório</span>
                 </label>
+
+                {txType === "expense" && (
+                  <div className="space-y-2.5 border-t border-[var(--border)] pt-2.5">
+                    <label className="flex cursor-pointer items-start gap-2.5">
+                      <input
+                        type="checkbox"
+                        name="isCltPayrollLoan"
+                        checked={isCltPayrollLoan}
+                        onChange={(e) => setIsCltPayrollLoan(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 rounded accent-[var(--accent)]"
+                      />
+                      <span>
+                        <strong className="text-[var(--fg)]">
+                          Empréstimo CLT já descontado no salário
+                        </strong>
+                        <span className="block text-[11px] text-[var(--fg-muted)]">
+                          Fica registrado para controle sem descontar duas vezes
+                          do seu salário líquido.
+                        </span>
+                      </span>
+                    </label>
+
+                    {isCltPayrollLoan && (
+                      <div className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3">
+                        <p className="text-[11px] font-medium text-[var(--fg-muted)]">
+                          Se você recebe por quinzena, informe quanto é
+                          descontado em cada quinzena (opcional):
+                        </p>
+                        <div className="grid gap-2.5 sm:grid-cols-2">
+                          <Input
+                            name="payrollLoanQ1"
+                            label="1ª quinzena (R$)"
+                            defaultValue={
+                              editingTx && editingTx.payroll_loan_q1_cents > 0
+                                ? centsToInput(editingTx.payroll_loan_q1_cents)
+                                : ""
+                            }
+                            placeholder="0,00"
+                          />
+                          <Input
+                            name="payrollLoanQ2"
+                            label="2ª quinzena (R$)"
+                            defaultValue={
+                              editingTx && editingTx.payroll_loan_q2_cents > 0
+                                ? centsToInput(editingTx.payroll_loan_q2_cents)
+                                : ""
+                            }
+                            placeholder="193,00"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {!editingTx && (
                   <label className="flex cursor-pointer items-center gap-2.5">

@@ -2,7 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import type { ActionResult } from "@/app/actions/auth";
+import {
+  calculateCltNetSalary,
+  type CompanyDiscountItem,
+} from "@/lib/finance/clt-salary";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import type { Json } from "@/lib/supabase/types";
 import {
   holidaySchema,
   payEventSchema,
@@ -31,6 +36,15 @@ export async function createPayScheduleAction(
     anticipateNonBusinessDay: formData.get("anticipateNonBusinessDay") === "on",
     postponeIfSaturday: formData.get("postponeIfSaturday") === "on",
     defaultAmountCents: formData.get("defaultAmount") ?? "0",
+    grossAmountCents: formData.get("grossAmount") ?? "",
+    isClt: formData.get("isClt") === "on",
+    dependentsCount: formData.get("dependentsCount") ?? "0",
+    companyDiscountsRaw: formData.get("companyDiscountsRaw") ?? "[]",
+    hasCltLoan: formData.get("hasCltLoan") === "on",
+    cltLoanTotalCents: formData.get("cltLoanTotal") ?? "0",
+    cltLoanQ1Cents: formData.get("cltLoanQ1") ?? "0",
+    cltLoanQ2Cents: formData.get("cltLoanQ2") ?? "0",
+    q1AdvancePct: formData.get("q1AdvancePct") ?? "40",
     effectiveFrom: formData.get("effectiveFrom"),
   });
 
@@ -40,13 +54,67 @@ export async function createPayScheduleAction(
       const key = String(issue.path[0] ?? "form");
       if (!fieldErrors[key]) fieldErrors[key] = issue.message;
     }
-    return { ok: false, fieldErrors, message: "Revise os dados do pagamento." };
+    return { ok: false, fieldErrors, message: "Revise os dados do salário." };
   }
 
   const customDays = parsed.data.customDaysRaw
     .split(/[,;\s]+/)
     .map((v) => Number(v))
     .filter((v) => Number.isInteger(v) && v >= 1 && v <= 31);
+
+  let companyDiscounts: CompanyDiscountItem[] = [];
+  try {
+    const rawArr = JSON.parse(parsed.data.companyDiscountsRaw);
+    if (Array.isArray(rawArr)) {
+      companyDiscounts = rawArr
+        .filter(
+          (item): item is { label: string; amountCents: number } =>
+            Boolean(item) &&
+            typeof item.label === "string" &&
+            item.label.trim().length > 0 &&
+            typeof item.amountCents === "number" &&
+            Number.isSafeInteger(item.amountCents) &&
+            item.amountCents > 0,
+        )
+        .slice(0, 20)
+        .map((item) => ({
+          label: item.label.trim().slice(0, 80),
+          amountCents: item.amountCents,
+        }));
+    }
+  } catch {
+    companyDiscounts = [];
+  }
+
+  const grossCents =
+    parsed.data.grossAmountCents !== null && parsed.data.grossAmountCents > 0
+      ? parsed.data.grossAmountCents
+      : parsed.data.defaultAmountCents;
+
+  const useCltCalc =
+    parsed.data.isClt ||
+    companyDiscounts.length > 0 ||
+    parsed.data.hasCltLoan ||
+    parsed.data.grossAmountCents !== null;
+
+  const breakdown = useCltCalc
+    ? calculateCltNetSalary({
+        grossSalaryCents: grossCents,
+        isClt: parsed.data.isClt,
+        dependentsCount: parsed.data.dependentsCount,
+        companyDiscounts,
+        hasCltLoan: parsed.data.hasCltLoan,
+        cltLoanTotalCents: parsed.data.cltLoanTotalCents,
+        frequency: parsed.data.frequency,
+        cltLoanQ1Cents: parsed.data.cltLoanQ1Cents,
+        cltLoanQ2Cents: parsed.data.cltLoanQ2Cents,
+        q1AdvancePct: parsed.data.q1AdvancePct,
+      })
+    : null;
+
+  const finalNetAmountCents = breakdown
+    ? breakdown.netMonthlyCents
+    : parsed.data.defaultAmountCents;
 
   try {
     const supabase = await createSupabaseServerClient();
@@ -67,17 +135,32 @@ export async function createPayScheduleAction(
       count_saturday: parsed.data.countSaturday,
       anticipate_non_business_day: parsed.data.anticipateNonBusinessDay,
       postpone_if_saturday: parsed.data.postponeIfSaturday,
-      default_amount_cents: parsed.data.defaultAmountCents,
+      default_amount_cents: finalNetAmountCents,
+      gross_amount_cents: breakdown ? breakdown.grossSalaryCents : null,
+      is_clt: parsed.data.isClt,
+      dependents_count: parsed.data.dependentsCount,
+      inss_cents: breakdown ? breakdown.inssCents : 0,
+      irrf_cents: breakdown ? breakdown.irrfCents : 0,
+      company_discounts: companyDiscounts as unknown as Json,
+      has_clt_loan: parsed.data.hasCltLoan,
+      clt_loan_total_cents: breakdown ? breakdown.cltLoanTotalCents : 0,
+      clt_loan_q1_cents: breakdown ? breakdown.cltLoanQ1Cents : 0,
+      clt_loan_q2_cents: breakdown ? breakdown.cltLoanQ2Cents : 0,
+      q1_net_cents: breakdown ? breakdown.q1NetCents : null,
+      q2_net_cents: breakdown ? breakdown.q2NetCents : null,
       effective_from: parsed.data.effectiveFrom,
       is_active: true,
     });
 
     if (error) {
-      return { ok: false, message: "Não foi possível salvar a regra de pagamento." };
+      return { ok: false, message: "Não foi possível salvar a regra de salário." };
     }
 
     revalidatePaymentRoutes();
-    return { ok: true, message: `Regra "${parsed.data.name}" adicionada.` };
+    return {
+      ok: true,
+      message: `Salário "${parsed.data.name}" salvo com valor líquido calculado.`,
+    };
   } catch (error) {
     return {
       ok: false,

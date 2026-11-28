@@ -84,6 +84,18 @@ export type PayScheduleRow = {
   anticipate_non_business_day: boolean;
   postpone_if_saturday: boolean;
   default_amount_cents: number;
+  gross_amount_cents: number | null;
+  is_clt: boolean;
+  dependents_count: number;
+  inss_cents: number;
+  irrf_cents: number;
+  company_discounts: Json;
+  has_clt_loan: boolean;
+  clt_loan_total_cents: number;
+  clt_loan_q1_cents: number;
+  clt_loan_q2_cents: number;
+  q1_net_cents: number | null;
+  q2_net_cents: number | null;
   is_active: boolean;
   effective_from: string;
   effective_to: string | null;
@@ -154,6 +166,9 @@ export type RecurrenceRow = {
   category_id: string | null;
   credit_card_id: string | null;
   is_mandatory: boolean;
+  is_clt_payroll_loan: boolean;
+  payroll_loan_q1_cents: number;
+  payroll_loan_q2_cents: number;
   notes: string;
   created_at: string;
   updated_at: string;
@@ -175,6 +190,9 @@ export type TransactionRow = {
   date: string;
   status: "paid" | "pending";
   is_mandatory: boolean;
+  is_clt_payroll_loan: boolean;
+  payroll_loan_q1_cents: number;
+  payroll_loan_q2_cents: number;
   notes: string;
   import_batch_id: string | null;
   dedup_hash: string | null;
