@@ -10,7 +10,7 @@ import { getUserPlansContext } from "@/lib/supabase/plans-queries";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Pagamentos",
+  title: "Salário e Renda",
 };
 
 export default async function PagamentosPage() {
@@ -18,7 +18,7 @@ export default async function PagamentosPage() {
   if (!context) redirect("/entrar");
 
   if (!context.activePlan) {
-    return <NoActivePlanState featureName="Pagamentos" />;
+    return <NoActivePlanState featureName="Salário e Renda" />;
   }
 
   const data = await getPlanFinancialData(

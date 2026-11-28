@@ -186,18 +186,18 @@ export default async function InicioPage({
 
         <div className="flex flex-wrap gap-2">
           <Link
-            href="/lancamentos"
+            href="/pagamentos"
             className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-fg)] shadow-xs hover:opacity-95"
           >
-            <ListChecks className="h-4 w-4" aria-hidden="true" />
-            Lançamentos
+            <CalendarClock className="h-4 w-4" aria-hidden="true" />
+            Salário e Renda
           </Link>
           <Link
-            href="/pagamentos"
+            href="/lancamentos"
             className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-xs font-semibold text-[var(--fg)] hover:bg-[var(--surface-muted)]"
           >
-            <CalendarClock className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-            Pagamentos
+            <ListChecks className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+            Gastos e Entradas
           </Link>
         </div>
       </div>
@@ -367,11 +367,12 @@ export default async function InicioPage({
       >
         <CreditCard className="h-5 w-5 text-[var(--accent)]" aria-hidden="true" />
         <h2 className="mt-3 text-base font-bold text-[var(--fg)]">
-          {data.paySchedules.length} regra
-          {data.paySchedules.length === 1 ? "" : "s"} de pagamento
+          Salário e Renda ({data.paySchedules.length}{" "}
+          {data.paySchedules.length === 1 ? "regra" : "regras"})
         </h2>
         <p className="mt-1 text-xs text-[var(--fg-muted)]">
-          Dias úteis, feriados, 13º, férias, saque-aniversário e renda extra.
+          Cadastre quanto você ganha por mês, dia útil de pagamento, 13º, férias
+          e renda extra.
         </p>
       </Link>
     </section>
