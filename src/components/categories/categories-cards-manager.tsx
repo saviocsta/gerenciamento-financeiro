@@ -1,0 +1,898 @@
+"use client";
+
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  CreditCard,
+  GitMerge,
+  Pencil,
+  Plus,
+  Tag,
+  Trash2,
+  X,
+} from "lucide-react";
+import { useActionState, useMemo, useState, useTransition } from "react";
+import type { ActionResult } from "@/app/actions/auth";
+import {
+  deleteCategoryAction,
+  deleteCreditCardAction,
+  mergeCategoriesAction,
+  reorderCategoryAction,
+  saveCategoryAction,
+  saveCreditCardAction,
+} from "@/app/actions/categories-cards";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  CATEGORY_ICON_OPTIONS,
+  computeCategoryBudgetStatus,
+} from "@/lib/finance/categories";
+import { computeCardStatementSummary } from "@/lib/finance/credit-cards";
+import { formatIsoDateBr } from "@/lib/finance/dates";
+import { formatCentsToBrl } from "@/lib/finance/money";
+import { PLAN_COLOR_OPTIONS } from "@/lib/finance/plans";
+import type {
+  CategoryRow,
+  CreditCardRow,
+  TransactionRow,
+} from "@/lib/supabase/types";
+
+interface CategoriesCardsManagerProps {
+  planId: string;
+  currentMonth: string; // YYYY-MM
+  categories: CategoryRow[];
+  creditCards: CreditCardRow[];
+  transactions: TransactionRow[];
+}
+
+function centsToInput(cents: number | null): string {
+  if (cents === null) return "";
+  const reais = Math.floor(cents / 100);
+  const centavos = String(cents % 100).padStart(2, "0");
+  return `${reais.toLocaleString("pt-BR")},${centavos}`;
+}
+
+export function CategoriesCardsManager({
+  planId,
+  currentMonth,
+  categories,
+  creditCards,
+  transactions,
+}: CategoriesCardsManagerProps) {
+  const [tab, setTab] = useState<"categories" | "cards">("categories");
+  const [selectedMonth, setSelectedMonth] = useState(currentMonth);
+
+  const [editingCategory, setEditingCategory] = useState<CategoryRow | null>(null);
+  const [showCategoryModal, setShowCategoryModal] = useState(false);
+  const [catColor, setCatColor] = useState("#0F766E");
+
+  const [mergingSource, setMergingSource] = useState<CategoryRow | null>(null);
+  const [mergeTargetId, setMergeTargetId] = useState("");
+
+  const [editingCard, setEditingCard] = useState<CreditCardRow | null>(null);
+  const [showCardModal, setShowCardModal] = useState(false);
+  const [cardColor, setCardColor] = useState("#1D4ED8");
+
+  const [feedback, setFeedback] = useState<{
+    variant: "success" | "error";
+    text: string;
+  } | null>(null);
+  const [isMutating, startMutation] = useTransition();
+
+  const [, catAction, isSavingCat] = useActionState<
+    ActionResult | null,
+    FormData
+  >(async (prev, fd) => {
+    const res = await saveCategoryAction(prev, fd);
+    if (res.ok) {
+      setShowCategoryModal(false);
+      setEditingCategory(null);
+    }
+    if (res.message) {
+      setFeedback({ variant: res.ok ? "success" : "error", text: res.message });
+    }
+    return res;
+  }, null);
+
+  const [, cardAction, isSavingCard] = useActionState<
+    ActionResult | null,
+    FormData
+  >(async (prev, fd) => {
+    const res = await saveCreditCardAction(prev, fd);
+    if (res.ok) {
+      setShowCardModal(false);
+      setEditingCard(null);
+    }
+    if (res.message) {
+      setFeedback({ variant: res.ok ? "success" : "error", text: res.message });
+    }
+    return res;
+  }, null);
+
+  const spentByCategoryInMonth = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const tx of transactions) {
+      if (tx.date.slice(0, 7) !== selectedMonth) continue;
+      if (tx.type === "income" || !tx.category_id) continue;
+      map.set(tx.category_id, (map.get(tx.category_id) ?? 0) + tx.amount_cents);
+    }
+    return map;
+  }, [transactions, selectedMonth]);
+
+  const cardSummaries = useMemo(() => {
+    return creditCards.map((card) =>
+      computeCardStatementSummary(
+        {
+          id: card.id,
+          name: card.name,
+          color: card.color,
+          limitCents: card.limit_cents,
+          closingDay: card.closing_day,
+          dueDay: card.due_day,
+          last4: card.last4,
+        },
+        selectedMonth,
+        transactions.map((tx) => ({
+          id: tx.id,
+          creditCardId: tx.credit_card_id,
+          statementMonth: tx.statement_month,
+          type: tx.type,
+          amountCents: tx.amount_cents,
+          date: tx.date,
+          status: tx.status,
+        })),
+      ),
+    );
+  }, [creditCards, selectedMonth, transactions]);
+
+  function runAction(fn: () => Promise<ActionResult>) {
+    setFeedback(null);
+    startMutation(async () => {
+      const result = await fn();
+      if (result.message) {
+        setFeedback({
+          variant: result.ok ? "success" : "error",
+          text: result.message,
+        });
+      }
+    });
+  }
+
+  function handleConfirmMerge(e: React.FormEvent) {
+    e.preventDefault();
+    if (!mergingSource || !mergeTargetId) return;
+    runAction(async () => {
+      const res = await mergeCategoriesAction(
+        planId,
+        mergingSource.id,
+        mergeTargetId,
+      );
+      if (res.ok) {
+        setMergingSource(null);
+        setMergeTargetId("");
+      }
+      return res;
+    });
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
+            Organização e limites
+          </p>
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-[var(--fg)]">
+            Categorias e cartões de crédito
+          </h1>
+          <p className="mt-1 text-sm text-[var(--fg-muted)]">
+            Defina limites mensais com alerta em 80%, reordene ou mescle
+            categorias e acompanhe faturas e limites dos seus cartões.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="month"
+            aria-label="Mês de referência"
+            value={selectedMonth}
+            onChange={(e) => setSelectedMonth(e.target.value)}
+            className="min-h-11 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm font-semibold text-[var(--fg)]"
+          />
+          {tab === "categories" ? (
+            <Button
+              type="button"
+              onClick={() => {
+                setEditingCategory(null);
+                setCatColor("#0F766E");
+                setShowCategoryModal(true);
+              }}
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Nova categoria
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              onClick={() => {
+                setEditingCard(null);
+                setCardColor("#1D4ED8");
+                setShowCardModal(true);
+              }}
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Novo cartão
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {feedback && <Alert variant={feedback.variant}>{feedback.text}</Alert>}
+
+      <div
+        role="tablist"
+        aria-label="Alternar entre categorias e cartões"
+        className="inline-flex rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "categories"}
+          onClick={() => setTab("categories")}
+          className={`inline-flex min-h-9 items-center gap-2 rounded-lg px-4 py-1.5 text-sm font-semibold transition-colors ${
+            tab === "categories"
+              ? "bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs"
+              : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
+          }`}
+        >
+          <Tag className="h-4 w-4" aria-hidden="true" />
+          Categorias ({categories.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "cards"}
+          onClick={() => setTab("cards")}
+          className={`inline-flex min-h-9 items-center gap-2 rounded-lg px-4 py-1.5 text-sm font-semibold transition-colors ${
+            tab === "cards"
+              ? "bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs"
+              : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
+          }`}
+        >
+          <CreditCard className="h-4 w-4" aria-hidden="true" />
+          Cartões ({creditCards.length})
+        </button>
+      </div>
+
+      {tab === "categories" ? (
+        <div className="grid gap-3 md:grid-cols-2">
+          {categories.map((cat, index) => {
+            const spent = spentByCategoryInMonth.get(cat.id) ?? 0;
+            const budget = computeCategoryBudgetStatus({
+              spentCents: spent,
+              monthlyLimitCents: cat.monthly_limit_cents,
+              alertThresholdPct: cat.alert_threshold_pct,
+            });
+            const pctClamped = Math.min(100, budget.usagePct ?? 0);
+
+            return (
+              <article
+                key={cat.id}
+                className="flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-xs"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span
+                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white"
+                        style={{ backgroundColor: cat.color }}
+                        aria-hidden="true"
+                      >
+                        <Tag className="h-4 w-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h2 className="truncate text-sm font-bold text-[var(--fg)]">
+                            {cat.name}
+                          </h2>
+                          {budget.level === "warning_80" && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-600 dark:text-amber-300">
+                              <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+                              Alerta {budget.usagePct}%
+                            </span>
+                          )}
+                          {budget.level === "exceeded" && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-red-500/15 px-2 py-0.5 text-[11px] font-semibold text-red-600 dark:text-red-300">
+                              <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+                              Excedido ({budget.usagePct}%)
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs tabular-nums text-[var(--fg-muted)]">
+                          Gasto no mês:{" "}
+                          <strong className="text-[var(--fg)]">
+                            {formatCentsToBrl(spent)}
+                          </strong>
+                          {cat.monthly_limit_cents
+                            ? ` / Limite ${formatCentsToBrl(cat.monthly_limit_cents)}`
+                            : " · Sem limite mensal"}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={isMutating || index === 0}
+                        aria-label={`Mover ${cat.name} para cima`}
+                        onClick={() =>
+                          runAction(() =>
+                            reorderCategoryAction(planId, cat.id, "up"),
+                          )
+                        }
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] disabled:opacity-40"
+                      >
+                        <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isMutating || index === categories.length - 1}
+                        aria-label={`Mover ${cat.name} para baixo`}
+                        onClick={() =>
+                          runAction(() =>
+                            reorderCategoryAction(planId, cat.id, "down"),
+                          )
+                        }
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] disabled:opacity-40"
+                      >
+                        <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {cat.monthly_limit_cents !== null &&
+                    cat.monthly_limit_cents > 0 && (
+                      <div className="mt-3">
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--surface-muted)]">
+                          <div
+                            className="h-full rounded-full transition-all"
+                            style={{
+                              width: `${pctClamped}%`,
+                              backgroundColor:
+                                budget.level === "exceeded"
+                                  ? "#dc2626"
+                                  : budget.level === "warning_80"
+                                    ? "#d97706"
+                                    : cat.color,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    )}
+                </div>
+
+                <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-3">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="min-h-8 px-2.5 py-1 text-xs"
+                    onClick={() => {
+                      setEditingCategory(cat);
+                      setCatColor(cat.color);
+                      setShowCategoryModal(true);
+                    }}
+                  >
+                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                    Editar / Limite
+                  </Button>
+
+                  {categories.length >= 2 && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      className="min-h-8 px-2.5 py-1 text-xs"
+                      onClick={() => {
+                        setMergingSource(cat);
+                        const firstOther = categories.find(
+                          (c) => c.id !== cat.id,
+                        );
+                        setMergeTargetId(firstOther?.id ?? "");
+                      }}
+                    >
+                      <GitMerge className="h-3.5 w-3.5" aria-hidden="true" />
+                      Mesclar
+                    </Button>
+                  )}
+
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={isMutating}
+                    onClick={() =>
+                      runAction(() => deleteCategoryAction(planId, cat.id))
+                    }
+                    className="ml-auto min-h-8 px-2 py-1 text-xs text-[var(--danger)]"
+                    aria-label={`Excluir categoria ${cat.name}`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {cardSummaries.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-8 text-center">
+              <CreditCard
+                className="mx-auto h-8 w-8 text-[var(--accent)]"
+                aria-hidden="true"
+              />
+              <h2 className="mt-3 text-base font-bold text-[var(--fg)]">
+                Nenhum cartão cadastrado neste planejamento
+              </h2>
+              <p className="mt-1 text-sm text-[var(--fg-muted)]">
+                Cadastre nome, limite, fechamento e vencimento para acompanhar
+                suas faturas. Nunca pedimos número completo nem CVV.
+              </p>
+              <Button
+                type="button"
+                className="mt-4"
+                onClick={() => {
+                  setEditingCard(null);
+                  setCardColor("#1D4ED8");
+                  setShowCardModal(true);
+                }}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                Cadastrar primeiro cartão
+              </Button>
+            </div>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2">
+              {cardSummaries.map((summary) => {
+                const rawCard = creditCards.find(
+                  (c) => c.id === summary.card.id,
+                )!;
+                const usageClamped = Math.min(100, summary.limitUsagePct);
+
+                return (
+                  <article
+                    key={summary.card.id}
+                    className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xs"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <span
+                          className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-white"
+                          style={{ backgroundColor: summary.card.color }}
+                          aria-hidden="true"
+                        >
+                          <CreditCard className="h-5 w-5" />
+                        </span>
+                        <div>
+                          <h2 className="font-bold text-[var(--fg)]">
+                            {summary.card.name}
+                            {summary.card.last4 && (
+                              <span className="ml-1.5 font-mono text-xs font-normal text-[var(--fg-muted)]">
+                                •••• {summary.card.last4}
+                              </span>
+                            )}
+                          </h2>
+                          <p className="text-xs text-[var(--fg-muted)] tabular-nums">
+                            Fecha dia {summary.card.closingDay} (
+                            {formatIsoDateBr(summary.closingDateIso)}) · Vence
+                            dia {summary.card.dueDay} (
+                            {formatIsoDateBr(summary.dueDateIso)})
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="mt-4 grid grid-cols-2 gap-3 rounded-xl bg-[var(--bg)] p-3.5">
+                      <div>
+                        <p className="text-[11px] font-medium text-[var(--fg-muted)]">
+                          Fatura ({selectedMonth})
+                        </p>
+                        <p className="mt-0.5 text-lg font-extrabold tabular-nums text-[var(--fg)]">
+                          {formatCentsToBrl(summary.statementTotalCents)}
+                        </p>
+                        <p className="text-[11px] text-[var(--fg-muted)]">
+                          {summary.transactionCount} lançamento
+                          {summary.transactionCount === 1 ? "" : "s"}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[11px] font-medium text-[var(--fg-muted)]">
+                          Limite disponível
+                        </p>
+                        <p
+                          className={`mt-0.5 text-lg font-extrabold tabular-nums ${
+                            summary.availableLimitCents < 0
+                              ? "text-[var(--danger)]"
+                              : "text-[var(--success)]"
+                          }`}
+                        >
+                          {formatCentsToBrl(summary.availableLimitCents)}
+                        </p>
+                        <p className="text-[11px] tabular-nums text-[var(--fg-muted)]">
+                          de {formatCentsToBrl(summary.card.limitCents)} (
+                          {summary.limitUsagePct}% usado)
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-[var(--surface-muted)]">
+                      <div
+                        className="h-full rounded-full"
+                        style={{
+                          width: `${usageClamped}%`,
+                          backgroundColor:
+                            summary.limitUsagePct >= 90
+                              ? "#dc2626"
+                              : summary.card.color,
+                        }}
+                      />
+                    </div>
+
+                    <div className="mt-4 flex items-center gap-2 border-t border-[var(--border)] pt-3">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="min-h-8 px-3 py-1 text-xs"
+                        onClick={() => {
+                          setEditingCard(rawCard);
+                          setCardColor(rawCard.color);
+                          setShowCardModal(true);
+                        }}
+                      >
+                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                        Editar
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        disabled={isMutating}
+                        onClick={() =>
+                          runAction(() =>
+                            deleteCreditCardAction(planId, rawCard.id),
+                          )
+                        }
+                        className="ml-auto min-h-8 px-2.5 py-1 text-xs text-[var(--danger)]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        Excluir
+                      </Button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* MODAL CATEGORIA */}
+      {showCategoryModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="cat-modal-title"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+        >
+          <div className="w-full max-w-md rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-2xl sm:rounded-2xl">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 id="cat-modal-title" className="text-lg font-bold text-[var(--fg)]">
+                {editingCategory ? "Editar categoria" : "Nova categoria"}
+              </h2>
+              <button
+                type="button"
+                aria-label="Fechar"
+                onClick={() => setShowCategoryModal(false)}
+                className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form action={catAction} className="space-y-4">
+              <input type="hidden" name="planId" value={planId} />
+              {editingCategory && (
+                <input
+                  type="hidden"
+                  name="categoryId"
+                  value={editingCategory.id}
+                />
+              )}
+              <input type="hidden" name="color" value={catColor} />
+
+              <Input
+                name="name"
+                label="Nome da categoria"
+                defaultValue={editingCategory?.name ?? ""}
+                placeholder="Ex.: Mercado, Pets, Assinaturas"
+                required
+              />
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="cat-kind"
+                    className="block text-sm font-medium text-[var(--fg)]"
+                  >
+                    Tipo
+                  </label>
+                  <select
+                    id="cat-kind"
+                    name="kind"
+                    defaultValue={editingCategory?.kind ?? "expense"}
+                    className="block min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--fg)]"
+                  >
+                    <option value="expense">Saída</option>
+                    <option value="savings">Guardado</option>
+                    <option value="income">Entrada</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="cat-icon"
+                    className="block text-sm font-medium text-[var(--fg)]"
+                  >
+                    Ícone
+                  </label>
+                  <select
+                    id="cat-icon"
+                    name="icon"
+                    defaultValue={editingCategory?.icon ?? "tag"}
+                    className="block min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--fg)]"
+                  >
+                    {CATEGORY_ICON_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Input
+                  name="monthlyLimit"
+                  label="Limite mensal (R$, opcional)"
+                  defaultValue={centsToInput(
+                    editingCategory?.monthly_limit_cents ?? null,
+                  )}
+                  placeholder="800,00"
+                />
+                <Input
+                  name="alertThresholdPct"
+                  type="number"
+                  min={1}
+                  max={100}
+                  defaultValue={editingCategory?.alert_threshold_pct ?? 80}
+                  label="Alerta em (%)"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <span className="block text-sm font-medium text-[var(--fg)]">
+                  Cor
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {PLAN_COLOR_OPTIONS.map((c) => (
+                    <button
+                      key={c.hex}
+                      type="button"
+                      aria-label={`Cor ${c.label}`}
+                      onClick={() => setCatColor(c.hex)}
+                      className="h-8 w-8 rounded-full border-2"
+                      style={{
+                        backgroundColor: c.hex,
+                        borderColor:
+                          catColor.toUpperCase() === c.hex
+                            ? "var(--fg)"
+                            : "transparent",
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setShowCategoryModal(false)}
+                >
+                  Cancelar
+                </Button>
+                <Button type="submit" loading={isSavingCat}>
+                  Salvar
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL MESCLAR CATEGORIAS */}
+      {mergingSource && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="merge-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-2xl">
+            <h2 id="merge-modal-title" className="text-lg font-bold text-[var(--fg)]">
+              Mesclar categoria &ldquo;{mergingSource.name}&rdquo;
+            </h2>
+            <p className="mt-1 text-xs text-[var(--fg-muted)]">
+              Todos os lançamentos de <strong>{mergingSource.name}</strong>{" "}
+              serão movidos para a categoria de destino e{" "}
+              <strong>{mergingSource.name}</strong> será removida.
+            </p>
+            <form onSubmit={handleConfirmMerge} className="mt-4 space-y-4">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="merge-target"
+                  className="block text-sm font-medium text-[var(--fg)]"
+                >
+                  Categoria de destino
+                </label>
+                <select
+                  id="merge-target"
+                  value={mergeTargetId}
+                  onChange={(e) => setMergeTargetId(e.target.value)}
+                  className="block min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--fg)]"
+                >
+                  {categories
+                    .filter((c) => c.id !== mergingSource.id)
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setMergingSource(null)}
+                >
+                  Cancelar
+                </Button>
+                <Button type="submit" loading={isMutating}>
+                  Confirmar mesclagem
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL CARTÃO */}
+      {showCardModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="card-modal-title"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+        >
+          <div className="w-full max-w-md rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-2xl sm:rounded-2xl">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 id="card-modal-title" className="text-lg font-bold text-[var(--fg)]">
+                {editingCard ? "Editar cartão" : "Novo cartão de crédito"}
+              </h2>
+              <button
+                type="button"
+                aria-label="Fechar"
+                onClick={() => setShowCardModal(false)}
+                className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form action={cardAction} className="space-y-4">
+              <input type="hidden" name="planId" value={planId} />
+              {editingCard && (
+                <input type="hidden" name="cardId" value={editingCard.id} />
+              )}
+              <input type="hidden" name="color" value={cardColor} />
+
+              <Input
+                name="name"
+                label="Nome do cartão"
+                defaultValue={editingCard?.name ?? ""}
+                placeholder="Ex.: Nubank, Inter, Itaú"
+                required
+              />
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Input
+                  name="limit"
+                  label="Limite total (R$)"
+                  defaultValue={centsToInput(editingCard?.limit_cents ?? 0)}
+                  placeholder="5.000,00"
+                  required
+                />
+                <Input
+                  name="last4"
+                  label="4 últimos dígitos (opcional)"
+                  defaultValue={editingCard?.last4 ?? ""}
+                  maxLength={4}
+                  placeholder="1234"
+                  hint="Nunca informe número completo ou CVV."
+                />
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Input
+                  name="closingDay"
+                  type="number"
+                  min={1}
+                  max={31}
+                  defaultValue={editingCard?.closing_day ?? 15}
+                  label="Dia de fechamento"
+                  required
+                />
+                <Input
+                  name="dueDay"
+                  type="number"
+                  min={1}
+                  max={31}
+                  defaultValue={editingCard?.due_day ?? 22}
+                  label="Dia de vencimento"
+                  required
+                />
+              </div>
+
+              <div className="space-y-2">
+                <span className="block text-sm font-medium text-[var(--fg)]">
+                  Cor do cartão
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {PLAN_COLOR_OPTIONS.map((c) => (
+                    <button
+                      key={c.hex}
+                      type="button"
+                      aria-label={`Cor ${c.label}`}
+                      onClick={() => setCardColor(c.hex)}
+                      className="h-8 w-8 rounded-full border-2"
+                      style={{
+                        backgroundColor: c.hex,
+                        borderColor:
+                          cardColor.toUpperCase() === c.hex
+                            ? "var(--fg)"
+                            : "transparent",
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setShowCardModal(false)}
+                >
+                  Cancelar
+                </Button>
+                <Button type="submit" loading={isSavingCard}>
+                  Salvar cartão
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,1016 @@
+"use client";
+
+import {
+  CheckCircle2,
+  Circle,
+  CreditCard,
+  Pencil,
+  Plus,
+  Redo2,
+  Repeat,
+  RotateCcw,
+  Search,
+  Star,
+  Trash2,
+  Undo2,
+  X,
+} from "lucide-react";
+import { useActionState, useMemo, useState, useTransition } from "react";
+import type { ActionResult } from "@/app/actions/auth";
+import {
+  bulkUpdateTransactionsAction,
+  emptyTrashAction,
+  permanentDeleteTransactionAction,
+  redoLastTransactionAction,
+  restoreTransactionAction,
+  saveTransactionAction,
+  softDeleteTransactionAction,
+  toggleTransactionMandatoryAction,
+  toggleTransactionStatusAction,
+  undoLastTransactionAction,
+} from "@/app/actions/transactions";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { formatIsoDateBr } from "@/lib/finance/dates";
+import { formatCentsToBrl, sumCents } from "@/lib/finance/money";
+import type {
+  CategoryRow,
+  CreditCardRow,
+  TransactionRow,
+} from "@/lib/supabase/types";
+
+interface TransactionsManagerProps {
+  planId: string;
+  todayIso: string;
+  categories: CategoryRow[];
+  creditCards: CreditCardRow[];
+  transactions: TransactionRow[];
+  trashedTransactions: TransactionRow[];
+  canUndo: boolean;
+  canRedo: boolean;
+}
+
+function centsToInput(cents: number): string {
+  const reais = Math.floor(cents / 100);
+  const centavos = String(cents % 100).padStart(2, "0");
+  return `${reais.toLocaleString("pt-BR")},${centavos}`;
+}
+
+export function TransactionsManager({
+  planId,
+  todayIso,
+  categories,
+  creditCards,
+  transactions,
+  trashedTransactions,
+  canUndo,
+  canRedo,
+}: TransactionsManagerProps) {
+  const [view, setView] = useState<"active" | "trash">("active");
+  const [monthFilter, setMonthFilter] = useState<string>(todayIso.slice(0, 7));
+  const [searchQuery, setSearchQuery] = useState("");
+  const [typeFilter, setTypeFilter] = useState<"all" | TransactionRow["type"]>("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "paid" | "pending">("all");
+  const [categoryFilter, setCategoryFilter] = useState<string>("all");
+  const [mandatoryOnly, setMandatoryOnly] = useState(false);
+
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkCategoryId, setBulkCategoryId] = useState("");
+
+  const [showModal, setShowModal] = useState(false);
+  const [editingTx, setEditingTx] = useState<TransactionRow | null>(null);
+  const [txType, setTxType] = useState<TransactionRow["type"]>("expense");
+  const [isRecurring, setIsRecurring] = useState(false);
+
+  const [feedback, setFeedback] = useState<{
+    variant: "success" | "error";
+    text: string;
+  } | null>(null);
+  const [isMutating, startMutation] = useTransition();
+
+  const [, saveAction, isSaving] = useActionState<
+    ActionResult | null,
+    FormData
+  >(async (prev, fd) => {
+    const res = await saveTransactionAction(prev, fd);
+    if (res.ok) {
+      setShowModal(false);
+      setEditingTx(null);
+      setIsRecurring(false);
+    }
+    if (res.message) {
+      setFeedback({ variant: res.ok ? "success" : "error", text: res.message });
+    }
+    return res;
+  }, null);
+
+  const categoryMap = useMemo(
+    () => new Map(categories.map((c) => [c.id, c])),
+    [categories],
+  );
+  const cardMap = useMemo(
+    () => new Map(creditCards.map((c) => [c.id, c])),
+    [creditCards],
+  );
+
+  const filteredTransactions = useMemo(() => {
+    const q = searchQuery.trim().toLocaleLowerCase("pt-BR");
+    return transactions.filter((tx) => {
+      if (monthFilter && tx.date.slice(0, 7) !== monthFilter) return false;
+      if (typeFilter !== "all" && tx.type !== typeFilter) return false;
+      if (statusFilter !== "all" && tx.status !== statusFilter) return false;
+      if (categoryFilter !== "all" && tx.category_id !== categoryFilter) {
+        return false;
+      }
+      if (mandatoryOnly && !tx.is_mandatory) return false;
+      if (q) {
+        const hay = `${tx.description} ${tx.notes}`.toLocaleLowerCase("pt-BR");
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [
+    transactions,
+    monthFilter,
+    typeFilter,
+    statusFilter,
+    categoryFilter,
+    mandatoryOnly,
+    searchQuery,
+  ]);
+
+  const totals = useMemo(() => {
+    const income = sumCents(
+      filteredTransactions
+        .filter((t) => t.type === "income")
+        .map((t) => t.amount_cents),
+    );
+    const expense = sumCents(
+      filteredTransactions
+        .filter((t) => t.type === "expense")
+        .map((t) => t.amount_cents),
+    );
+    const savings = sumCents(
+      filteredTransactions
+        .filter((t) => t.type === "savings")
+        .map((t) => t.amount_cents),
+    );
+    return { income, expense, savings, net: income - expense - savings };
+  }, [filteredTransactions]);
+
+  function runAction(fn: () => Promise<ActionResult>) {
+    setFeedback(null);
+    startMutation(async () => {
+      const result = await fn();
+      if (result.message) {
+        setFeedback({
+          variant: result.ok ? "success" : "error",
+          text: result.message,
+        });
+      }
+    });
+  }
+
+  function toggleSelect(id: string) {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+  }
+
+  function toggleSelectAll() {
+    if (selectedIds.length === filteredTransactions.length) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(filteredTransactions.map((t) => t.id));
+    }
+  }
+
+  function runBulk(
+    operation:
+      | "mark_paid"
+      | "mark_pending"
+      | "mark_mandatory"
+      | "unmark_mandatory"
+      | "set_category"
+      | "soft_delete",
+  ) {
+    if (selectedIds.length === 0) return;
+    runAction(async () => {
+      const res = await bulkUpdateTransactionsAction({
+        planId,
+        ids: selectedIds,
+        operation,
+        categoryId:
+          operation === "set_category" ? bulkCategoryId || null : undefined,
+      });
+      if (res.ok) setSelectedIds([]);
+      return res;
+    });
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* CABEÇALHO */}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
+            Entradas, saídas e recorrências
+          </p>
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-[var(--fg)]">
+            Lançamentos
+          </h1>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={isMutating || !canUndo}
+            onClick={() => runAction(() => undoLastTransactionAction(planId))}
+            className="min-h-10 px-3 text-xs"
+            title="Desfazer última alteração"
+          >
+            <Undo2 className="h-4 w-4" aria-hidden="true" />
+            Desfazer
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={isMutating || !canRedo}
+            onClick={() => runAction(() => redoLastTransactionAction(planId))}
+            className="min-h-10 px-3 text-xs"
+            title="Refazer alteração"
+          >
+            <Redo2 className="h-4 w-4" aria-hidden="true" />
+            Refazer
+          </Button>
+          <Button
+            type="button"
+            onClick={() => {
+              setEditingTx(null);
+              setTxType("expense");
+              setIsRecurring(false);
+              setShowModal(true);
+            }}
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Novo lançamento
+          </Button>
+        </div>
+      </div>
+
+      {feedback && <Alert variant={feedback.variant}>{feedback.text}</Alert>}
+
+      {/* ABAS ATIVOS / LIXEIRA */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          role="tablist"
+          className="inline-flex rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === "active"}
+            onClick={() => setView("active")}
+            className={`min-h-9 rounded-lg px-4 py-1.5 text-sm font-semibold transition-colors ${
+              view === "active"
+                ? "bg-[var(--accent)] text-[var(--accent-fg)]"
+                : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
+            }`}
+          >
+            Ativos ({transactions.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === "trash"}
+            onClick={() => setView("trash")}
+            className={`min-h-9 rounded-lg px-4 py-1.5 text-sm font-semibold transition-colors ${
+              view === "trash"
+                ? "bg-[var(--accent)] text-[var(--accent-fg)]"
+                : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
+            }`}
+          >
+            Lixeira ({trashedTransactions.length})
+          </button>
+        </div>
+
+        {view === "trash" && trashedTransactions.length > 0 && (
+          <Button
+            type="button"
+            variant="danger"
+            disabled={isMutating}
+            onClick={() => runAction(() => emptyTrashAction(planId))}
+            className="min-h-9 px-3 py-1.5 text-xs"
+          >
+            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+            Esvaziar lixeira
+          </Button>
+        )}
+      </div>
+
+      {view === "active" ? (
+        <>
+          {/* FILTROS E BUSCA */}
+          <section className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              <div className="relative lg:col-span-2">
+                <Search
+                  className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-[var(--fg-muted)]"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  aria-label="Buscar lançamentos"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Buscar por descrição ou observação..."
+                  className="min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] pl-9 pr-3 text-sm text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none"
+                />
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="month"
+                  aria-label="Filtrar por mês"
+                  value={monthFilter}
+                  onChange={(e) => setMonthFilter(e.target.value)}
+                  className="min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--fg)]"
+                />
+                {monthFilter && (
+                  <button
+                    type="button"
+                    onClick={() => setMonthFilter("")}
+                    aria-label="Mostrar todos os meses"
+                    className="min-h-11 shrink-0 rounded-xl border border-[var(--border)] px-2.5 text-xs text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
+                  >
+                    Todos
+                  </button>
+                )}
+              </div>
+
+              <select
+                aria-label="Filtrar por tipo"
+                value={typeFilter}
+                onChange={(e) =>
+                  setTypeFilter(
+                    e.target.value as "all" | TransactionRow["type"],
+                  )
+                }
+                className="min-h-11 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--fg)]"
+              >
+                <option value="all">Todos os tipos</option>
+                <option value="expense">Saídas</option>
+                <option value="income">Entradas</option>
+                <option value="savings">Guardado</option>
+              </select>
+
+              <select
+                aria-label="Filtrar por status"
+                value={statusFilter}
+                onChange={(e) =>
+                  setStatusFilter(
+                    e.target.value as "all" | "paid" | "pending",
+                  )
+                }
+                className="min-h-11 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--fg)]"
+              >
+                <option value="all">Pagos e pendentes</option>
+                <option value="paid">Apenas pagos</option>
+                <option value="pending">Apenas pendentes</option>
+              </select>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <select
+                aria-label="Filtrar por categoria"
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                className="min-h-9 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-xs text-[var(--fg)]"
+              >
+                <option value="all">Todas as categorias</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+
+              <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-[var(--fg)]">
+                <input
+                  type="checkbox"
+                  checked={mandatoryOnly}
+                  onChange={(e) => setMandatoryOnly(e.target.checked)}
+                  className="h-4 w-4 rounded accent-[var(--accent)]"
+                />
+                Apenas obrigatórios
+              </label>
+            </div>
+          </section>
+
+          {/* RESUMO DO PERÍODO FILTRADO */}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5">
+              <p className="text-[11px] font-medium text-[var(--fg-muted)]">
+                Entradas
+              </p>
+              <p className="mt-0.5 text-base font-bold tabular-nums text-[var(--success)]">
+                +{formatCentsToBrl(totals.income)}
+              </p>
+            </div>
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5">
+              <p className="text-[11px] font-medium text-[var(--fg-muted)]">
+                Saídas
+              </p>
+              <p className="mt-0.5 text-base font-bold tabular-nums text-[var(--danger)]">
+                -{formatCentsToBrl(totals.expense)}
+              </p>
+            </div>
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5">
+              <p className="text-[11px] font-medium text-[var(--fg-muted)]">
+                Guardado
+              </p>
+              <p className="mt-0.5 text-base font-bold tabular-nums text-[var(--accent)]">
+                {formatCentsToBrl(totals.savings)}
+              </p>
+            </div>
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5">
+              <p className="text-[11px] font-medium text-[var(--fg-muted)]">
+                Resultado filtrado
+              </p>
+              <p
+                className={`mt-0.5 text-base font-bold tabular-nums ${
+                  totals.net < 0 ? "text-[var(--danger)]" : "text-[var(--fg)]"
+                }`}
+              >
+                {formatCentsToBrl(totals.net)}
+              </p>
+            </div>
+          </div>
+
+          {/* BARRA DE EDIÇÃO EM MASSA */}
+          {selectedIds.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--accent)] bg-[var(--surface)] p-3.5 shadow-sm">
+              <span className="text-xs font-bold text-[var(--accent)]">
+                {selectedIds.length} selecionado
+                {selectedIds.length === 1 ? "" : "s"}
+              </span>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={isMutating}
+                onClick={() => runBulk("mark_paid")}
+                className="min-h-8 px-2.5 py-1 text-xs"
+              >
+                Marcar pago
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={isMutating}
+                onClick={() => runBulk("mark_pending")}
+                className="min-h-8 px-2.5 py-1 text-xs"
+              >
+                Marcar pendente
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={isMutating}
+                onClick={() => runBulk("mark_mandatory")}
+                className="min-h-8 px-2.5 py-1 text-xs"
+              >
+                Obrigatório
+              </Button>
+
+              <div className="flex items-center gap-1.5">
+                <select
+                  aria-label="Categoria para edição em massa"
+                  value={bulkCategoryId}
+                  onChange={(e) => setBulkCategoryId(e.target.value)}
+                  className="min-h-8 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 text-xs text-[var(--fg)]"
+                >
+                  <option value="">Categoria...</option>
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={isMutating || !bulkCategoryId}
+                  onClick={() => runBulk("set_category")}
+                  className="min-h-8 px-2.5 py-1 text-xs"
+                >
+                  Aplicar
+                </Button>
+              </div>
+
+              <Button
+                type="button"
+                variant="danger"
+                disabled={isMutating}
+                onClick={() => runBulk("soft_delete")}
+                className="ml-auto min-h-8 px-2.5 py-1 text-xs"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Mover para lixeira
+              </Button>
+            </div>
+          )}
+
+          {/* LISTA DE LANÇAMENTOS */}
+          {filteredTransactions.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-10 text-center">
+              <p className="text-sm font-semibold text-[var(--fg)]">
+                Nenhum lançamento encontrado para os filtros atuais
+              </p>
+              <p className="mt-1 text-xs text-[var(--fg-muted)]">
+                Adicione um novo lançamento único ou recorrente para acompanhar
+                suas finanças em tempo real.
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
+              <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--bg)] px-4 py-2.5 text-xs text-[var(--fg-muted)]">
+                <label className="flex cursor-pointer items-center gap-2 font-medium">
+                  <input
+                    type="checkbox"
+                    checked={
+                      filteredTransactions.length > 0 &&
+                      selectedIds.length === filteredTransactions.length
+                    }
+                    onChange={toggleSelectAll}
+                    className="h-4 w-4 rounded accent-[var(--accent)]"
+                  />
+                  Selecionar todos ({filteredTransactions.length})
+                </label>
+                <span>Clique no status para alternar pago/pendente</span>
+              </div>
+
+              <ul className="divide-y divide-[var(--border)]">
+                {filteredTransactions.map((tx) => {
+                  const category = tx.category_id
+                    ? categoryMap.get(tx.category_id)
+                    : null;
+                  const card = tx.credit_card_id
+                    ? cardMap.get(tx.credit_card_id)
+                    : null;
+                  const checked = selectedIds.includes(tx.id);
+
+                  return (
+                    <li
+                      key={tx.id}
+                      className="flex flex-col gap-3 p-4 transition-colors hover:bg-[var(--bg)]/60 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="flex min-w-0 items-start gap-3">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleSelect(tx.id)}
+                          aria-label={`Selecionar ${tx.description}`}
+                          className="mt-1 h-4 w-4 shrink-0 rounded accent-[var(--accent)]"
+                        />
+
+                        <button
+                          type="button"
+                          disabled={isMutating}
+                          onClick={() =>
+                            runAction(() =>
+                              toggleTransactionStatusAction(planId, tx.id),
+                            )
+                          }
+                          aria-label={
+                            tx.status === "paid"
+                              ? `Marcar ${tx.description} como pendente`
+                              : `Marcar ${tx.description} como pago`
+                          }
+                          className="mt-0.5 shrink-0 text-[var(--accent)]"
+                        >
+                          {tx.status === "paid" ? (
+                            <CheckCircle2 className="h-5 w-5 text-[var(--success)]" />
+                          ) : (
+                            <Circle className="h-5 w-5 text-[var(--fg-muted)]" />
+                          )}
+                        </button>
+
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`text-sm font-bold ${
+                                tx.status === "paid"
+                                  ? "text-[var(--fg)]"
+                                  : "text-[var(--fg)]"
+                              }`}
+                            >
+                              {tx.description}
+                            </span>
+                            {tx.is_mandatory && (
+                              <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-300">
+                                <Star className="h-2.5 w-2.5" aria-hidden="true" />
+                                Obrigatório
+                              </span>
+                            )}
+                            {tx.recurrence_id && (
+                              <span className="inline-flex items-center gap-0.5 rounded-full bg-[var(--surface-muted)] px-2 py-0.5 text-[10px] font-semibold text-[var(--fg-muted)]">
+                                <Repeat className="h-2.5 w-2.5" aria-hidden="true" />
+                                Recorrente
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--fg-muted)]">
+                            <span className="tabular-nums">
+                              {formatIsoDateBr(tx.date)}
+                            </span>
+                            {category && (
+                              <span className="inline-flex items-center gap-1">
+                                <span
+                                  className="h-2 w-2 rounded-full"
+                                  style={{ backgroundColor: category.color }}
+                                />
+                                {category.name}
+                              </span>
+                            )}
+                            {card && (
+                              <span className="inline-flex items-center gap-1 text-[var(--accent)]">
+                                <CreditCard className="h-3 w-3" aria-hidden="true" />
+                                {card.name}
+                                {tx.statement_month
+                                  ? ` (${tx.statement_month})`
+                                  : ""}
+                              </span>
+                            )}
+                            <span
+                              className={`font-semibold ${
+                                tx.status === "paid"
+                                  ? "text-[var(--success)]"
+                                  : "text-amber-600 dark:text-amber-300"
+                              }`}
+                            >
+                              {tx.status === "paid" ? "Pago" : "Pendente"}
+                            </span>
+                          </div>
+
+                          {tx.notes && (
+                            <p className="mt-1 text-xs text-[var(--fg-muted)]">
+                              Obs.: {tx.notes}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-3 sm:justify-end">
+                        <span
+                          className={`text-base font-extrabold tabular-nums ${
+                            tx.type === "income"
+                              ? "text-[var(--success)]"
+                              : tx.type === "savings"
+                                ? "text-[var(--accent)]"
+                                : "text-[var(--danger)]"
+                          }`}
+                        >
+                          {tx.type === "income" ? "+" : "-"}
+                          {formatCentsToBrl(tx.amount_cents)}
+                        </span>
+
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={isMutating}
+                            aria-label="Alternar obrigatório"
+                            onClick={() =>
+                              runAction(() =>
+                                toggleTransactionMandatoryAction(planId, tx.id),
+                              )
+                            }
+                            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-[var(--surface-muted)] ${
+                              tx.is_mandatory
+                                ? "text-amber-500"
+                                : "text-[var(--fg-muted)]"
+                            }`}
+                          >
+                            <Star className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Editar ${tx.description}`}
+                            onClick={() => {
+                              setEditingTx(tx);
+                              setTxType(tx.type);
+                              setIsRecurring(false);
+                              setShowModal(true);
+                            }}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
+                          >
+                            <Pencil className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isMutating}
+                            aria-label={`Mover ${tx.description} para lixeira`}
+                            onClick={() =>
+                              runAction(() =>
+                                softDeleteTransactionAction(planId, tx.id),
+                              )
+                            }
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--danger)] hover:bg-[var(--surface-muted)]"
+                          >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+        </>
+      ) : (
+        /* ABA LIXEIRA */
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
+          {trashedTransactions.length === 0 ? (
+            <p className="p-8 text-center text-sm text-[var(--fg-muted)]">
+              A lixeira está vazia.
+            </p>
+          ) : (
+            <ul className="divide-y divide-[var(--border)]">
+              {trashedTransactions.map((tx) => (
+                <li
+                  key={tx.id}
+                  className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div>
+                    <p className="text-sm font-bold text-[var(--fg)]">
+                      {tx.description}
+                    </p>
+                    <p className="text-xs tabular-nums text-[var(--fg-muted)]">
+                      {formatIsoDateBr(tx.date)} ·{" "}
+                      {formatCentsToBrl(tx.amount_cents)}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={isMutating}
+                      onClick={() =>
+                        runAction(() =>
+                          restoreTransactionAction(planId, tx.id),
+                        )
+                      }
+                      className="min-h-8 px-3 py-1 text-xs"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                      Restaurar
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="danger"
+                      disabled={isMutating}
+                      onClick={() =>
+                        runAction(() =>
+                          permanentDeleteTransactionAction(planId, tx.id),
+                        )
+                      }
+                      className="min-h-8 px-3 py-1 text-xs"
+                    >
+                      Excluir definitivo
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {/* MODAL NOVO / EDITAR LANÇAMENTO */}
+      {showModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="tx-modal-title"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+        >
+          <div className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-2xl sm:rounded-2xl">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 id="tx-modal-title" className="text-lg font-bold text-[var(--fg)]">
+                {editingTx ? "Editar lançamento" : "Novo lançamento"}
+              </h2>
+              <button
+                type="button"
+                aria-label="Fechar"
+                onClick={() => setShowModal(false)}
+                className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form action={saveAction} className="space-y-4">
+              <input type="hidden" name="planId" value={planId} />
+              {editingTx && (
+                <input
+                  type="hidden"
+                  name="transactionId"
+                  value={editingTx.id}
+                />
+              )}
+
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: "expense", label: "Saída" },
+                    { id: "income", label: "Entrada" },
+                    { id: "savings", label: "Guardado" },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setTxType(item.id)}
+                    className={`min-h-10 rounded-xl border text-xs font-semibold transition-colors ${
+                      txType === item.id
+                        ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]"
+                        : "border-[var(--border)] bg-[var(--bg)] text-[var(--fg)]"
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+                <input type="hidden" name="type" value={txType} />
+              </div>
+
+              <Input
+                name="description"
+                label="Descrição"
+                defaultValue={editingTx?.description ?? ""}
+                placeholder="Ex.: Supermercado, Aluguel, Freela"
+                required
+              />
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Input
+                  name="amount"
+                  label="Valor (R$)"
+                  defaultValue={
+                    editingTx ? centsToInput(editingTx.amount_cents) : ""
+                  }
+                  placeholder="150,00"
+                  required
+                />
+                <Input
+                  name="date"
+                  type="date"
+                  defaultValue={editingTx?.date ?? todayIso}
+                  label="Data"
+                  required
+                />
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="tx-category"
+                    className="block text-sm font-medium text-[var(--fg)]"
+                  >
+                    Categoria
+                  </label>
+                  <select
+                    id="tx-category"
+                    name="categoryId"
+                    defaultValue={editingTx?.category_id ?? ""}
+                    className="block min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--fg)]"
+                  >
+                    <option value="">Sem categoria</option>
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="tx-status"
+                    className="block text-sm font-medium text-[var(--fg)]"
+                  >
+                    Status
+                  </label>
+                  <select
+                    id="tx-status"
+                    name="status"
+                    defaultValue={editingTx?.status ?? "pending"}
+                    className="block min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--fg)]"
+                  >
+                    <option value="pending">Pendente</option>
+                    <option value="paid">Pago</option>
+                  </select>
+                </div>
+              </div>
+
+              {txType === "expense" && creditCards.length > 0 && (
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="tx-card"
+                    className="block text-sm font-medium text-[var(--fg)]"
+                  >
+                    Cartão de crédito (opcional)
+                  </label>
+                  <select
+                    id="tx-card"
+                    name="creditCardId"
+                    defaultValue={editingTx?.credit_card_id ?? ""}
+                    className="block min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--fg)]"
+                  >
+                    <option value="">Conta / Dinheiro / Pix</option>
+                    {creditCards.map((card) => (
+                      <option key={card.id} value={card.id}>
+                        {card.name} (fecha dia {card.closing_day})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <Input
+                name="notes"
+                label="Observação (opcional)"
+                defaultValue={editingTx?.notes ?? ""}
+                placeholder="Detalhes adicionais"
+              />
+
+              <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-xs">
+                <label className="flex cursor-pointer items-center gap-2.5">
+                  <input
+                    type="checkbox"
+                    name="isMandatory"
+                    defaultChecked={editingTx?.is_mandatory ?? false}
+                    className="h-4 w-4 rounded accent-[var(--accent)]"
+                  />
+                  <span>Marcar como gasto/compromisso obrigatório</span>
+                </label>
+
+                {!editingTx && (
+                  <label className="flex cursor-pointer items-center gap-2.5">
+                    <input
+                      type="checkbox"
+                      name="isRecurring"
+                      checked={isRecurring}
+                      onChange={(e) => setIsRecurring(e.target.checked)}
+                      className="h-4 w-4 rounded accent-[var(--accent)]"
+                    />
+                    <span>Repetir como lançamento recorrente</span>
+                  </label>
+                )}
+
+                {!editingTx && isRecurring && (
+                  <div className="mt-2 grid gap-3 pt-2 sm:grid-cols-2">
+                    <select
+                      name="recurrenceFrequency"
+                      defaultValue="monthly"
+                      aria-label="Frequência da recorrência"
+                      className="min-h-10 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--fg)]"
+                    >
+                      <option value="monthly">Mensal</option>
+                      <option value="biweekly">Quinzenal</option>
+                      <option value="weekly">Semanal</option>
+                      <option value="yearly">Anual</option>
+                    </select>
+                    <Input
+                      name="recurrenceOccurrences"
+                      type="number"
+                      min={2}
+                      max={60}
+                      defaultValue={12}
+                      label="Quantas ocorrências?"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setShowModal(false)}
+                >
+                  Cancelar
+                </Button>
+                <Button type="submit" loading={isSaving}>
+                  {editingTx ? "Salvar alterações" : "Salvar lançamento"}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

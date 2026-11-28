@@ -1,4 +1,12 @@
-import { FolderKanban, Home, LogOut, UserCircle2 } from "lucide-react";
+import {
+  CalendarClock,
+  FolderKanban,
+  Home,
+  ListChecks,
+  LogOut,
+  Tag,
+  UserCircle2,
+} from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
@@ -25,10 +33,7 @@ export default async function AuthenticatedAppLayout({
     redirect("/entrar");
   }
 
-  const { profile, activePlans, activePlan, email } = context;
-
-  const displayName =
-    profile?.full_name?.trim() || email || "Minha conta";
+  const { profile, activePlans, activePlan } = context;
 
   const theme = profile?.theme ?? "system";
   const accentColor = profile?.accent_color ?? "#0F766E";
@@ -38,24 +43,54 @@ export default async function AuthenticatedAppLayout({
       <ThemeApplier theme={theme} accentColor={accentColor} />
 
       <header className="sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-2 px-4 sm:gap-3 sm:px-6">
-          <div className="flex min-w-0 items-center gap-3 sm:gap-5">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 px-4 sm:gap-3 sm:px-6">
+          <div className="flex min-w-0 items-center gap-3 lg:gap-4">
             <Logo href="/inicio" size="sm" />
 
             <nav
               aria-label="Navegação da conta"
-              className="hidden items-center gap-1 md:flex"
+              className="hidden items-center gap-0.5 lg:flex"
             >
               <Link
                 href="/inicio"
-                className="inline-flex min-h-10 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
               >
                 <Home className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
                 Início
               </Link>
               <Link
+                href="/lancamentos"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
+              >
+                <ListChecks
+                  className="h-4 w-4 text-[var(--accent)]"
+                  aria-hidden="true"
+                />
+                Lançamentos
+              </Link>
+              <Link
+                href="/pagamentos"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
+              >
+                <CalendarClock
+                  className="h-4 w-4 text-[var(--accent)]"
+                  aria-hidden="true"
+                />
+                Pagamentos
+              </Link>
+              <Link
+                href="/categorias"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
+              >
+                <Tag
+                  className="h-4 w-4 text-[var(--accent)]"
+                  aria-hidden="true"
+                />
+                Categorias
+              </Link>
+              <Link
                 href="/planejamentos"
-                className="inline-flex min-h-10 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
               >
                 <FolderKanban
                   className="h-4 w-4 text-[var(--accent)]"
@@ -63,75 +98,78 @@ export default async function AuthenticatedAppLayout({
                 />
                 Planejamentos
               </Link>
-              <Link
-                href="/conta"
-                className="inline-flex min-h-10 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
-              >
-                <UserCircle2
-                  className="h-4 w-4 text-[var(--accent)]"
-                  aria-hidden="true"
-                />
-                Conta
-              </Link>
             </nav>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <PlanSwitcher activePlans={activePlans} activePlan={activePlan} />
 
-            <span className="hidden max-w-[140px] truncate text-xs font-medium text-[var(--fg-muted)] lg:inline">
-              {displayName}
-            </span>
+            <Link
+              href="/conta"
+              aria-label="Perfil e segurança da conta"
+              className="inline-flex min-h-10 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
+            >
+              <UserCircle2 className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+              <span className="ml-1.5 hidden xl:inline">Conta</span>
+            </Link>
 
             <form action={signOutLocalAction}>
               <button
                 type="submit"
                 aria-label="Sair da conta"
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-xs font-semibold text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] sm:px-3"
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-xs font-semibold text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
                 <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">Sair</span>
+                <span className="hidden xl:inline">Sair</span>
               </button>
             </form>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-24 pt-6 sm:px-6 sm:pb-12 sm:pt-8">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-24 pt-6 sm:px-6 sm:pb-12 sm:pt-8">
         {children}
       </main>
 
       <nav
         aria-label="Navegação mobile"
-        className="fixed inset-x-0 bottom-0 z-20 border-t border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-md md:hidden"
+        className="fixed inset-x-0 bottom-0 z-20 border-t border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-md lg:hidden"
       >
-        <div className="mx-auto grid max-w-md grid-cols-3">
+        <div className="mx-auto grid max-w-lg grid-cols-5">
           <Link
             href="/inicio"
-            className="flex min-h-14 flex-col items-center justify-center gap-1 text-xs font-semibold text-[var(--fg)]"
+            className="flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-[var(--fg)]"
           >
-            <Home className="h-5 w-5 text-[var(--accent)]" aria-hidden="true" />
+            <Home className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
             Início
           </Link>
           <Link
-            href="/planejamentos"
-            className="flex min-h-14 flex-col items-center justify-center gap-1 text-xs font-semibold text-[var(--fg)]"
+            href="/lancamentos"
+            className="flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-[var(--fg)]"
           >
-            <FolderKanban
-              className="h-5 w-5 text-[var(--accent)]"
-              aria-hidden="true"
-            />
-            Planejamentos
+            <ListChecks className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+            Lançar
           </Link>
           <Link
-            href="/conta"
-            className="flex min-h-14 flex-col items-center justify-center gap-1 text-xs font-semibold text-[var(--fg)]"
+            href="/pagamentos"
+            className="flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-[var(--fg)]"
           >
-            <UserCircle2
-              className="h-5 w-5 text-[var(--accent)]"
-              aria-hidden="true"
-            />
-            Conta
+            <CalendarClock className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+            Pagar
+          </Link>
+          <Link
+            href="/categorias"
+            className="flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-[var(--fg)]"
+          >
+            <Tag className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+            Categ.
+          </Link>
+          <Link
+            href="/planejamentos"
+            className="flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-[var(--fg)]"
+          >
+            <FolderKanban className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+            Planos
           </Link>
         </div>
       </nav>

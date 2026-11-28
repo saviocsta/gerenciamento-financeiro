@@ -153,27 +153,27 @@ export default async function HomePage() {
             <div className="flex flex-col gap-6 rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8">
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
-                  Etapa 2 ativa · Múltiplos planejamentos
+                  Etapa 3 ativa · Pagamentos, categorias, cartões e lançamentos
                 </p>
                 <h2 className="text-xl font-bold text-[var(--fg)]">
-                  Banco PostgreSQL real, login seguro e planejamentos independentes
+                  Controle completo entre pagamentos, limites e faturas em centavos
                 </h2>
                 <ul className="mt-2 grid gap-1.5 text-sm text-[var(--fg-muted)] sm:grid-cols-2">
                   <li className="flex items-center gap-2">
                     <CheckCircle2 className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-                    Planejamentos ilimitados com cor, ícone e saldo inicial
+                    Dias úteis, feriados, 13º, férias e valor disponível por dia
                   </li>
                   <li className="flex items-center gap-2">
                     <CheckCircle2 className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-                    Duplicar, arquivar, restaurar e trocar rapidamente no topo
+                    12 categorias padrão com alerta em 80% e faturas de cartões
                   </li>
                   <li className="flex items-center gap-2">
                     <CheckCircle2 className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-                    Comparar dois planejamentos lado a lado em centavos exatos
+                    Lançamentos únicos/recorrentes, edição em massa, desfazer e lixeira
                   </li>
                   <li className="flex items-center gap-2">
                     <CheckCircle2 className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-                    Login e-mail/Google, perfil, exportação JSON e RLS ativo
+                    Múltiplos planejamentos independentes com RLS no PostgreSQL
                   </li>
                 </ul>
               </div>

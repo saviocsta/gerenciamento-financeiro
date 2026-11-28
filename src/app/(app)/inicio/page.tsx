@@ -1,20 +1,22 @@
 import {
+  AlertTriangle,
   ArrowRight,
-  Calendar,
-  Columns2,
-  FolderKanban,
+  CalendarClock,
+  CreditCard,
   FolderPlus,
-  Layers,
-  ShieldCheck,
-  Wallet,
+  ListChecks,
+  Tag,
 } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { PlanBadge } from "@/components/plans/plan-icon";
 import { Alert } from "@/components/ui/alert";
-import { DEFAULT_TIMEZONE, formatIsoDateBr } from "@/lib/finance/dates";
+import { computeCategoryBudgetStatus } from "@/lib/finance/categories";
+import { formatIsoDateBr, todayIsoInSaoPaulo } from "@/lib/finance/dates";
 import { formatCentsToBrl } from "@/lib/finance/money";
+import { calculatePayCycleSummary } from "@/lib/finance/pay-cycles";
+import { getPlanFinancialData } from "@/lib/supabase/etapa3-queries";
 import { getUserPlansContext } from "@/lib/supabase/plans-queries";
 
 export const dynamic = "force-dynamic";
@@ -30,120 +32,22 @@ export default async function InicioPage({
 }) {
   const params = await searchParams;
   const context = await getUserPlansContext();
-  if (!context) {
-    redirect("/entrar");
-  }
+  if (!context) redirect("/entrar");
 
-  const { profile, email, activePlans, archivedPlans, activePlan } = context;
-
+  const { profile, email, activePlan } = context;
   const firstName =
     (profile?.full_name || email.split("@")[0] || "Olá")
       .trim()
       .split(/\s+/)[0];
 
-  const totalPlans = activePlans.length + archivedPlans.length;
-
-  return (
-    <div className="space-y-6">
-      {params.aviso === "senha_atualizada" && (
-        <Alert variant="success" title="Senha atualizada">
-          Sua nova senha foi salva com sucesso.
-        </Alert>
-      )}
-
-      {activePlan ? (
-        <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xs">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-            <div className="flex items-start gap-3.5">
-              <PlanBadge
-                icon={activePlan.icon}
-                color={activePlan.color}
-                size="lg"
-              />
-              <div className="min-w-0">
-                <p className="text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
-                  Planejamento ativo · Olá, {firstName}
-                </p>
-                <h1 className="mt-1 text-2xl font-bold tracking-tight text-[var(--fg)] sm:text-3xl">
-                  {activePlan.name}
-                </h1>
-                <p className="mt-1 text-sm text-[var(--fg-muted)]">
-                  {activePlan.description ||
-                    "Todos os saldos, pagamentos, categorias, lançamentos, metas e chat deste planejamento são independentes."}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              <Link
-                href="/planejamentos"
-                className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-xs font-semibold text-[var(--fg)] hover:bg-[var(--surface-muted)]"
-              >
-                <FolderKanban className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-                Gerenciar planejamentos
-              </Link>
-              {totalPlans >= 2 && (
-                <Link
-                  href="/planejamentos/comparar"
-                  className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[var(--accent)] px-3.5 py-2 text-xs font-semibold text-[var(--accent-fg)] shadow-xs hover:opacity-95"
-                >
-                  <Columns2 className="h-4 w-4" aria-hidden="true" />
-                  Comparar dois
-                </Link>
-              )}
-            </div>
-          </div>
-
-          <div className="mt-6 grid gap-4 sm:grid-cols-3">
-            <article className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4">
-              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
-                <Wallet className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-                Saldo inicial
-              </div>
-              <p
-                className={`mt-2 text-2xl font-extrabold tabular-nums ${
-                  activePlan.initial_balance_cents < 0
-                    ? "text-[var(--danger)]"
-                    : "text-[var(--fg)]"
-                }`}
-              >
-                {formatCentsToBrl(activePlan.initial_balance_cents)}
-              </p>
-              <p className="mt-1 text-xs text-[var(--fg-muted)]">
-                Armazenado em centavos exatos (BRL)
-              </p>
-            </article>
-
-            <article className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4">
-              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
-                <Calendar className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-                Data do saldo inicial
-              </div>
-              <p className="mt-2 text-2xl font-extrabold tabular-nums text-[var(--fg)]">
-                {formatIsoDateBr(activePlan.initial_balance_date)}
-              </p>
-              <p className="mt-1 text-xs text-[var(--fg-muted)]">
-                Fuso {profile?.timezone ?? DEFAULT_TIMEZONE}
-              </p>
-            </article>
-
-            <article className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4">
-              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
-                <Layers className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-                Seus planejamentos
-              </div>
-              <p className="mt-2 text-2xl font-extrabold tabular-nums text-[var(--fg)]">
-                {activePlans.length} ativo{activePlans.length === 1 ? "" : "s"}
-              </p>
-              <p className="mt-1 text-xs text-[var(--fg-muted)]">
-                {archivedPlans.length > 0
-                  ? `${archivedPlans.length} arquivado${archivedPlans.length === 1 ? "" : "s"}`
-                  : "Use o seletor no topo para trocar rapidamente"}
-              </p>
-            </article>
-          </div>
-        </section>
-      ) : (
+  if (!activePlan) {
+    return (
+      <div className="space-y-6">
+        {params.aviso === "senha_atualizada" && (
+          <Alert variant="success" title="Senha atualizada">
+            Sua nova senha foi salva com sucesso.
+          </Alert>
+        )}
         <section className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-8 text-center shadow-xs">
           <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--surface-muted)] text-[var(--accent)]">
             <FolderPlus className="h-6 w-6" aria-hidden="true" />
@@ -155,9 +59,9 @@ export default async function InicioPage({
             Crie seu primeiro planejamento financeiro
           </h1>
           <p className="mx-auto mt-2 max-w-lg text-sm leading-relaxed text-[var(--fg-muted)]">
-            No Meu Bolso, você pode criar planejamentos ilimitados e totalmente
-            independentes (ex.: Pessoal, Casa, Viagem ou Reserva), cada um com
-            sua cor, ícone e saldo inicial.
+            Ao criar um planejamento, as 12 categorias padrão são geradas
+            automaticamente e você já pode configurar pagamentos, cartões e
+            lançamentos.
           </p>
           <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <Link
@@ -167,34 +71,259 @@ export default async function InicioPage({
               Criar primeiro planejamento
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  const todayIso = todayIsoInSaoPaulo();
+  const currentMonth = todayIso.slice(0, 7);
+  const data = await getPlanFinancialData(context.userId, activePlan.id);
+
+  const cycleSummary = calculatePayCycleSummary({
+    initialBalanceCents: activePlan.initial_balance_cents,
+    initialBalanceDate: activePlan.initial_balance_date,
+    referenceDate: todayIso,
+    schedules: data.paySchedules.map((s) => ({
+      id: s.id,
+      name: s.name,
+      frequency: s.frequency,
+      ruleType: s.rule_type,
+      dayValue: s.day_value,
+      secondDayValue: s.second_day_value,
+      customDays: s.custom_days,
+      countSaturday: s.count_saturday,
+      anticipateNonBusinessDay: s.anticipate_non_business_day,
+      postponeIfSaturday: s.postpone_if_saturday,
+      defaultAmountCents: s.default_amount_cents,
+      isActive: s.is_active,
+      effectiveFrom: s.effective_from,
+      effectiveTo: s.effective_to,
+    })),
+    manualEvents: data.payEvents.map((e) => ({
+      id: e.id,
+      payScheduleId: e.pay_schedule_id,
+      referenceMonth: e.reference_month,
+      eventType: e.event_type,
+      label: e.label,
+      scheduledDate: e.scheduled_date,
+      adjustedDate: e.adjusted_date,
+      amountCents: e.amount_cents,
+      status: e.status,
+      notes: e.notes,
+    })),
+    transactions: data.transactions.map((t) => ({
+      id: t.id,
+      type: t.type,
+      amountCents: t.amount_cents,
+      date: t.date,
+      status: t.status,
+    })),
+    customHolidays: data.holidays.map((h) => ({
+      date: h.date,
+      name: h.name,
+      scope: h.scope,
+      isRecurringAnnual: h.is_recurring_annual,
+    })),
+  });
+
+  // Alertas de categorias >= 80% no mês atual
+  const spentByCat = new Map<string, number>();
+  for (const tx of data.transactions) {
+    if (tx.date.slice(0, 7) !== currentMonth || tx.type === "income" || !tx.category_id) {
+      continue;
+    }
+    spentByCat.set(tx.category_id, (spentByCat.get(tx.category_id) ?? 0) + tx.amount_cents);
+  }
+
+  const categoryAlerts = data.categories
+    .map((cat) => ({
+      category: cat,
+      status: computeCategoryBudgetStatus({
+        spentCents: spentByCat.get(cat.id) ?? 0,
+        monthlyLimitCents: cat.monthly_limit_cents,
+        alertThresholdPct: cat.alert_threshold_pct,
+      }),
+    }))
+    .filter(
+      (item) =>
+        item.status.level === "warning_80" || item.status.level === "exceeded",
+    );
+
+  return (
+    <div className="space-y-6">
+      {params.aviso === "senha_atualizada" && (
+        <Alert variant="success" title="Senha atualizada">
+          Sua nova senha foi salva com sucesso.
+        </Alert>
+      )}
+
+      {/* CABEÇALHO DO PLANEJAMENTO + VISÃO ENTRE PAGAMENTOS */}
+      <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xs">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex items-start gap-3.5">
+            <PlanBadge
+              icon={activePlan.icon}
+              color={activePlan.color}
+              size="lg"
+            />
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
+                Visão entre pagamentos · Olá, {firstName}
+              </p>
+              <h1 className="mt-0.5 text-2xl font-bold tracking-tight text-[var(--fg)]">
+                {activePlan.name}
+              </h1>
+              <p className="mt-0.5 text-xs tabular-nums text-[var(--fg-muted)]">
+                Ciclo atual: {formatIsoDateBr(cycleSummary.cycleStartDate)} até{" "}
+                {formatIsoDateBr(cycleSummary.cycleEndDate)} (
+                {cycleSummary.remainingDays} dia
+                {cycleSummary.remainingDays === 1 ? "" : "s"} até o próximo
+                pagamento em {formatIsoDateBr(cycleSummary.nextPayDate)})
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
             <Link
-              href="/conta"
-              className="inline-flex min-h-11 items-center rounded-xl border border-[var(--border)] bg-[var(--surface)] px-5 py-2.5 text-sm font-semibold text-[var(--fg)] hover:bg-[var(--surface-muted)]"
+              href="/lancamentos"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-fg)] shadow-xs hover:opacity-95"
             >
-              Configurar perfil e tema
+              <ListChecks className="h-4 w-4" aria-hidden="true" />
+              Lançamentos
+            </Link>
+            <Link
+              href="/pagamentos"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-xs font-semibold text-[var(--fg)] hover:bg-[var(--surface-muted)]"
+            >
+              <CalendarClock className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+              Pagamentos
             </Link>
           </div>
+        </div>
+
+        <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <article className="rounded-xl bg-[var(--bg)] p-4">
+            <p className="text-xs font-medium text-[var(--fg-muted)]">
+              Saldo inicial
+            </p>
+            <p className="mt-1 text-lg font-bold tabular-nums text-[var(--fg)]">
+              {formatCentsToBrl(cycleSummary.openingBalanceCents)}
+            </p>
+          </article>
+          <article className="rounded-xl bg-[var(--bg)] p-4">
+            <p className="text-xs font-medium text-[var(--fg-muted)]">
+              Entradas no ciclo
+            </p>
+            <p className="mt-1 text-lg font-bold tabular-nums text-[var(--success)]">
+              +{formatCentsToBrl(cycleSummary.totalInflowsCents)}
+            </p>
+          </article>
+          <article className="rounded-xl bg-[var(--bg)] p-4">
+            <p className="text-xs font-medium text-[var(--fg-muted)]">
+              Saídas no ciclo
+            </p>
+            <p className="mt-1 text-lg font-bold tabular-nums text-[var(--danger)]">
+              -{formatCentsToBrl(cycleSummary.totalOutflowsCents)}
+            </p>
+          </article>
+          <article className="rounded-xl bg-[var(--bg)] p-4">
+            <p className="text-xs font-medium text-[var(--fg-muted)]">Sobra</p>
+            <p
+              className={`mt-1 text-lg font-bold tabular-nums ${
+                cycleSummary.remainingCents < 0
+                  ? "text-[var(--danger)]"
+                  : "text-[var(--fg)]"
+              }`}
+            >
+              {formatCentsToBrl(cycleSummary.remainingCents)}
+            </p>
+          </article>
+          <article className="rounded-xl border border-[var(--accent)]/40 bg-[var(--accent)]/10 p-4">
+            <p className="text-xs font-semibold text-[var(--accent)]">
+              Disponível por dia
+            </p>
+            <p
+              className={`mt-1 text-xl font-extrabold tabular-nums ${
+                cycleSummary.availablePerDayCents < 0
+                  ? "text-[var(--danger)]"
+                  : "text-[var(--fg)]"
+              }`}
+            >
+              {formatCentsToBrl(cycleSummary.availablePerDayCents)}
+            </p>
+          </article>
+        </div>
+      </section>
+
+      {/* ALERTAS DE LIMITE DE CATEGORIA (80%+) */}
+      {categoryAlerts.length > 0 && (
+        <section className="space-y-2">
+          {categoryAlerts.map(({ category, status }) => (
+            <Alert
+              key={category.id}
+              variant={status.level === "exceeded" ? "error" : "warning"}
+              title={
+                status.level === "exceeded"
+                  ? `Limite excedido em ${category.name} (${status.usagePct}%)`
+                  : `Alerta de limite em ${category.name} (${status.usagePct}%)`
+              }
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                Gasto de {formatCentsToBrl(status.spentCents)} sobre limite de{" "}
+                {formatCentsToBrl(status.monthlyLimitCents ?? 0)} neste mês.
+              </span>
+            </Alert>
+          ))}
         </section>
       )}
 
-      <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
-        <div className="flex items-start gap-3">
-          <ShieldCheck
-            className="mt-0.5 h-5 w-5 shrink-0 text-[var(--accent)]"
-            aria-hidden="true"
-          />
-          <div className="space-y-1 text-sm">
-            <h2 className="font-bold text-[var(--fg)]">
-              Isolamento garantido por banco de dados (RLS)
-            </h2>
-            <p className="text-xs leading-relaxed text-[var(--fg-muted)]">
-              Cada planejamento pertence exclusivamente à sua conta ({email}) com
-              Row Level Security ativo no PostgreSQL. Na Etapa 3, pagamentos,
-              categorias, cartões e lançamentos serão vinculados diretamente ao
-              planejamento selecionado acima.
-            </p>
-          </div>
-        </div>
+      {/* ATALHOS RÁPIDOS */}
+      <section className="grid gap-4 sm:grid-cols-3">
+        <Link
+          href="/lancamentos"
+          className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 transition-colors hover:border-[var(--accent)]"
+        >
+          <ListChecks className="h-5 w-5 text-[var(--accent)]" aria-hidden="true" />
+          <h2 className="mt-3 text-base font-bold text-[var(--fg)]">
+            {data.transactions.length} lançamento
+            {data.transactions.length === 1 ? "" : "s"}
+          </h2>
+          <p className="mt-1 text-xs text-[var(--fg-muted)]">
+            Únicos, recorrentes, filtros, edição em massa, desfazer/refazer e
+            lixeira.
+          </p>
+        </Link>
+
+        <Link
+          href="/categorias"
+          className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 transition-colors hover:border-[var(--accent)]"
+        >
+          <Tag className="h-5 w-5 text-[var(--accent)]" aria-hidden="true" />
+          <h2 className="mt-3 text-base font-bold text-[var(--fg)]">
+            {data.categories.length} categorias · {data.creditCards.length}{" "}
+            {data.creditCards.length === 1 ? "cartão" : "cartões"}
+          </h2>
+          <p className="mt-1 text-xs text-[var(--fg-muted)]">
+            Limites mensais com alerta em 80%, reordenação, mesclagem e faturas.
+          </p>
+        </Link>
+
+        <Link
+          href="/pagamentos"
+          className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 transition-colors hover:border-[var(--accent)]"
+        >
+          <CreditCard className="h-5 w-5 text-[var(--accent)]" aria-hidden="true" />
+          <h2 className="mt-3 text-base font-bold text-[var(--fg)]">
+            {data.paySchedules.length} regra
+            {data.paySchedules.length === 1 ? "" : "s"} de pagamento
+          </h2>
+          <p className="mt-1 text-xs text-[var(--fg-muted)]">
+            Dias úteis, feriados, 13º, férias, saque-aniversário e renda extra.
+          </p>
+        </Link>
       </section>
     </div>
   );
