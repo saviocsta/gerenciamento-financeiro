@@ -94,6 +94,7 @@ export type PayScheduleRow = {
   clt_loan_total_cents: number;
   clt_loan_q1_cents: number;
   clt_loan_q2_cents: number;
+  clt_loan_end_month: string | null;
   q1_net_cents: number | null;
   q2_net_cents: number | null;
   is_active: boolean;

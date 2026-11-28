@@ -235,6 +235,8 @@ export async function saveTransactionAction(
       credit_card_id:
         parsed.data.type === "expense" ? parsed.data.creditCardId : null,
       recurrence_id: recurrenceId,
+      installment_number: occurrences > 1 ? idx + 1 : null,
+      installment_total: occurrences > 1 ? occurrences : null,
       statement_month: statementMonth,
       type: parsed.data.type,
       description: parsed.data.description,

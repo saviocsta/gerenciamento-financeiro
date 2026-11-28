@@ -4,6 +4,7 @@ import {
   calculateInssCltCents,
   calculateIrrfCltCents,
 } from "@/lib/finance/clt-salary";
+import { buildEffectivePayEvents } from "@/lib/finance/pay-cycles";
 
 describe("Calculadora CLT (Salário Bruto -> Descontos -> Líquido)", () => {
   it("calcula INSS progressivo CLT corretamente e respeita o teto", () => {
@@ -56,5 +57,47 @@ describe("Calculadora CLT (Salário Bruto -> Descontos -> Líquido)", () => {
     );
     // 1ª quinzena = 40% de 4000 (1600) - 100 de empréstimo Q1 = R$ 1.500,00
     expect(breakdown.q1NetCents).toBe(150000);
+  });
+
+  it("para de descontar empréstimo CLT automaticamente após o mês final do prazo", () => {
+    const events = buildEffectivePayEvents(
+      [
+        {
+          id: "sched-1",
+          name: "Salário CLT",
+          frequency: "biweekly",
+          ruleType: "fixed_day",
+          dayValue: 5,
+          secondDayValue: 20,
+          customDays: [],
+          countSaturday: false,
+          anticipateNonBusinessDay: false,
+          postponeIfSaturday: false,
+          defaultAmountCents: 300000,
+          q1NetCents: 140000,
+          q2NetCents: 160000,
+          cltLoanEndMonth: "2026-12",
+          cltLoanTotalCents: 20000,
+          cltLoanQ1Cents: 10000,
+          cltLoanQ2Cents: 10000,
+          isActive: true,
+          effectiveFrom: "2026-01-01",
+          effectiveTo: null,
+        },
+      ],
+      [],
+      [
+        { year: 2026, month: 12 },
+        { year: 2027, month: 1 },
+      ],
+    );
+
+    const decEvents = events.filter((e) => e.referenceMonth === "2026-12");
+    const janEvents = events.filter((e) => e.referenceMonth === "2027-01");
+
+    // Dez/2026 ainda desconta o empréstimo (1400 + 1600 = 3000)
+    expect(decEvents.map((e) => e.amountCents)).toEqual([140000, 160000]);
+    // Jan/2027 empréstimo acabou -> devolve +100 em cada quinzena (1500 + 1700 = 3200)
+    expect(janEvents.map((e) => e.amountCents)).toEqual([150000, 170000]);
   });
 });

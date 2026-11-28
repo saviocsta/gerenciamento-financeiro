@@ -36,6 +36,7 @@ import {
   type CompanyDiscountItem,
 } from "@/lib/finance/clt-salary";
 import { formatIsoDateBr } from "@/lib/finance/dates";
+import { addYearMonths } from "@/lib/finance/forecast";
 import { formatCentsToBrl, parseBrlToCents } from "@/lib/finance/money";
 import type { PayCycleSummary } from "@/lib/finance/pay-cycles";
 import type {
@@ -97,6 +98,8 @@ export function PaymentsManager({
   const [cltLoanTotalInput, setCltLoanTotalInput] = useState("");
   const [cltLoanQ1Input, setCltLoanQ1Input] = useState("");
   const [cltLoanQ2Input, setCltLoanQ2Input] = useState("");
+  const [cltLoanEndMonth, setCltLoanEndMonth] = useState("");
+  const [cltLoanInstallmentsHelper, setCltLoanInstallmentsHelper] = useState("");
   const [q1AdvancePct, setQ1AdvancePct] = useState(40);
 
   const safeParseCents = (raw: string): number => {
@@ -536,6 +539,42 @@ export function PaymentsManager({
                         placeholder="193,00"
                       />
                     )}
+
+                    <div className="grid gap-2.5 border-t border-[var(--border)] pt-2.5 sm:grid-cols-2">
+                      <Input
+                        name="cltLoanEndMonth"
+                        type="month"
+                        label="Até qual mês/ano o empréstimo acaba?"
+                        value={cltLoanEndMonth}
+                        onChange={(e) => {
+                          setCltLoanEndMonth(e.target.value);
+                          setCltLoanInstallmentsHelper("");
+                        }}
+                      />
+                      <Input
+                        name="cltLoanInstallmentsHelper"
+                        type="number"
+                        min={1}
+                        max={120}
+                        label="Ou quantas parcelas faltam?"
+                        value={cltLoanInstallmentsHelper}
+                        placeholder="Ex.: 18"
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          setCltLoanInstallmentsHelper(raw);
+                          const n = Number(raw);
+                          if (Number.isInteger(n) && n >= 1 && n <= 120) {
+                            setCltLoanEndMonth(
+                              addYearMonths(todayIso.slice(0, 7), n - 1),
+                            );
+                          }
+                        }}
+                      />
+                    </div>
+                    <p className="text-[11px] text-[var(--fg-muted)]">
+                      Após o mês final informado, o desconto do empréstimo para
+                      automaticamente nas previsões e nos próximos meses.
+                    </p>
                   </div>
                 )}
               </div>
@@ -598,6 +637,21 @@ export function PaymentsManager({
                     {formatCentsToBrl(cltPreview.netMonthlyCents)}
                   </span>
                 </div>
+                {hasCltLoan &&
+                  cltPreview.cltLoanTotalCents > 0 &&
+                  cltLoanEndMonth && (
+                    <p className="mt-1.5 rounded-lg bg-[var(--surface)] px-2.5 py-1.5 text-[11px] text-[var(--fg)]">
+                      Após <strong>{cltLoanEndMonth.split("-").reverse().join("/")}</strong>{" "}
+                      (fim do empréstimo), seu líquido sobe automaticamente para{" "}
+                      <strong className="text-[var(--success)]">
+                        {formatCentsToBrl(
+                          cltPreview.netMonthlyCents +
+                            cltPreview.cltLoanTotalCents,
+                        )}
+                      </strong>
+                      /mês.
+                    </p>
+                  )}
                 {frequency === "biweekly" &&
                   cltPreview.q1NetCents !== null &&
                   cltPreview.q2NetCents !== null && (
@@ -844,7 +898,7 @@ export function PaymentsManager({
                               ? ` · IRRF -${formatCentsToBrl(sched.irrf_cents)}`
                               : ""}
                             {sched.clt_loan_total_cents > 0
-                              ? ` · Empréstimo CLT -${formatCentsToBrl(sched.clt_loan_total_cents)}`
+                              ? ` · Empréstimo CLT -${formatCentsToBrl(sched.clt_loan_total_cents)}${sched.clt_loan_end_month ? ` (até ${sched.clt_loan_end_month.split("-").reverse().join("/")})` : ""}`
                               : ""}
                           </p>
                         )}

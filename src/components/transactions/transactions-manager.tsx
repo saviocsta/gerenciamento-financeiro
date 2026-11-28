@@ -3,6 +3,7 @@
 import {
   Banknote,
   CheckCircle2,
+  ChevronDown,
   Circle,
   CreditCard,
   Pencil,
@@ -111,7 +112,10 @@ export function TransactionsManager({
     useState<TransactionRow | null>(null);
   const [txType, setTxType] = useState<TransactionRow["type"]>("expense");
   const [isRecurring, setIsRecurring] = useState(false);
+  const [recurrenceOccurrencesInput, setRecurrenceOccurrencesInput] = useState("12");
   const [isCltPayrollLoan, setIsCltPayrollLoan] = useState(false);
+  const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
+  const [autoIncomeOpen, setAutoIncomeOpen] = useState(false);
 
   const [feedback, setFeedback] = useState<{
     variant: "success" | "error";
@@ -224,6 +228,10 @@ export function TransactionsManager({
         defaultAmountCents: s.default_amount_cents,
         q1NetCents: s.q1_net_cents,
         q2NetCents: s.q2_net_cents,
+        cltLoanEndMonth: s.clt_loan_end_month,
+        cltLoanTotalCents: s.clt_loan_total_cents,
+        cltLoanQ1Cents: s.clt_loan_q1_cents,
+        cltLoanQ2Cents: s.clt_loan_q2_cents,
         isActive: s.is_active,
         effectiveFrom: s.effective_from,
         effectiveTo: s.effective_to,
@@ -306,6 +314,51 @@ export function TransactionsManager({
       net: income - expense - savings,
     };
   }, [filteredTransactions, automaticIncomeEvents]);
+
+  // Agrupa lançamentos da mesma série (recorrentes/parcelados/empréstimos) em um card acordeão limpo
+  const displayGroups = useMemo(() => {
+    const groupsMap = new Map<string, TransactionRow[]>();
+    for (const tx of filteredTransactions) {
+      const key = tx.recurrence_id ? `series:${tx.recurrence_id}` : `tx:${tx.id}`;
+      const list = groupsMap.get(key);
+      if (list) list.push(tx);
+      else groupsMap.set(key, [tx]);
+    }
+    return Array.from(groupsMap.entries()).map(([key, items]) => {
+      const sorted = [...items].sort((a, b) => a.date.localeCompare(b.date));
+      const primary = sorted[0]!;
+      const last = sorted[sorted.length - 1]!;
+      const totalCents = sumCents(sorted.map((i) => i.amount_cents));
+      const paidCount = sorted.filter((i) => i.status === "paid").length;
+      return {
+        key,
+        items: sorted,
+        primary,
+        last,
+        totalCents,
+        paidCount,
+        isGroup: sorted.length > 1,
+      };
+    });
+  }, [filteredTransactions]);
+
+  const allExpanded =
+    displayGroups.length > 0 &&
+    displayGroups.every((g) => Boolean(expandedKeys[g.key]));
+
+  function toggleExpandGroup(key: string) {
+    setExpandedKeys((prev) => ({ ...prev, [key]: !prev[key] }));
+  }
+
+  function toggleExpandAllGroups() {
+    if (allExpanded) {
+      setExpandedKeys({});
+    } else {
+      const next: Record<string, boolean> = {};
+      for (const g of displayGroups) next[g.key] = true;
+      setExpandedKeys(next);
+    }
+  }
 
   function runAction(fn: () => Promise<ActionResult>) {
     setFeedback(null);
@@ -819,65 +872,89 @@ export function TransactionsManager({
             </div>
           )}
 
-          {/* ENTRADAS AUTOMÁTICAS VINDAS DE SALÁRIO E RENDA (SALÁRIO, 13º, FÉRIAS, ETC.) */}
+          {/* ENTRADAS AUTOMÁTICAS VINDAS DE SALÁRIO E RENDA (ACORDEÃO LIMPO) */}
           {automaticIncomeEvents.length > 0 && (
-            <section className="rounded-2xl border border-[var(--accent)]/35 bg-[var(--surface)] p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
+            <section className="overflow-hidden rounded-2xl border border-[var(--accent)]/35 bg-[var(--surface)]">
+              <button
+                type="button"
+                aria-expanded={autoIncomeOpen}
+                onClick={() => setAutoIncomeOpen((prev) => !prev)}
+                className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-[var(--bg)]/60"
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
                   <Banknote
-                    className="h-4 w-4 text-[var(--success)]"
+                    className="h-4 w-4 shrink-0 text-[var(--success)]"
                     aria-hidden="true"
                   />
-                  <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--fg)]">
-                    Entradas automáticas de Salário e Renda ({automaticIncomeEvents.length})
-                  </h2>
+                  <div className="min-w-0">
+                    <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--fg)]">
+                      Entradas automáticas de Salário e Renda ({automaticIncomeEvents.length})
+                    </h2>
+                    <p className="text-[11px] text-[var(--fg-muted)]">
+                      Clique para abrir datas e valores (já somados nas Entradas)
+                    </p>
+                  </div>
                 </div>
-                <Link
-                  href="/pagamentos"
-                  className="text-xs font-semibold text-[var(--accent)] hover:underline"
-                >
-                  Editar em Salário e Renda →
-                </Link>
-              </div>
-              <p className="mt-1 text-[11px] text-[var(--fg-muted)]">
-                Já somadas automaticamente nas suas Entradas acima — você não
-                precisa lançar salário nem 13º manualmente aqui.
-              </p>
-              <ul className="mt-3 divide-y divide-[var(--border)]">
-                {automaticIncomeEvents.map((ev) => (
-                  <li
-                    key={ev.id}
-                    className="flex items-center justify-between gap-3 py-2 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <span className="font-semibold text-[var(--fg)]">
-                        {ev.label}
-                      </span>
-                      <span className="ml-2 rounded-full bg-[var(--accent)]/12 px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
-                        {ev.eventType === "thirteenth"
-                          ? "13º salário"
-                          : ev.eventType === "vacation"
-                            ? "Férias"
-                            : ev.eventType === "fgts_birthday"
-                              ? "Saque-aniversário"
-                              : ev.eventType === "extra"
-                                ? "Renda extra"
-                                : "Salário"}
-                      </span>
-                      <span className="ml-2 tabular-nums text-[var(--fg-muted)]">
-                        {formatIsoDateBr(ev.adjustedDate)}
-                      </span>
-                    </div>
-                    <span className="shrink-0 font-bold tabular-nums text-[var(--success)]">
-                      +{formatCentsToBrl(ev.amountCents)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+                <div className="flex shrink-0 items-center gap-2">
+                  <span className="text-sm font-extrabold tabular-nums text-[var(--success)]">
+                    +{formatCentsToBrl(totals.autoIncome)}
+                  </span>
+                  <ChevronDown
+                    className={`h-4 w-4 text-[var(--fg-muted)] transition-transform duration-150 ${
+                      autoIncomeOpen ? "rotate-180" : ""
+                    }`}
+                    aria-hidden="true"
+                  />
+                </div>
+              </button>
+
+              {autoIncomeOpen && (
+                <div className="border-t border-[var(--border)] bg-[var(--bg)]/50 px-4 py-3">
+                  <div className="mb-2 flex justify-end">
+                    <Link
+                      href="/pagamentos"
+                      className="text-xs font-semibold text-[var(--accent)] hover:underline"
+                    >
+                      Editar em Salário e Renda →
+                    </Link>
+                  </div>
+                  <ul className="divide-y divide-[var(--border)]">
+                    {automaticIncomeEvents.map((ev) => (
+                      <li
+                        key={ev.id}
+                        className="flex items-center justify-between gap-3 py-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <span className="font-semibold text-[var(--fg)]">
+                            {ev.label}
+                          </span>
+                          <span className="ml-2 rounded-full bg-[var(--accent)]/12 px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
+                            {ev.eventType === "thirteenth"
+                              ? "13º salário"
+                              : ev.eventType === "vacation"
+                                ? "Férias"
+                                : ev.eventType === "fgts_birthday"
+                                  ? "Saque-aniversário"
+                                  : ev.eventType === "extra"
+                                    ? "Renda extra"
+                                    : "Salário"}
+                          </span>
+                          <span className="ml-2 tabular-nums text-[var(--fg-muted)]">
+                            {formatIsoDateBr(ev.adjustedDate)}
+                          </span>
+                        </div>
+                        <span className="shrink-0 font-bold tabular-nums text-[var(--success)]">
+                          +{formatCentsToBrl(ev.amountCents)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </section>
           )}
 
-          {/* LISTA DE LANÇAMENTOS */}
+          {/* LISTA DE LANÇAMENTOS (ACORDEÃO EXPANSÍVEL) */}
           {filteredTransactions.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-10 text-center">
               <p className="text-sm font-semibold text-[var(--fg)]">
@@ -890,7 +967,7 @@ export function TransactionsManager({
             </div>
           ) : (
             <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
-              <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--bg)] px-4 py-2.5 text-xs text-[var(--fg-muted)]">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg)] px-4 py-2.5 text-xs text-[var(--fg-muted)]">
                 <label className="flex cursor-pointer items-center gap-2 font-medium">
                   <input
                     type="checkbox"
@@ -903,201 +980,374 @@ export function TransactionsManager({
                   />
                   Selecionar todos ({filteredTransactions.length})
                 </label>
-                <span>Clique no status para alternar pago/pendente</span>
+
+                <div className="flex items-center gap-3">
+                  <span className="hidden sm:inline">
+                    Clique em qualquer item para abrir os detalhes e datas
+                  </span>
+                  <button
+                    type="button"
+                    onClick={toggleExpandAllGroups}
+                    className="font-semibold text-[var(--accent)] hover:underline"
+                  >
+                    {allExpanded ? "Recolher todos" : "Abrir todos"}
+                  </button>
+                </div>
               </div>
 
               <ul className="divide-y divide-[var(--border)]">
-                {filteredTransactions.map((tx) => {
-                  const category = tx.category_id
-                    ? categoryMap.get(tx.category_id)
+                {displayGroups.map((group) => {
+                  const isOpen = Boolean(expandedKeys[group.key]);
+                  const primary = group.primary;
+                  const category = primary.category_id
+                    ? categoryMap.get(primary.category_id)
                     : null;
-                  const card = tx.credit_card_id
-                    ? cardMap.get(tx.credit_card_id)
+                  const card = primary.credit_card_id
+                    ? cardMap.get(primary.credit_card_id)
                     : null;
-                  const checked = selectedIds.includes(tx.id);
+
+                  const groupAllSelected = group.items.every((it) =>
+                    selectedIds.includes(it.id),
+                  );
+
+                  function toggleGroupSelect() {
+                    const ids = group.items.map((it) => it.id);
+                    if (groupAllSelected) {
+                      setSelectedIds((prev) =>
+                        prev.filter((id) => !ids.includes(id)),
+                      );
+                    } else {
+                      setSelectedIds((prev) =>
+                        Array.from(new Set([...prev, ...ids])),
+                      );
+                    }
+                  }
 
                   return (
-                    <li
-                      key={tx.id}
-                      className="flex flex-col gap-3 p-4 transition-colors hover:bg-[var(--bg)]/60 sm:flex-row sm:items-center sm:justify-between"
-                    >
-                      <div className="flex min-w-0 items-start gap-3">
+                    <li key={group.key} className="bg-[var(--surface)]">
+                      {/* CABEÇALHO COMPACTO DO GASTO/ENTRADA (CLIQUE ABRE PARA BAIXO) */}
+                      <div className="flex items-center gap-2.5 px-4 py-3.5 transition-colors hover:bg-[var(--bg)]/60">
                         <input
                           type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleSelect(tx.id)}
-                          aria-label={`Selecionar ${tx.description}`}
-                          className="mt-1 h-4 w-4 shrink-0 rounded accent-[var(--accent)]"
+                          checked={groupAllSelected}
+                          onChange={toggleGroupSelect}
+                          aria-label={`Selecionar ${primary.description}`}
+                          className="h-4 w-4 shrink-0 rounded accent-[var(--accent)]"
                         />
+
+                        {!group.isGroup && (
+                          <button
+                            type="button"
+                            disabled={isMutating}
+                            onClick={() =>
+                              runAction(() =>
+                                toggleTransactionStatusAction(planId, primary.id),
+                              )
+                            }
+                            aria-label={
+                              primary.status === "paid"
+                                ? `Marcar ${primary.description} como pendente`
+                                : `Marcar ${primary.description} como pago`
+                            }
+                            className="shrink-0 text-[var(--accent)]"
+                          >
+                            {primary.status === "paid" ? (
+                              <CheckCircle2 className="h-5 w-5 text-[var(--success)]" />
+                            ) : (
+                              <Circle className="h-5 w-5 text-[var(--fg-muted)]" />
+                            )}
+                          </button>
+                        )}
 
                         <button
                           type="button"
-                          disabled={isMutating}
-                          onClick={() =>
-                            runAction(() =>
-                              toggleTransactionStatusAction(planId, tx.id),
-                            )
-                          }
-                          aria-label={
-                            tx.status === "paid"
-                              ? `Marcar ${tx.description} como pendente`
-                              : `Marcar ${tx.description} como pago`
-                          }
-                          className="mt-0.5 shrink-0 text-[var(--accent)]"
+                          aria-expanded={isOpen}
+                          onClick={() => toggleExpandGroup(group.key)}
+                          className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left"
                         >
-                          {tx.status === "paid" ? (
-                            <CheckCircle2 className="h-5 w-5 text-[var(--success)]" />
-                          ) : (
-                            <Circle className="h-5 w-5 text-[var(--fg-muted)]" />
-                          )}
-                        </button>
-
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span
-                              className={`text-sm font-bold ${
-                                tx.status === "paid"
-                                  ? "text-[var(--fg)]"
-                                  : "text-[var(--fg)]"
-                              }`}
-                            >
-                              {tx.description}
-                            </span>
-                            {tx.is_mandatory && (
-                              <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-300">
-                                <Star className="h-2.5 w-2.5" aria-hidden="true" />
-                                Obrigatório
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="truncate text-sm font-bold text-[var(--fg)]">
+                                {primary.description}
                               </span>
-                            )}
-                            {tx.is_clt_payroll_loan && (
-                              <span className="inline-flex items-center rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold text-sky-600 dark:text-sky-300">
-                                Empréstimo CLT (folha)
-                                {tx.payroll_loan_q1_cents > 0 ||
-                                tx.payroll_loan_q2_cents > 0
-                                  ? ` · 1ªQ ${formatCentsToBrl(tx.payroll_loan_q1_cents)} / 2ªQ ${formatCentsToBrl(tx.payroll_loan_q2_cents)}`
-                                  : ""}
-                              </span>
-                            )}
-                            {tx.installment_number && tx.installment_total ? (
-                              <span className="inline-flex items-center rounded-full bg-[var(--accent)]/15 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-[var(--accent)]">
-                                {tx.installment_number}/{tx.installment_total}
-                              </span>
-                            ) : (
-                              tx.recurrence_id && (
-                                <span className="inline-flex items-center gap-0.5 rounded-full bg-[var(--surface-muted)] px-2 py-0.5 text-[10px] font-semibold text-[var(--fg-muted)]">
-                                  <Repeat className="h-2.5 w-2.5" aria-hidden="true" />
-                                  Recorrente
+                              {primary.is_mandatory && (
+                                <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-300">
+                                  <Star className="h-2.5 w-2.5" aria-hidden="true" />
+                                  Obrigatório
                                 </span>
-                              )
-                            )}
-                          </div>
+                              )}
+                              {primary.is_clt_payroll_loan && (
+                                <span className="inline-flex items-center rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold text-sky-600 dark:text-sky-300">
+                                  Empréstimo CLT (folha)
+                                </span>
+                              )}
+                              {group.isGroup ? (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)]/15 px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
+                                  <Repeat className="h-2.5 w-2.5" aria-hidden="true" />
+                                  {group.items.length} parcelas/meses · {group.paidCount}/{group.items.length} pagas
+                                </span>
+                              ) : primary.installment_number && primary.installment_total ? (
+                                <span className="inline-flex items-center rounded-full bg-[var(--accent)]/15 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-[var(--accent)]">
+                                  {primary.installment_number}/{primary.installment_total}
+                                </span>
+                              ) : null}
+                            </div>
 
-                          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--fg-muted)]">
-                            <span className="tabular-nums">
-                              {formatIsoDateBr(tx.date)}
-                            </span>
-                            {category && (
-                              <span className="inline-flex items-center gap-1">
-                                <span
-                                  className="h-2 w-2 rounded-full"
-                                  style={{ backgroundColor: category.color }}
-                                />
-                                {category.name}
-                              </span>
-                            )}
-                            {card && (
-                              <span className="inline-flex items-center gap-1 text-[var(--accent)]">
-                                <CreditCard className="h-3 w-3" aria-hidden="true" />
-                                {card.name}
-                                {tx.statement_month
-                                  ? ` (${tx.statement_month})`
-                                  : ""}
-                              </span>
-                            )}
-                            <span
-                              className={`font-semibold ${
-                                tx.status === "paid"
-                                  ? "text-[var(--success)]"
-                                  : "text-amber-600 dark:text-amber-300"
-                              }`}
-                            >
-                              {tx.status === "paid" ? "Pago" : "Pendente"}
-                            </span>
-                          </div>
-
-                          {tx.notes && (
-                            <p className="mt-1 text-xs text-[var(--fg-muted)]">
-                              Obs.: {tx.notes}
+                            <p className="mt-0.5 text-xs tabular-nums text-[var(--fg-muted)]">
+                              {group.isGroup
+                                ? `${formatIsoDateBr(primary.date)} até ${formatIsoDateBr(group.last.date)} · ${formatCentsToBrl(primary.amount_cents)}/mês${card ? ` · ${card.name}` : ""}`
+                                : `${formatIsoDateBr(primary.date)}${category ? ` · ${category.name}` : ""}${card ? ` · ${card.name}` : ""} · ${primary.status === "paid" ? "Pago" : "Pendente"}`}
                             </p>
-                          )}
-                        </div>
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-2.5">
+                            <div className="text-right">
+                              <span
+                                className={`block text-sm font-extrabold tabular-nums sm:text-base ${
+                                  primary.type === "income"
+                                    ? "text-[var(--success)]"
+                                    : primary.type === "savings"
+                                      ? "text-[var(--accent)]"
+                                      : "text-[var(--danger)]"
+                                }`}
+                              >
+                                {primary.type === "income" ? "+" : "-"}
+                                {formatCentsToBrl(
+                                  group.isGroup
+                                    ? group.totalCents
+                                    : primary.amount_cents,
+                                )}
+                              </span>
+                              {group.isGroup && (
+                                <span className="block text-[10px] text-[var(--fg-muted)]">
+                                  Total no filtro
+                                </span>
+                              )}
+                            </div>
+
+                            <ChevronDown
+                              className={`h-4 w-4 text-[var(--fg-muted)] transition-transform duration-150 ${
+                                isOpen ? "rotate-180" : ""
+                              }`}
+                              aria-hidden="true"
+                            />
+                          </div>
+                        </button>
                       </div>
 
-                      <div className="flex items-center justify-between gap-3 sm:justify-end">
-                        <span
-                          className={`text-base font-extrabold tabular-nums ${
-                            tx.type === "income"
-                              ? "text-[var(--success)]"
-                              : tx.type === "savings"
-                                ? "text-[var(--accent)]"
-                                : "text-[var(--danger)]"
-                          }`}
-                        >
-                          {tx.type === "income" ? "+" : "-"}
-                          {formatCentsToBrl(tx.amount_cents)}
-                        </span>
+                      {/* CONTEÚDO EXPANDIDO PARA BAIXO (DATAS, DETALHES E AÇÕES) */}
+                      {isOpen && (
+                        <div className="border-t border-[var(--border)] bg-[var(--bg)]/55 px-4 py-3">
+                          <ul className="divide-y divide-[var(--border)]">
+                            {group.items.map((tx) => {
+                              const txCat = tx.category_id
+                                ? categoryMap.get(tx.category_id)
+                                : null;
+                              const txCard = tx.credit_card_id
+                                ? cardMap.get(tx.credit_card_id)
+                                : null;
+                              const checked = selectedIds.includes(tx.id);
 
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            disabled={isMutating}
-                            aria-label="Alternar obrigatório"
-                            onClick={() =>
-                              runAction(() =>
-                                toggleTransactionMandatoryAction(planId, tx.id),
-                              )
-                            }
-                            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-[var(--surface-muted)] ${
-                              tx.is_mandatory
-                                ? "text-amber-500"
-                                : "text-[var(--fg-muted)]"
-                            }`}
-                          >
-                            <Star className="h-4 w-4" aria-hidden="true" />
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={`Editar ${tx.description}`}
-                            onClick={() => {
-                              setEditingTx(tx);
-                              setTxType(tx.type);
-                              setIsCltPayrollLoan(Boolean(tx.is_clt_payroll_loan));
-                              setIsRecurring(false);
-                              setShowModal(true);
-                            }}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
-                          >
-                            <Pencil className="h-4 w-4" aria-hidden="true" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isMutating}
-                            aria-label={`Mover ${tx.description} para lixeira`}
-                            onClick={() => {
-                              if (tx.recurrence_id) {
-                                setDeletingSeriesTx(tx);
-                              } else {
-                                runAction(() =>
-                                  softDeleteTransactionAction(planId, tx.id),
-                                );
-                              }
-                            }}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--danger)] hover:bg-[var(--surface-muted)]"
-                          >
-                            <Trash2 className="h-4 w-4" aria-hidden="true" />
-                          </button>
+                              return (
+                                <li
+                                  key={tx.id}
+                                  className="flex flex-col gap-2.5 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
+                                >
+                                  <div className="flex min-w-0 items-start gap-2.5">
+                                    {group.isGroup && (
+                                      <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        onChange={() => toggleSelect(tx.id)}
+                                        aria-label={`Selecionar ${tx.description} ${formatIsoDateBr(tx.date)}`}
+                                        className="mt-1 h-4 w-4 shrink-0 rounded accent-[var(--accent)]"
+                                      />
+                                    )}
+
+                                    <button
+                                      type="button"
+                                      disabled={isMutating}
+                                      onClick={() =>
+                                        runAction(() =>
+                                          toggleTransactionStatusAction(
+                                            planId,
+                                            tx.id,
+                                          ),
+                                        )
+                                      }
+                                      aria-label={
+                                        tx.status === "paid"
+                                          ? `Marcar ${tx.description} como pendente`
+                                          : `Marcar ${tx.description} como pago`
+                                      }
+                                      className="mt-0.5 shrink-0 text-[var(--accent)]"
+                                    >
+                                      {tx.status === "paid" ? (
+                                        <CheckCircle2 className="h-4 w-4 text-[var(--success)]" />
+                                      ) : (
+                                        <Circle className="h-4 w-4 text-[var(--fg-muted)]" />
+                                      )}
+                                    </button>
+
+                                    <div className="min-w-0 text-xs">
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <span className="font-bold tabular-nums text-[var(--fg)]">
+                                          {formatIsoDateBr(tx.date)}
+                                        </span>
+                                        {tx.installment_number &&
+                                          tx.installment_total && (
+                                            <span className="rounded-full bg-[var(--accent)]/15 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-[var(--accent)]">
+                                              Parcela {tx.installment_number}/
+                                              {tx.installment_total}
+                                            </span>
+                                          )}
+                                        <span
+                                          className={`font-semibold ${
+                                            tx.status === "paid"
+                                              ? "text-[var(--success)]"
+                                              : "text-amber-600 dark:text-amber-300"
+                                          }`}
+                                        >
+                                          {tx.status === "paid"
+                                            ? "Pago"
+                                            : "Pendente"}
+                                        </span>
+                                        {txCat && (
+                                          <span className="inline-flex items-center gap-1 text-[var(--fg-muted)]">
+                                            <span
+                                              className="h-2 w-2 rounded-full"
+                                              style={{
+                                                backgroundColor: txCat.color,
+                                              }}
+                                            />
+                                            {txCat.name}
+                                          </span>
+                                        )}
+                                        {txCard && (
+                                          <span className="inline-flex items-center gap-1 text-[var(--accent)]">
+                                            <CreditCard
+                                              className="h-3 w-3"
+                                              aria-hidden="true"
+                                            />
+                                            {txCard.name}
+                                            {tx.statement_month
+                                              ? ` (${tx.statement_month})`
+                                              : ""}
+                                          </span>
+                                        )}
+                                      </div>
+
+                                      {tx.is_clt_payroll_loan &&
+                                        (tx.payroll_loan_q1_cents > 0 ||
+                                          tx.payroll_loan_q2_cents > 0) && (
+                                          <p className="mt-1 text-[11px] tabular-nums text-sky-600 dark:text-sky-300">
+                                            Desconto em folha — 1ª quinzena:{" "}
+                                            {formatCentsToBrl(
+                                              tx.payroll_loan_q1_cents,
+                                            )}{" "}
+                                            · 2ª quinzena:{" "}
+                                            {formatCentsToBrl(
+                                              tx.payroll_loan_q2_cents,
+                                            )}
+                                          </p>
+                                        )}
+
+                                      {tx.notes && (
+                                        <p className="mt-1 text-[11px] text-[var(--fg-muted)]">
+                                          Obs.: {tx.notes}
+                                        </p>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  <div className="flex items-center justify-between gap-2 sm:justify-end">
+                                    <span
+                                      className={`text-sm font-bold tabular-nums ${
+                                        tx.type === "income"
+                                          ? "text-[var(--success)]"
+                                          : tx.type === "savings"
+                                            ? "text-[var(--accent)]"
+                                            : "text-[var(--danger)]"
+                                      }`}
+                                    >
+                                      {tx.type === "income" ? "+" : "-"}
+                                      {formatCentsToBrl(tx.amount_cents)}
+                                    </span>
+
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        disabled={isMutating}
+                                        aria-label="Alternar obrigatório"
+                                        onClick={() =>
+                                          runAction(() =>
+                                            toggleTransactionMandatoryAction(
+                                              planId,
+                                              tx.id,
+                                            ),
+                                          )
+                                        }
+                                        className={`inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-[var(--surface-muted)] ${
+                                          tx.is_mandatory
+                                            ? "text-amber-500"
+                                            : "text-[var(--fg-muted)]"
+                                        }`}
+                                      >
+                                        <Star
+                                          className="h-4 w-4"
+                                          aria-hidden="true"
+                                        />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        aria-label={`Editar ${tx.description}`}
+                                        onClick={() => {
+                                          setEditingTx(tx);
+                                          setTxType(tx.type);
+                                          setIsCltPayrollLoan(
+                                            Boolean(tx.is_clt_payroll_loan),
+                                          );
+                                          setIsRecurring(false);
+                                          setShowModal(true);
+                                        }}
+                                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
+                                      >
+                                        <Pencil
+                                          className="h-4 w-4"
+                                          aria-hidden="true"
+                                        />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={isMutating}
+                                        aria-label={`Mover ${tx.description} para lixeira`}
+                                        onClick={() => {
+                                          if (tx.recurrence_id) {
+                                            setDeletingSeriesTx(tx);
+                                          } else {
+                                            runAction(() =>
+                                              softDeleteTransactionAction(
+                                                planId,
+                                                tx.id,
+                                              ),
+                                            );
+                                          }
+                                        }}
+                                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--danger)] hover:bg-[var(--surface-muted)]"
+                                      >
+                                        <Trash2
+                                          className="h-4 w-4"
+                                          aria-hidden="true"
+                                        />
+                                      </button>
+                                    </div>
+                                  </div>
+                                </li>
+                              );
+                            })}
+                          </ul>
                         </div>
-                      </div>
+                      )}
                     </li>
                   );
                 })}
@@ -1415,26 +1665,48 @@ export function TransactionsManager({
                 )}
 
                 {!editingTx && isRecurring && (
-                  <div className="mt-2 grid gap-3 pt-2 sm:grid-cols-2">
-                    <select
-                      name="recurrenceFrequency"
-                      defaultValue="monthly"
-                      aria-label="Frequência da recorrência"
-                      className="min-h-10 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--fg)]"
-                    >
-                      <option value="monthly">Mensal</option>
-                      <option value="biweekly">Quinzenal</option>
-                      <option value="weekly">Semanal</option>
-                      <option value="yearly">Anual</option>
-                    </select>
-                    <Input
-                      name="recurrenceOccurrences"
-                      type="number"
-                      min={2}
-                      max={60}
-                      defaultValue={12}
-                      label="Quantas ocorrências?"
-                    />
+                  <div className="mt-2 space-y-2 pt-2">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <select
+                        name="recurrenceFrequency"
+                        defaultValue="monthly"
+                        aria-label="Frequência da recorrência"
+                        className="min-h-10 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--fg)]"
+                      >
+                        <option value="monthly">Mensal</option>
+                        <option value="biweekly">Quinzenal</option>
+                        <option value="weekly">Semanal</option>
+                        <option value="yearly">Anual</option>
+                      </select>
+                      <Input
+                        name="recurrenceOccurrences"
+                        type="number"
+                        min={2}
+                        max={120}
+                        value={recurrenceOccurrencesInput}
+                        onChange={(e) =>
+                          setRecurrenceOccurrencesInput(e.target.value)
+                        }
+                        label="Prazo (quantas parcelas/meses?)"
+                      />
+                    </div>
+                    {Number(recurrenceOccurrencesInput) >= 2 && (
+                      <p className="text-[11px] text-[var(--fg-muted)]">
+                        Serão criadas{" "}
+                        <strong>{Number(recurrenceOccurrencesInput)}</strong>{" "}
+                        parcelas/meses (término previsto em{" "}
+                        <strong>
+                          {addYearMonths(
+                            todayIso.slice(0, 7),
+                            Math.max(0, Number(recurrenceOccurrencesInput) - 1),
+                          )
+                            .split("-")
+                            .reverse()
+                            .join("/")}
+                        </strong>
+                        ) e agrupadas em um único card expansível na lista.
+                      </p>
+                    )}
                   </div>
                 )}
               </div>
