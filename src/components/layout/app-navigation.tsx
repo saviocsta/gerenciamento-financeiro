@@ -96,7 +96,7 @@ export function AppHeaderNavBar() {
     <div className="border-t border-[var(--border)] bg-[var(--surface)]/95">
       <nav
         aria-label="Navegação principal do aplicativo"
-        className="mx-auto flex max-w-6xl items-center gap-1.5 overflow-x-auto px-4 py-2 sm:px-6"
+        className="mx-auto flex max-w-6xl items-center gap-1.5 overflow-x-auto px-4 py-2 sm:px-6 md:flex-wrap md:overflow-visible"
       >
         {APP_NAV_ITEMS.map((item) => {
           const Icon = item.icon;
