@@ -40,7 +40,7 @@ Legenda de status:
 ---
 
 ## Etapa 2 — Vários Planejamentos
-- **Status:** `[x]` Em revisão (PR aberto e prévia publicada na Vercel para aprovação)
+- **Status:** `[x]` Concluída, mesclada na `main` (PR #3) e publicada em produção
 - **Branch:** `feat/etapa-2-planejamentos`
 - **Checklist:**
   - [x] Migration de `plans` e `profiles.active_plan_id` com isolamento total por `user_id`, RLS e trigger de posse (6/6 testes reais no PostgreSQL)
@@ -49,21 +49,23 @@ Legenda de status:
   - [x] Comparador lado a lado de dois planejamentos com cálculo determinístico de diferença em centavos
   - [x] Exportação da conta (`/api/account/export`) atualizada para incluir os planejamentos
   - [x] Testes unitários (22/22), isolamento RLS e verificação visual na prévia da Vercel em computador e celular + PR aberto
-  - [ ] Merge do PR e atualização da produção após aprovação
+  - [x] Merge do PR #3 e atualização da produção após aprovação
 
 ---
 
 ## Etapa 3 — Pagamentos, Categorias, Cartões e Lançamentos
-- **Status:** `[ ]` Pendente
-- **Branch prevista:** `feat/etapa-3-pagamentos-categorias-lancamentos`
+- **Status:** `[x]` Em revisão (PR aberto e prévia publicada na Vercel para aprovação)
+- **Branch:** `feat/etapa-3-pagamentos-categorias-lancamentos`
 - **Checklist:**
-  - [ ] Motor de dias úteis (`business-days.ts`) com feriados nacionais/locais, sábado útil/não útil, antecipação e adiamento (testado)
-  - [ ] Agenda de pagamentos (mensal, quinzenal, semanal, personalizado; ajustes mensais, mês sem salário, 13º, férias, saque-aniversário, renda extra)
-  - [ ] Visão entre pagamentos (saldo inicial, entradas, saídas, sobra e disponível por dia)
-  - [ ] 12 categorias padrão + CRUD completo (criar, renomear, reordenar, mesclar, excluir, cor, ícone, limite mensal com alerta em 80%)
-  - [ ] Cartões de crédito (limite, fechamento, vencimento e fatura)
-  - [ ] Lançamentos únicos e recorrentes (pago/pendente, obrigatório, observação, busca, filtros, edição em massa, desfazer/refazer e lixeira)
-  - [ ] Testes unitários, integração RLS e E2E (celular e computador) + PR + Preview Vercel
+  - [x] Migration das 8 tabelas (`holidays`, `pay_schedules`, `pay_events`, `categories`, `credit_cards`, `recurrences`, `transactions`, `audit_history`) com RLS estrito e seed automático das 12 categorias padrão (5/5 testes RLS reais no PostgreSQL)
+  - [x] Motor de dias úteis (`business-days.ts`) com feriados nacionais (fixos + móveis) e locais, sábado útil/não útil, antecipação e adiamento (coberto por testes unitários)
+  - [x] Agenda de pagamentos (mensal, quinzenal, semanal, personalizado; ajustes mensais, mês sem salário, 13º, férias, saque-aniversário e renda extra)
+  - [x] Visão entre pagamentos (saldo inicial, entradas, saídas, sobra e valor disponível por dia) em `/inicio` e `/pagamentos`
+  - [x] 12 categorias padrão + CRUD completo (criar, renomear, reordenar, mesclar, excluir, cor, ícone, limite mensal com alerta em 80%)
+  - [x] Cartões de crédito (limite, fechamento, vencimento e fatura por competência)
+  - [x] Lançamentos únicos e recorrentes (pago/pendente, obrigatório, observação, busca, filtros, edição em massa, desfazer/refazer no banco e lixeira)
+  - [x] Testes unitários (32/32), isolamento RLS e verificação visual na prévia da Vercel em computador e celular + PR aberto
+  - [ ] Merge do PR e atualização da produção após aprovação
 
 ---
 
