@@ -1,5 +1,6 @@
 "use client";
 
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   Banknote,
   BarChart3,
@@ -145,6 +146,7 @@ export function AppShellNavigation({
 }: AppShellNavProps) {
   const pathname = usePathname();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const prefersReducedMotion = useReducedMotion();
 
   const initials = getUserInitials(userName, userEmail);
   const displayName = userName.trim() || userEmail.split("@")[0] || "Usuário";
@@ -170,6 +172,45 @@ export function AppShellNavigation({
     return () => {
       document.body.style.overflow = prevOverflow;
       document.removeEventListener("keydown", handleKey);
+    };
+  }, [drawerOpen]);
+
+  // Gesto estilo Telegram no celular: arrastar da borda esquerda abre o menu
+  useEffect(() => {
+    let startX: number | null = null;
+    let startY: number | null = null;
+
+    function handleTouchStart(e: TouchEvent) {
+      if (window.innerWidth >= 1024 || drawerOpen) return;
+      const touch = e.touches[0];
+      if (touch && touch.clientX <= 26) {
+        startX = touch.clientX;
+        startY = touch.clientY;
+      } else {
+        startX = null;
+        startY = null;
+      }
+    }
+
+    function handleTouchEnd(e: TouchEvent) {
+      if (startX === null || startY === null) return;
+      const touch = e.changedTouches[0];
+      if (touch) {
+        const dx = touch.clientX - startX;
+        const dy = Math.abs(touch.clientY - startY);
+        if (dx >= 52 && dy < 60) {
+          setDrawerOpen(true);
+        }
+      }
+      startX = null;
+      startY = null;
+    }
+
+    window.addEventListener("touchstart", handleTouchStart, { passive: true });
+    window.addEventListener("touchend", handleTouchEnd, { passive: true });
+    return () => {
+      window.removeEventListener("touchstart", handleTouchStart);
+      window.removeEventListener("touchend", handleTouchEnd);
     };
   }, [drawerOpen]);
 
@@ -320,217 +361,291 @@ export function AppShellNavigation({
         </div>
       </aside>
 
-      {/* TOPBAR COMPACTA NO MOBILE (ABRE DRAWER ESTILO TELEGRAM) */}
-      <header className="sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--surface)]/92 backdrop-blur-xl lg:hidden">
-        <div className="flex h-14 items-center justify-between gap-2 px-3">
+      {/* TOPBAR EM PÍLULA FLUTUANTE NO MOBILE (NÃO ALTERA O PC) */}
+      <div className="sticky top-0 z-20 px-3 pt-2.5 lg:hidden">
+        <header className="flex h-13 items-center justify-between gap-2 rounded-full border border-[var(--border)]/75 bg-[var(--surface)]/78 px-2 shadow-lg shadow-black/10 backdrop-blur-xl ring-1 ring-black/5 dark:border-white/12 dark:bg-[#0f172a]/72 dark:shadow-black/35 dark:ring-white/8">
           <div className="flex min-w-0 items-center gap-2">
-            <button
+            <motion.button
               type="button"
+              whileTap={prefersReducedMotion ? undefined : { scale: 0.9 }}
+              transition={{ type: "spring", stiffness: 500, damping: 28 }}
               onClick={() => setDrawerOpen(true)}
               aria-label="Abrir menu lateral"
               aria-expanded={drawerOpen}
-              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg)]/80 text-[var(--fg)] transition-colors hover:border-[var(--accent)]/60 hover:bg-[var(--surface-muted)]"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border)]/80 bg-[var(--bg)]/75 text-[var(--fg)] transition-colors hover:border-[var(--accent)]/60 hover:bg-[var(--surface-muted)]"
             >
-              <Menu className="h-5 w-5" aria-hidden="true" />
-            </button>
-            <div className="min-w-0">
-              <p className="truncate text-sm font-bold leading-tight text-[var(--fg)]">
+              <Menu className="h-4.5 w-4.5" aria-hidden="true" />
+            </motion.button>
+            <div className="min-w-0 pr-1">
+              <p className="truncate text-xs font-bold leading-tight text-[var(--fg)]">
                 {currentPageLabel}
               </p>
-              <p className="truncate text-[10px] font-medium text-[var(--accent)]">
+              <p className="truncate text-[10px] font-semibold text-[var(--accent)]">
                 Meu Bolso
               </p>
             </div>
           </div>
 
           <PlanSwitcher activePlans={activePlans} activePlan={activePlan} />
-        </div>
-      </header>
-
-      {/* DRAWER MOBILE ESTILO TELEGRAM (SLIDE-IN DA ESQUERDA) */}
-      <div
-        aria-hidden={!drawerOpen}
-        className={`fixed inset-0 z-50 lg:hidden ${
-          drawerOpen ? "pointer-events-auto" : "pointer-events-none"
-        }`}
-      >
-        {/* Backdrop */}
-        <div
-          onClick={() => setDrawerOpen(false)}
-          className={`absolute inset-0 bg-black/55 backdrop-blur-[2px] transition-opacity duration-200 ${
-            drawerOpen ? "opacity-100" : "opacity-0"
-          }`}
-        />
-
-        {/* Painel lateral deslizante estilo Telegram */}
-        <aside
-          aria-label="Menu lateral do aplicativo"
-          className={`absolute inset-y-0 left-0 flex w-[84vw] max-w-[312px] flex-col bg-[var(--surface)] shadow-2xl transition-transform duration-250 ease-out ${
-            drawerOpen ? "translate-x-0" : "-translate-x-full"
-          }`}
-        >
-          {/* Cabeçalho estilo Telegram com avatar e gradiente */}
-          <div className="relative overflow-hidden bg-gradient-to-br from-[#0f766e] via-[#0d9488] to-[#115e59] px-4 pb-4 pt-5 text-white">
-            <div
-              className="pointer-events-none absolute -right-8 -top-8 h-32 w-32 rounded-full bg-white/10 blur-2xl"
-              aria-hidden="true"
-            />
-            <div className="relative flex items-start justify-between gap-2">
-              <div className="flex h-14 w-14 items-center justify-center rounded-full border-2 border-white/30 bg-white/15 text-lg font-extrabold tracking-tight text-white shadow-md backdrop-blur-sm">
-                {initials}
-              </div>
-              <button
-                type="button"
-                onClick={() => setDrawerOpen(false)}
-                aria-label="Fechar menu lateral"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white transition-colors hover:bg-white/25"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
-
-            <div className="relative mt-3">
-              <p className="truncate text-base font-bold leading-snug text-white">
-                {displayName}
-              </p>
-              <p className="truncate text-xs text-white/80">{userEmail}</p>
-              {activePlan && (
-                <span className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-black/20 px-2.5 py-0.5 text-[11px] font-semibold text-white/95 backdrop-blur-xs">
-                  <span
-                    className="h-2 w-2 rounded-full"
-                    style={{ backgroundColor: activePlan.color }}
-                    aria-hidden="true"
-                  />
-                  Plano: {activePlan.name}
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* Lista estilo Telegram */}
-          <nav
-            aria-label="Navegação do menu lateral"
-            className="flex-1 overflow-y-auto px-2.5 py-3"
-          >
-            <ul className="space-y-1">
-              {mainItems.map((item) => {
-                const Icon = item.icon;
-                const active = isRouteActive(pathname, item.href);
-                return (
-                  <li key={item.href}>
-                    <Link
-                      href={item.href}
-                      onClick={() => setDrawerOpen(false)}
-                      aria-current={active ? "page" : undefined}
-                      className={`flex min-h-12 items-center gap-3 rounded-2xl px-3 py-2 text-sm transition-all ${
-                        active
-                          ? "border-2 border-[var(--accent)] bg-[var(--accent)]/12 font-bold text-[var(--fg)]"
-                          : "border border-transparent font-medium text-[var(--fg)] hover:bg-[var(--surface-muted)]"
-                      }`}
-                    >
-                      <span
-                        className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
-                          active
-                            ? "bg-[var(--accent)] text-[var(--accent-fg)]"
-                            : `${item.iconBg} ${item.iconColor}`
-                        }`}
-                      >
-                        <Icon className="h-4 w-4" aria-hidden="true" />
-                      </span>
-                      <span className="truncate">{item.label}</span>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-
-            <div className="my-3 border-t border-[var(--border)]" />
-
-            <ul className="space-y-1">
-              {toolItems.map((item) => {
-                const Icon = item.icon;
-                const active = isRouteActive(pathname, item.href);
-                return (
-                  <li key={item.href}>
-                    <Link
-                      href={item.href}
-                      onClick={() => setDrawerOpen(false)}
-                      aria-current={active ? "page" : undefined}
-                      className={`flex min-h-12 items-center gap-3 rounded-2xl px-3 py-2 text-sm transition-all ${
-                        active
-                          ? "border-2 border-[var(--accent)] bg-[var(--accent)]/12 font-bold text-[var(--fg)]"
-                          : "border border-transparent font-medium text-[var(--fg)] hover:bg-[var(--surface-muted)]"
-                      }`}
-                    >
-                      <span
-                        className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
-                          active
-                            ? "bg-[var(--accent)] text-[var(--accent-fg)]"
-                            : `${item.iconBg} ${item.iconColor}`
-                        }`}
-                      >
-                        <Icon className="h-4 w-4" aria-hidden="true" />
-                      </span>
-                      <span className="truncate">{item.label}</span>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-
-            <div className="my-3 border-t border-[var(--border)]" />
-
-            <ul className="space-y-1">
-              <li>
-                <Link
-                  href="/conta"
-                  onClick={() => setDrawerOpen(false)}
-                  aria-current={accountActive ? "page" : undefined}
-                  className={`flex min-h-12 items-center gap-3 rounded-2xl px-3 py-2 text-sm transition-all ${
-                    accountActive
-                      ? "border-2 border-[var(--accent)] bg-[var(--accent)]/12 font-bold text-[var(--fg)]"
-                      : "border border-transparent font-medium text-[var(--fg)] hover:bg-[var(--surface-muted)]"
-                  }`}
-                >
-                  <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--surface-muted)] text-[var(--accent)]">
-                    <UserCircle2 className="h-4 w-4" aria-hidden="true" />
-                  </span>
-                  <span>Minha Conta e Tema</span>
-                </Link>
-              </li>
-              <li>
-                <form action={signOutLocalAction}>
-                  <button
-                    type="submit"
-                    className="flex min-h-12 w-full items-center gap-3 rounded-2xl px-3 py-2 text-left text-sm font-medium text-[var(--danger)] transition-colors hover:bg-red-500/10"
-                  >
-                    <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-500/10 text-[var(--danger)]">
-                      <LogOut className="h-4 w-4" aria-hidden="true" />
-                    </span>
-                    <span>Sair da conta</span>
-                  </button>
-                </form>
-              </li>
-            </ul>
-          </nav>
-        </aside>
+        </header>
       </div>
+
+      {/* DRAWER MOBILE EM PÍLULA COM BLUR E ANIMAÇÕES ESTILO TELEGRAM */}
+      <AnimatePresence>
+        {drawerOpen && (
+          <div className="fixed inset-0 z-50 lg:hidden">
+            {/* Backdrop suave com blur */}
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: prefersReducedMotion ? 0.01 : 0.22 }}
+              onClick={() => setDrawerOpen(false)}
+              className="absolute inset-0 bg-black/50 backdrop-blur-[5px]"
+            />
+
+            {/* Painel flutuante em formato pílula com vidro fosco + gesto arrastar para fechar */}
+            <motion.aside
+              aria-label="Menu lateral do aplicativo"
+              initial={
+                prefersReducedMotion
+                  ? { opacity: 0 }
+                  : { x: "-108%", opacity: 0.5, scale: 0.96 }
+              }
+              animate={{ x: 0, opacity: 1, scale: 1 }}
+              exit={
+                prefersReducedMotion
+                  ? { opacity: 0 }
+                  : { x: "-108%", opacity: 0, scale: 0.96 }
+              }
+              transition={
+                prefersReducedMotion
+                  ? { duration: 0.01 }
+                  : { type: "spring", stiffness: 360, damping: 32, mass: 0.85 }
+              }
+              drag={prefersReducedMotion ? false : "x"}
+              dragConstraints={{ left: -260, right: 0 }}
+              dragElastic={{ left: 0.08, right: 0.04 }}
+              onDragEnd={(_e, info) => {
+                if (info.offset.x < -75 || info.velocity.x < -380) {
+                  setDrawerOpen(false);
+                }
+              }}
+              className="absolute inset-y-3 left-3 flex w-[84vw] max-w-[312px] flex-col overflow-hidden rounded-[30px] border border-white/20 bg-[var(--surface)]/82 shadow-2xl shadow-black/35 backdrop-blur-2xl ring-1 ring-black/5 dark:border-white/12 dark:bg-[#0f172a]/80 dark:ring-white/10"
+            >
+              {/* Cabeçalho em pílula estilo Telegram com gradiente e avatar */}
+              <div className="relative m-2.5 overflow-hidden rounded-[24px] bg-gradient-to-br from-[#0f766e] via-[#0d9488] to-[#115e59] px-4 pb-4 pt-4 text-white shadow-md">
+                <div
+                  className="pointer-events-none absolute -right-8 -top-8 h-28 w-28 rounded-full bg-white/15 blur-2xl"
+                  aria-hidden="true"
+                />
+                <div className="relative flex items-start justify-between gap-2">
+                  <motion.div
+                    initial={prefersReducedMotion ? false : { scale: 0.85, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    transition={{ type: "spring", stiffness: 420, damping: 26, delay: 0.05 }}
+                    className="flex h-13 w-13 items-center justify-center rounded-full border-2 border-white/35 bg-white/15 text-base font-extrabold tracking-tight text-white shadow-md backdrop-blur-sm"
+                  >
+                    {initials}
+                  </motion.div>
+                  <motion.button
+                    type="button"
+                    whileTap={prefersReducedMotion ? undefined : { scale: 0.88 }}
+                    onClick={() => setDrawerOpen(false)}
+                    aria-label="Fechar menu lateral"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-white/15 text-white transition-colors hover:bg-white/25"
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </motion.button>
+                </div>
+
+                <div className="relative mt-2.5">
+                  <p className="truncate text-sm font-bold leading-snug text-white">
+                    {displayName}
+                  </p>
+                  <p className="truncate text-[11px] text-white/80">
+                    {userEmail}
+                  </p>
+                  {activePlan && (
+                    <span className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-black/20 px-2.5 py-0.5 text-[11px] font-semibold text-white/95 backdrop-blur-xs">
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: activePlan.color }}
+                        aria-hidden="true"
+                      />
+                      Plano: {activePlan.name}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Lista em formato de pílulas com entrada escalonada */}
+              <nav
+                aria-label="Navegação do menu lateral"
+                className="flex-1 overflow-y-auto px-2.5 pb-3 pt-1"
+              >
+                <ul className="space-y-1.5">
+                  {mainItems.map((item, idx) => {
+                    const Icon = item.icon;
+                    const active = isRouteActive(pathname, item.href);
+                    return (
+                      <motion.li
+                        key={item.href}
+                        initial={
+                          prefersReducedMotion ? false : { opacity: 0, x: -16 }
+                        }
+                        animate={{ opacity: 1, x: 0 }}
+                        transition={
+                          prefersReducedMotion
+                            ? { duration: 0.01 }
+                            : {
+                                type: "spring",
+                                stiffness: 420,
+                                damping: 30,
+                                delay: 0.03 * idx,
+                              }
+                        }
+                      >
+                        <motion.div
+                          whileTap={prefersReducedMotion ? undefined : { scale: 0.97 }}
+                        >
+                          <Link
+                            href={item.href}
+                            onClick={() => setDrawerOpen(false)}
+                            aria-current={active ? "page" : undefined}
+                            className={`flex min-h-11 items-center gap-3 rounded-full px-3 py-1.5 text-sm transition-all ${
+                              active
+                                ? "border-2 border-[var(--accent)] bg-[var(--accent)]/16 font-bold text-[var(--fg)] shadow-xs"
+                                : "border border-transparent font-medium text-[var(--fg)] hover:bg-[var(--surface-muted)]/80"
+                            }`}
+                          >
+                            <span
+                              className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
+                                active
+                                  ? "bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs"
+                                  : `${item.iconBg} ${item.iconColor}`
+                              }`}
+                            >
+                              <Icon className="h-4 w-4" aria-hidden="true" />
+                            </span>
+                            <span className="truncate">{item.label}</span>
+                          </Link>
+                        </motion.div>
+                      </motion.li>
+                    );
+                  })}
+                </ul>
+
+                <div className="my-2.5 border-t border-[var(--border)]/70" />
+
+                <ul className="space-y-1.5">
+                  {toolItems.map((item, idx) => {
+                    const Icon = item.icon;
+                    const active = isRouteActive(pathname, item.href);
+                    return (
+                      <motion.li
+                        key={item.href}
+                        initial={
+                          prefersReducedMotion ? false : { opacity: 0, x: -16 }
+                        }
+                        animate={{ opacity: 1, x: 0 }}
+                        transition={
+                          prefersReducedMotion
+                            ? { duration: 0.01 }
+                            : {
+                                type: "spring",
+                                stiffness: 420,
+                                damping: 30,
+                                delay: 0.03 * (mainItems.length + idx),
+                              }
+                        }
+                      >
+                        <motion.div
+                          whileTap={prefersReducedMotion ? undefined : { scale: 0.97 }}
+                        >
+                          <Link
+                            href={item.href}
+                            onClick={() => setDrawerOpen(false)}
+                            aria-current={active ? "page" : undefined}
+                            className={`flex min-h-11 items-center gap-3 rounded-full px-3 py-1.5 text-sm transition-all ${
+                              active
+                                ? "border-2 border-[var(--accent)] bg-[var(--accent)]/16 font-bold text-[var(--fg)] shadow-xs"
+                                : "border border-transparent font-medium text-[var(--fg)] hover:bg-[var(--surface-muted)]/80"
+                            }`}
+                          >
+                            <span
+                              className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
+                                active
+                                  ? "bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs"
+                                  : `${item.iconBg} ${item.iconColor}`
+                              }`}
+                            >
+                              <Icon className="h-4 w-4" aria-hidden="true" />
+                            </span>
+                            <span className="truncate">{item.label}</span>
+                          </Link>
+                        </motion.div>
+                      </motion.li>
+                    );
+                  })}
+                </ul>
+
+                <div className="my-2.5 border-t border-[var(--border)]/70" />
+
+                <ul className="space-y-1.5">
+                  <li>
+                    <Link
+                      href="/conta"
+                      onClick={() => setDrawerOpen(false)}
+                      aria-current={accountActive ? "page" : undefined}
+                      className={`flex min-h-11 items-center gap-3 rounded-full px-3 py-1.5 text-sm transition-all ${
+                        accountActive
+                          ? "border-2 border-[var(--accent)] bg-[var(--accent)]/16 font-bold text-[var(--fg)]"
+                          : "border border-transparent font-medium text-[var(--fg)] hover:bg-[var(--surface-muted)]/80"
+                      }`}
+                    >
+                      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--surface-muted)] text-[var(--accent)]">
+                        <UserCircle2 className="h-4 w-4" aria-hidden="true" />
+                      </span>
+                      <span>Minha Conta e Tema</span>
+                    </Link>
+                  </li>
+                  <li>
+                    <form action={signOutLocalAction}>
+                      <button
+                        type="submit"
+                        className="flex min-h-11 w-full items-center gap-3 rounded-full px-3 py-1.5 text-left text-sm font-medium text-[var(--danger)] transition-colors hover:bg-red-500/12"
+                      >
+                        <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-500/12 text-[var(--danger)]">
+                          <LogOut className="h-4 w-4" aria-hidden="true" />
+                        </span>
+                        <span>Sair da conta</span>
+                      </button>
+                    </form>
+                  </li>
+                </ul>
+              </nav>
+            </motion.aside>
+          </div>
+        )}
+      </AnimatePresence>
     </>
   );
 }
 
 export function MobileBottomNav() {
   const pathname = usePathname();
+  const prefersReducedMotion = useReducedMotion();
   const bottomItems = MOBILE_BOTTOM_HREFS.map((href) =>
     APP_NAV_ITEMS.find((item) => item.href === href),
   ).filter((item): item is (typeof APP_NAV_ITEMS)[number] => Boolean(item));
 
   return (
-    <nav
-      aria-label="Navegação rápida mobile"
-      className="fixed inset-x-0 bottom-0 z-20 border-t border-[var(--border)] bg-[var(--surface)]/92 backdrop-blur-xl lg:hidden"
-    >
-      <div className="mx-auto grid max-w-lg grid-cols-5 gap-1 px-2 py-1.5">
+    <div className="pointer-events-none fixed inset-x-0 bottom-3 z-20 px-3 lg:hidden">
+      <nav
+        aria-label="Navegação rápida mobile"
+        className="pointer-events-auto mx-auto grid max-w-md grid-cols-5 gap-1 rounded-full border border-[var(--border)]/80 bg-[var(--surface)]/78 p-1.5 shadow-2xl shadow-black/20 backdrop-blur-xl ring-1 ring-black/5 dark:border-white/12 dark:bg-[#0f172a]/74 dark:shadow-black/45 dark:ring-white/10"
+      >
         {bottomItems.map((item) => {
           const Icon = item.icon;
           const active = isRouteActive(pathname, item.href);
@@ -539,23 +654,50 @@ export function MobileBottomNav() {
               key={item.href}
               href={item.href}
               aria-current={active ? "page" : undefined}
-              className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-2xl px-1 text-[11px] transition-all ${
-                active
-                  ? "border-2 border-[var(--accent)] bg-[var(--accent)]/12 font-bold text-[var(--fg)]"
-                  : "border border-transparent font-medium text-[var(--fg-muted)] hover:text-[var(--fg)]"
-              }`}
+              className="relative flex min-h-12 flex-col items-center justify-center rounded-full px-1 text-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
-              <Icon
-                className={`h-4 w-4 ${
-                  active ? "text-[var(--accent)]" : "text-[var(--fg-muted)]"
-                }`}
-                aria-hidden="true"
-              />
-              <span className="truncate">{item.shortLabel}</span>
+              {active && (
+                <motion.span
+                  layoutId="mobile-pill-active-indicator"
+                  transition={
+                    prefersReducedMotion
+                      ? { duration: 0.01 }
+                      : { type: "spring", stiffness: 430, damping: 32, mass: 0.75 }
+                  }
+                  className="absolute inset-0 rounded-full border-2 border-[var(--accent)] bg-[var(--accent)]/16 shadow-xs"
+                  aria-hidden="true"
+                />
+              )}
+              <motion.span
+                whileTap={prefersReducedMotion ? undefined : { scale: 0.88 }}
+                animate={
+                  prefersReducedMotion
+                    ? undefined
+                    : { scale: active ? 1.06 : 1, y: active ? -1 : 0 }
+                }
+                transition={{ type: "spring", stiffness: 450, damping: 28 }}
+                className="relative z-10 flex flex-col items-center justify-center gap-0.5"
+              >
+                <Icon
+                  className={`h-4 w-4 transition-colors ${
+                    active ? "text-[var(--accent)]" : "text-[var(--fg-muted)]"
+                  }`}
+                  aria-hidden="true"
+                />
+                <span
+                  className={`truncate transition-colors ${
+                    active
+                      ? "font-bold text-[var(--fg)]"
+                      : "font-medium text-[var(--fg-muted)]"
+                  }`}
+                >
+                  {item.shortLabel}
+                </span>
+              </motion.span>
             </Link>
           );
         })}
-      </div>
-    </nav>
+      </nav>
+    </div>
   );
 }
