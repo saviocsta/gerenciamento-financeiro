@@ -33,7 +33,11 @@ import {
   useState,
   useTransition,
 } from "react";
-import { addYearMonths, parseYearMonth } from "@/lib/finance/forecast";
+import {
+  addYearMonths,
+  calculateMonthlyForecast,
+  parseYearMonth,
+} from "@/lib/finance/forecast";
 import { buildEffectivePayEvents } from "@/lib/finance/pay-cycles";
 import type { ActionResult } from "@/app/actions/auth";
 import {
@@ -68,6 +72,8 @@ import type {
 
 interface TransactionsManagerProps {
   planId: string;
+  initialBalanceCents?: number;
+  initialBalanceDate?: string;
   todayIso: string;
   categories: CategoryRow[];
   creditCards: CreditCardRow[];
@@ -112,6 +118,8 @@ function formatYearMonthLongPt(ym: string): string {
 
 export function TransactionsManager({
   planId,
+  initialBalanceCents = 0,
+  initialBalanceDate,
   todayIso,
   categories,
   creditCards,
@@ -147,6 +155,7 @@ export function TransactionsManager({
   const [isCltPayrollLoan, setIsCltPayrollLoan] = useState(false);
   const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
   const [autoIncomeOpen, setAutoIncomeOpen] = useState(false);
+  const [includePreviousBalance, setIncludePreviousBalance] = useState(false);
 
   const [feedback, setFeedback] = useState<{
     variant: "success" | "error";
@@ -345,6 +354,84 @@ export function TransactionsManager({
       net: income - expense - savings,
     };
   }, [filteredTransactions, automaticIncomeEvents]);
+
+  // Saldo acumulado vindo do mês anterior (usado quando o usuário ativa a opção "+ Saldo do mês anterior")
+  const previousMonthCarryCents = useMemo(() => {
+    if (!includePreviousBalance || !monthFilter || !/^\d{4}-\d{2}$/.test(monthFilter)) {
+      return 0;
+    }
+    const forecast = calculateMonthlyForecast({
+      initialBalanceCents,
+      initialBalanceDate: initialBalanceDate ?? `${todayIso.slice(0, 7)}-01`,
+      startMonth: monthFilter,
+      endMonth: monthFilter,
+      schedules: paySchedules.map((s) => ({
+        id: s.id,
+        name: s.name,
+        frequency: s.frequency,
+        ruleType: s.rule_type,
+        dayValue: s.day_value,
+        secondDayValue: s.second_day_value,
+        customDays: s.custom_days,
+        countSaturday: s.count_saturday,
+        anticipateNonBusinessDay: s.anticipate_non_business_day,
+        postponeIfSaturday: s.postpone_if_saturday,
+        defaultAmountCents: s.default_amount_cents,
+        q1NetCents: s.q1_net_cents,
+        q2NetCents: s.q2_net_cents,
+        cltLoanEndMonth: s.clt_loan_end_month,
+        cltLoanTotalCents: s.clt_loan_total_cents,
+        cltLoanQ1Cents: s.clt_loan_q1_cents,
+        cltLoanQ2Cents: s.clt_loan_q2_cents,
+        isActive: s.is_active,
+        effectiveFrom: s.effective_from,
+        effectiveTo: s.effective_to,
+      })),
+      manualEvents: payEvents.map((e) => ({
+        id: e.id,
+        payScheduleId: e.pay_schedule_id,
+        referenceMonth: e.reference_month,
+        eventType: e.event_type,
+        label: e.label,
+        scheduledDate: e.scheduled_date,
+        adjustedDate: e.adjusted_date,
+        amountCents: e.amount_cents,
+        status: e.status,
+        notes: e.notes,
+      })),
+      transactions: transactions.map((t) => ({
+        id: t.id,
+        type: t.type,
+        amountCents: t.amount_cents,
+        date: t.date,
+        status: t.status,
+        isCltPayrollLoan: t.is_clt_payroll_loan,
+        installmentTotal: t.installment_total,
+      })),
+      customHolidays: holidays.map((h) => ({
+        date: h.date,
+        name: h.name,
+        scope: h.scope,
+        isRecurringAnnual: h.is_recurring_annual,
+      })),
+    });
+    return forecast.months[0]?.openingBalanceCents ?? 0;
+  }, [
+    includePreviousBalance,
+    monthFilter,
+    initialBalanceCents,
+    initialBalanceDate,
+    todayIso,
+    paySchedules,
+    payEvents,
+    transactions,
+    holidays,
+  ]);
+
+  const effectiveNetCents =
+    includePreviousBalance && monthFilter
+      ? totals.net + previousMonthCarryCents
+      : totals.net;
 
   // Agrupa lançamentos da mesma série (recorrentes/parcelados/empréstimos) em um card acordeão limpo
   const displayGroups = useMemo(() => {
@@ -758,6 +845,23 @@ export function TransactionsManager({
                   >
                     Todos os meses
                   </button>
+                  {monthFilter && (
+                    <button
+                      type="button"
+                      aria-pressed={includePreviousBalance}
+                      onClick={() => setIncludePreviousBalance((prev) => !prev)}
+                      title="Somar o saldo acumulado que sobrou (ou faltou) do mês anterior no saldo deste mês"
+                      className={`min-h-10 rounded-xl px-3 text-xs font-semibold transition-colors ${
+                        includePreviousBalance
+                          ? "border-2 border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--fg)]"
+                          : "border border-[var(--border)] bg-[var(--bg)] text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                      }`}
+                    >
+                      {includePreviousBalance
+                        ? "✓ Com saldo anterior"
+                        : "+ Somar mês anterior"}
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -903,18 +1007,20 @@ export function TransactionsManager({
 
             <div
               className={`rounded-2xl border p-4 shadow-xs ${
-                totals.net < 0
+                effectiveNetCents < 0
                   ? "border-rose-500/40 bg-rose-500/5"
                   : "border-[var(--accent)]/40 bg-[var(--accent)]/8"
               }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-semibold text-[var(--fg-muted)]">
-                  Saldo do período
+                  {includePreviousBalance && monthFilter
+                    ? "Saldo acumulado"
+                    : "Saldo do período"}
                 </p>
                 <span
                   className={`inline-flex h-7 w-7 items-center justify-center rounded-lg ${
-                    totals.net < 0
+                    effectiveNetCents < 0
                       ? "bg-rose-500/15 text-[var(--danger)]"
                       : "bg-[var(--accent)]/15 text-[var(--accent)]"
                   }`}
@@ -924,14 +1030,25 @@ export function TransactionsManager({
               </div>
               <p
                 className={`mt-2 text-lg font-extrabold tabular-nums ${
-                  totals.net < 0 ? "text-[var(--danger)]" : "text-[var(--fg)]"
+                  effectiveNetCents < 0
+                    ? "text-[var(--danger)]"
+                    : "text-[var(--fg)]"
                 }`}
               >
-                {formatCentsToBrl(totals.net)}
+                {formatCentsToBrl(effectiveNetCents)}
               </p>
-              <p className="mt-1 text-[11px] text-[var(--fg-muted)]">
-                {totals.net < 0 ? "Atenção: despesas acima das entradas" : "Sobra prevista no filtro"}
-              </p>
+              {includePreviousBalance && monthFilter ? (
+                <p className="mt-1 text-[11px] tabular-nums text-[var(--fg-muted)]">
+                  Mês anterior: {formatCentsToBrl(previousMonthCarryCents)} ·
+                  Este mês: {formatCentsToBrl(totals.net)}
+                </p>
+              ) : (
+                <p className="mt-1 text-[11px] text-[var(--fg-muted)]">
+                  {totals.net < 0
+                    ? "Atenção: despesas acima das entradas"
+                    : "Sobra prevista no filtro"}
+                </p>
+              )}
             </div>
           </div>
 

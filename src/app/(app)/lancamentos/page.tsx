@@ -28,6 +28,8 @@ export default async function LancamentosPage() {
   return (
     <TransactionsManager
       planId={context.activePlan.id}
+      initialBalanceCents={context.activePlan.initial_balance_cents}
+      initialBalanceDate={context.activePlan.initial_balance_date}
       todayIso={todayIsoInSaoPaulo()}
       categories={data.categories}
       creditCards={data.creditCards}

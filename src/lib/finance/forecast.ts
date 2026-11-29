@@ -171,6 +171,7 @@ export function calculateMonthlyForecast(params: {
       }
     }
     for (const tx of transactions) {
+      if (tx.isCltPayrollLoan) continue;
       if (tx.date >= initialBalanceDate && tx.date < firstMonthStartIso) {
         if (tx.type === "income") {
           runningBalance = assertSafeCents(runningBalance + tx.amountCents);
@@ -205,6 +206,7 @@ export function calculateMonthlyForecast(params: {
   const txSavingsByMonth = new Map<string, number>();
 
   for (const tx of transactions) {
+    if (tx.isCltPayrollLoan) continue;
     if (tx.date < initialBalanceDate) continue;
     const ym = tx.date.slice(0, 7);
     if (tx.type === "income") {
