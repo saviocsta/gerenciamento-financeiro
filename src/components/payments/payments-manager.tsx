@@ -6,12 +6,14 @@ import {
   CheckCircle2,
   CircleDashed,
   Pause,
+  Pencil,
   Play,
   Plus,
   Sparkles,
   Trash2,
+  X,
 } from "lucide-react";
-import { useActionState, useMemo, useState, useTransition } from "react";
+import { useActionState, useMemo, useRef, useState, useTransition } from "react";
 import type { ActionResult } from "@/app/actions/auth";
 import {
   createHolidayAction,
@@ -33,12 +35,19 @@ import {
 } from "@/lib/finance/business-days";
 import {
   calculateCltNetSalary,
+  isCltLoanActiveInMonth,
+  parseCltLoansJson,
+  type CltLoanItem,
   type CompanyDiscountItem,
 } from "@/lib/finance/clt-salary";
 import { formatIsoDateBr } from "@/lib/finance/dates";
 import { addYearMonths } from "@/lib/finance/forecast";
 import { formatCentsToBrl, parseBrlToCents } from "@/lib/finance/money";
-import type { PayCycleSummary } from "@/lib/finance/pay-cycles";
+import {
+  resolveScheduleAmountsForMonth,
+  type PayCycleSummary,
+} from "@/lib/finance/pay-cycles";
+import { mapPayScheduleRowToResolved } from "@/lib/supabase/pay-schedule-mapper";
 import type {
   HolidayRow,
   PayEventRow,
@@ -70,6 +79,43 @@ const EVENT_TYPE_LABELS: Record<PayEventRow["event_type"], string> = {
   no_salary: "Mês sem salário",
 };
 
+interface CltLoanDraft {
+  id: string;
+  label: string;
+  totalInput: string;
+  q1Input: string;
+  q2Input: string;
+  startMonth: string;
+  endMonth: string;
+  installmentsHelper: string;
+}
+
+function centsToInputStr(cents: number): string {
+  if (!cents || cents <= 0) return "";
+  const reais = Math.floor(cents / 100);
+  const centavos = String(cents % 100).padStart(2, "0");
+  return `${reais.toLocaleString("pt-BR")},${centavos}`;
+}
+
+function formatYmBr(ym: string): string {
+  const [year, month] = ym.split("-");
+  if (!year || !month) return ym;
+  return `${month}/${year}`;
+}
+
+function makeEmptyLoanDraft(index: number): CltLoanDraft {
+  return {
+    id: `loan-${Date.now()}-${index}`,
+    label: `Empréstimo CLT ${index}`,
+    totalInput: "",
+    q1Input: "",
+    q2Input: "",
+    startMonth: "",
+    endMonth: "",
+    installmentsHelper: "",
+  };
+}
+
 export function PaymentsManager({
   planId,
   todayIso,
@@ -78,10 +124,25 @@ export function PaymentsManager({
   payEvents,
   holidays,
 }: PaymentsManagerProps) {
+  const currentMonthYm = todayIso.slice(0, 7);
+  const scheduleFormRef = useRef<HTMLElement | null>(null);
+
+  const [editingScheduleId, setEditingScheduleId] = useState<string | null>(
+    null,
+  );
+  const [scheduleName, setScheduleName] = useState("Salário CLT");
   const [frequency, setFrequency] =
     useState<PayScheduleRow["frequency"]>("monthly");
   const [ruleType, setRuleType] =
     useState<PayScheduleRow["rule_type"]>("nth_business_day");
+  const [dayValue, setDayValue] = useState("5");
+  const [secondDayValue, setSecondDayValue] = useState("20");
+  const [customDaysRaw, setCustomDaysRaw] = useState("");
+  const [effectiveFrom, setEffectiveFrom] = useState(todayIso);
+  const [countSaturday, setCountSaturday] = useState(false);
+  const [anticipateNonBusinessDay, setAnticipateNonBusinessDay] =
+    useState(true);
+  const [postponeIfSaturday, setPostponeIfSaturday] = useState(false);
   const [eventType, setEventType] =
     useState<PayEventRow["event_type"]>("extra");
 
@@ -95,11 +156,7 @@ export function PaymentsManager({
   const [newDiscountLabel, setNewDiscountLabel] = useState("");
   const [newDiscountAmount, setNewDiscountAmount] = useState("");
   const [hasCltLoan, setHasCltLoan] = useState(false);
-  const [cltLoanTotalInput, setCltLoanTotalInput] = useState("");
-  const [cltLoanQ1Input, setCltLoanQ1Input] = useState("");
-  const [cltLoanQ2Input, setCltLoanQ2Input] = useState("");
-  const [cltLoanEndMonth, setCltLoanEndMonth] = useState("");
-  const [cltLoanInstallmentsHelper, setCltLoanInstallmentsHelper] = useState("");
+  const [cltLoanDrafts, setCltLoanDrafts] = useState<CltLoanDraft[]>([]);
   const [q1AdvancePct, setQ1AdvancePct] = useState(40);
 
   const safeParseCents = (raw: string): number => {
@@ -111,6 +168,31 @@ export function PaymentsManager({
     }
   };
 
+  const normalizedCltLoans = useMemo<CltLoanItem[]>(() => {
+    if (!hasCltLoan) return [];
+    const items: CltLoanItem[] = [];
+    for (let idx = 0; idx < cltLoanDrafts.length; idx += 1) {
+      const draft = cltLoanDrafts[idx]!;
+      const q1 = frequency === "biweekly" ? safeParseCents(draft.q1Input) : 0;
+      const q2 = frequency === "biweekly" ? safeParseCents(draft.q2Input) : 0;
+      const total =
+        frequency === "biweekly" ? q1 + q2 : safeParseCents(draft.totalInput);
+      if (total <= 0) continue;
+      items.push({
+        id: draft.id,
+        label: draft.label.trim() || `Empréstimo CLT ${idx + 1}`,
+        totalCents: total,
+        q1Cents: q1,
+        q2Cents: q2,
+        startMonth: /^\d{4}-\d{2}$/.test(draft.startMonth)
+          ? draft.startMonth
+          : null,
+        endMonth: /^\d{4}-\d{2}$/.test(draft.endMonth) ? draft.endMonth : null,
+      });
+    }
+    return items;
+  }, [hasCltLoan, cltLoanDrafts, frequency]);
+
   const cltPreview = useMemo(() => {
     const grossCents = safeParseCents(grossInput);
     return calculateCltNetSalary({
@@ -118,11 +200,10 @@ export function PaymentsManager({
       isClt,
       dependentsCount,
       companyDiscounts,
-      hasCltLoan,
-      cltLoanTotalCents: safeParseCents(cltLoanTotalInput),
+      hasCltLoan: hasCltLoan && normalizedCltLoans.length > 0,
+      cltLoans: normalizedCltLoans,
+      referenceMonth: currentMonthYm,
       frequency,
-      cltLoanQ1Cents: safeParseCents(cltLoanQ1Input),
-      cltLoanQ2Cents: safeParseCents(cltLoanQ2Input),
       q1AdvancePct,
     });
   }, [
@@ -131,12 +212,189 @@ export function PaymentsManager({
     dependentsCount,
     companyDiscounts,
     hasCltLoan,
-    cltLoanTotalInput,
+    normalizedCltLoans,
+    currentMonthYm,
     frequency,
-    cltLoanQ1Input,
-    cltLoanQ2Input,
     q1AdvancePct,
   ]);
+
+  const futureLoanMilestones = useMemo(() => {
+    if (!hasCltLoan || normalizedCltLoans.length === 0) return [];
+    const futureStarts = Array.from(
+      new Set(
+        normalizedCltLoans
+          .map((l) => l.startMonth)
+          .filter((m): m is string => Boolean(m && m > currentMonthYm)),
+      ),
+    ).sort();
+    const grossCents = safeParseCents(grossInput);
+    return futureStarts.map((ym) => {
+      const calc = calculateCltNetSalary({
+        grossSalaryCents: grossCents,
+        isClt,
+        dependentsCount,
+        companyDiscounts,
+        hasCltLoan: true,
+        cltLoans: normalizedCltLoans,
+        referenceMonth: ym,
+        frequency,
+        q1AdvancePct,
+      });
+      const startingLoans = normalizedCltLoans.filter((l) => l.startMonth === ym);
+      return {
+        month: ym,
+        netMonthlyCents: calc.netMonthlyCents,
+        cltLoanTotalCents: calc.cltLoanTotalCents,
+        startingNames: startingLoans.map((l) => l.label).join(", "),
+      };
+    });
+  }, [
+    hasCltLoan,
+    normalizedCltLoans,
+    currentMonthYm,
+    grossInput,
+    isClt,
+    dependentsCount,
+    companyDiscounts,
+    frequency,
+    q1AdvancePct,
+  ]);
+
+  const allLoansEndMonth = useMemo(() => {
+    if (!hasCltLoan || normalizedCltLoans.length === 0) return null;
+    if (!normalizedCltLoans.every((l) => Boolean(l.endMonth))) return null;
+    return (
+      normalizedCltLoans
+        .map((l) => l.endMonth as string)
+        .sort()
+        .at(-1) ?? null
+    );
+  }, [hasCltLoan, normalizedCltLoans]);
+
+  function resetScheduleForm() {
+    setEditingScheduleId(null);
+    setScheduleName("Salário CLT");
+    setGrossInput("3.500,00");
+    setIsClt(true);
+    setDependentsCount(0);
+    setCompanyDiscounts([]);
+    setNewDiscountLabel("");
+    setNewDiscountAmount("");
+    setHasCltLoan(false);
+    setCltLoanDrafts([]);
+    setFrequency("monthly");
+    setRuleType("nth_business_day");
+    setQ1AdvancePct(40);
+    setDayValue("5");
+    setSecondDayValue("20");
+    setCustomDaysRaw("");
+    setEffectiveFrom(todayIso);
+    setCountSaturday(false);
+    setAnticipateNonBusinessDay(true);
+    setPostponeIfSaturday(false);
+  }
+
+  function startEditingSchedule(sched: PayScheduleRow) {
+    setEditingScheduleId(sched.id);
+    setScheduleName(sched.name);
+    setGrossInput(
+      centsToInputStr(sched.gross_amount_cents ?? sched.default_amount_cents) ||
+        "0,00",
+    );
+    setIsClt(Boolean(sched.is_clt));
+    setDependentsCount(Number(sched.dependents_count ?? 0));
+
+    const parsedDiscounts: CompanyDiscountItem[] = Array.isArray(
+      sched.company_discounts,
+    )
+      ? sched.company_discounts
+          .filter(
+            (item): item is { label: string; amountCents: number } =>
+              Boolean(item) &&
+              typeof item === "object" &&
+              typeof (item as Record<string, unknown>).label === "string" &&
+              typeof (item as Record<string, unknown>).amountCents === "number",
+          )
+          .map((item) => ({
+            label: item.label,
+            amountCents: item.amountCents,
+          }))
+      : [];
+    setCompanyDiscounts(parsedDiscounts);
+
+    const parsedLoans = parseCltLoansJson(sched.clt_loans, {
+      hasCltLoan: sched.has_clt_loan,
+      cltLoanTotalCents: sched.clt_loan_total_cents,
+      cltLoanQ1Cents: sched.clt_loan_q1_cents,
+      cltLoanQ2Cents: sched.clt_loan_q2_cents,
+      cltLoanEndMonth: sched.clt_loan_end_month,
+      scheduleId: sched.id,
+    });
+
+    setHasCltLoan(parsedLoans.length > 0);
+    setCltLoanDrafts(
+      parsedLoans.map((l) => ({
+        id: l.id,
+        label: l.label,
+        totalInput: centsToInputStr(l.totalCents),
+        q1Input: centsToInputStr(l.q1Cents),
+        q2Input: centsToInputStr(
+          l.q2Cents > 0 ? l.q2Cents : l.q1Cents === 0 ? l.totalCents : 0,
+        ),
+        startMonth: l.startMonth ?? "",
+        endMonth: l.endMonth ?? "",
+        installmentsHelper: "",
+      })),
+    );
+
+    setFrequency(sched.frequency);
+    setRuleType(sched.rule_type);
+    setDayValue(String(sched.day_value));
+    setSecondDayValue(
+      sched.second_day_value ? String(sched.second_day_value) : "20",
+    );
+    setCustomDaysRaw((sched.custom_days ?? []).join(", "));
+    setEffectiveFrom(sched.effective_from || todayIso);
+    setCountSaturday(Boolean(sched.count_saturday));
+    setAnticipateNonBusinessDay(Boolean(sched.anticipate_non_business_day));
+    setPostponeIfSaturday(Boolean(sched.postpone_if_saturday));
+
+    if (
+      sched.frequency === "biweekly" &&
+      sched.gross_amount_cents &&
+      sched.gross_amount_cents > 0 &&
+      sched.q1_net_cents !== null
+    ) {
+      const approxBaseQ1 = sched.q1_net_cents + (sched.clt_loan_q1_cents ?? 0);
+      const pct = Math.round((approxBaseQ1 / sched.gross_amount_cents) * 100);
+      if (pct >= 45) setQ1AdvancePct(50);
+      else if (pct <= 34) setQ1AdvancePct(30);
+      else setQ1AdvancePct(40);
+    } else {
+      setQ1AdvancePct(40);
+    }
+
+    scheduleFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function addLoanDraft() {
+    setHasCltLoan(true);
+    setCltLoanDrafts((prev) => [...prev, makeEmptyLoanDraft(prev.length + 1)]);
+  }
+
+  function updateLoanDraft(id: string, patch: Partial<CltLoanDraft>) {
+    setCltLoanDrafts((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, ...patch } : item)),
+    );
+  }
+
+  function removeLoanDraft(id: string) {
+    setCltLoanDrafts((prev) => {
+      const next = prev.filter((item) => item.id !== id);
+      if (next.length === 0) setHasCltLoan(false);
+      return next;
+    });
+  }
 
   function addCompanyDiscount(label: string, amountCents: number) {
     if (!label.trim() || amountCents <= 0) return;
@@ -159,6 +417,9 @@ export function PaymentsManager({
     const res = await createPayScheduleAction(prev, fd);
     if (res.message) {
       setNotice({ variant: res.ok ? "success" : "error", text: res.message });
+    }
+    if (res.ok && editingScheduleId) {
+      resetScheduleForm();
     }
     return res;
   }, null);
@@ -305,18 +566,51 @@ export function PaymentsManager({
 
       {/* REGRAS DE PAGAMENTO */}
       <div className="grid gap-6 lg:grid-cols-2">
-        <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xs">
-          <h2 className="text-base font-bold text-[var(--fg)]">
-            Cadastrar salário mensal (Bruto → Líquido CLT)
-          </h2>
-          <p className="mt-1 text-xs text-[var(--fg-muted)]">
-            Informe seu salário bruto, descontos CLT obrigatórios, descontos
-            opcionais da empresa e eventual empréstimo consignado. O valor
-            líquido entra automaticamente no seu saldo todo mês.
-          </p>
+        <section
+          ref={scheduleFormRef}
+          className={`rounded-2xl border bg-[var(--surface)] p-6 shadow-xs ${
+            editingScheduleId
+              ? "border-2 border-[var(--accent)]"
+              : "border-[var(--border)]"
+          }`}
+        >
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-[var(--fg)]">
+                {editingScheduleId
+                  ? `Editando salário: ${scheduleName}`
+                  : "Cadastrar salário mensal (Bruto → Líquido CLT)"}
+              </h2>
+              <p className="mt-1 text-xs text-[var(--fg-muted)]">
+                {editingScheduleId
+                  ? "Atualize valores, descontos ou adicione/edite seus empréstimos CLT abaixo e clique em salvar."
+                  : "Informe seu salário bruto, descontos CLT obrigatórios, descontos opcionais da empresa e eventuais empréstimos consignados. O valor líquido entra automaticamente no seu saldo todo mês."}
+              </p>
+            </div>
+            {editingScheduleId && (
+              <button
+                type="button"
+                onClick={resetScheduleForm}
+                className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 text-xs font-semibold text-[var(--fg-muted)] hover:text-[var(--fg)]"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                Cancelar edição
+              </button>
+            )}
+          </div>
 
           <form action={scheduleAction} className="mt-4 space-y-4">
             <input type="hidden" name="planId" value={planId} />
+            <input
+              type="hidden"
+              name="scheduleId"
+              value={editingScheduleId ?? ""}
+            />
+            <input
+              type="hidden"
+              name="referenceMonth"
+              value={currentMonthYm}
+            />
             <input
               type="hidden"
               name="defaultAmount"
@@ -329,12 +623,18 @@ export function PaymentsManager({
               name="companyDiscountsRaw"
               value={JSON.stringify(companyDiscounts)}
             />
+            <input
+              type="hidden"
+              name="cltLoansRaw"
+              value={JSON.stringify(normalizedCltLoans)}
+            />
 
             <div className="grid gap-3 sm:grid-cols-2">
               <Input
                 name="name"
                 label="Nome da renda"
-                defaultValue="Salário CLT"
+                value={scheduleName}
+                onChange={(e) => setScheduleName(e.target.value)}
                 placeholder="Ex.: Salário CLT, Pró-labore"
                 required
                 error={scheduleState?.fieldErrors?.name}
@@ -490,90 +790,239 @@ export function PaymentsManager({
                 )}
               </div>
 
-              {/* EMPRÉSTIMO CONSIGNADO CLT */}
+              {/* EMPRÉSTIMOS CONSIGNADOS CLT (MÚLTIPLOS, COM INÍCIO E FIM) */}
               <div className="border-t border-[var(--border)] pt-3">
-                <label className="flex cursor-pointer items-center gap-2.5 text-xs font-semibold text-[var(--fg)]">
-                  <input
-                    type="checkbox"
-                    name="hasCltLoan"
-                    checked={hasCltLoan}
-                    onChange={(e) => setHasCltLoan(e.target.checked)}
-                    className="h-4 w-4 rounded accent-[var(--accent)]"
-                  />
-                  <span>
-                    Tenho empréstimo CLT já descontado direto no salário
-                  </span>
-                </label>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="flex cursor-pointer items-center gap-2.5 text-xs font-semibold text-[var(--fg)]">
+                    <input
+                      type="checkbox"
+                      name="hasCltLoan"
+                      checked={hasCltLoan}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setHasCltLoan(checked);
+                        if (checked && cltLoanDrafts.length === 0) {
+                          setCltLoanDrafts([makeEmptyLoanDraft(1)]);
+                        }
+                      }}
+                      className="h-4 w-4 rounded accent-[var(--accent)]"
+                    />
+                    <span>
+                      Tenho empréstimo(s) CLT descontado(s) direto no salário
+                    </span>
+                  </label>
+
+                  {hasCltLoan && (
+                    <button
+                      type="button"
+                      onClick={addLoanDraft}
+                      className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--accent)]/50 bg-[var(--accent)]/10 px-2.5 text-[11px] font-semibold text-[var(--accent)] hover:bg-[var(--accent)]/20"
+                    >
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                      Adicionar empréstimo
+                    </button>
+                  )}
+                </div>
 
                 {hasCltLoan && (
-                  <div className="mt-3 space-y-2.5">
-                    {frequency === "biweekly" ? (
-                      <>
-                        <p className="text-[11px] text-[var(--fg-muted)]">
-                          Como você recebe por quinzena, informe quanto é
-                          descontado na 1ª quinzena e quanto na 2ª quinzena:
-                        </p>
-                        <div className="grid gap-2.5 sm:grid-cols-2">
-                          <Input
-                            name="cltLoanQ1"
-                            label="Desconto na 1ª quinzena (R$)"
-                            value={cltLoanQ1Input}
-                            onChange={(e) => setCltLoanQ1Input(e.target.value)}
-                            placeholder="0,00"
-                          />
-                          <Input
-                            name="cltLoanQ2"
-                            label="Desconto na 2ª quinzena (R$)"
-                            value={cltLoanQ2Input}
-                            onChange={(e) => setCltLoanQ2Input(e.target.value)}
-                            placeholder="193,00"
-                          />
-                        </div>
-                      </>
-                    ) : (
-                      <Input
-                        name="cltLoanTotal"
-                        label="Valor descontado por mês no salário (R$)"
-                        value={cltLoanTotalInput}
-                        onChange={(e) => setCltLoanTotalInput(e.target.value)}
-                        placeholder="193,00"
-                      />
-                    )}
+                  <div className="mt-3 space-y-3">
+                    {cltLoanDrafts.map((loan, idx) => {
+                      const startInvalidEnd = Boolean(
+                        loan.startMonth &&
+                          loan.endMonth &&
+                          loan.endMonth < loan.startMonth,
+                      );
+                      const isFuture = Boolean(
+                        loan.startMonth && loan.startMonth > currentMonthYm,
+                      );
+                      const isEnded = Boolean(
+                        loan.endMonth && loan.endMonth < currentMonthYm,
+                      );
+                      const q1Cents = safeParseCents(loan.q1Input);
+                      const q2Cents = safeParseCents(loan.q2Input);
+                      const biweeklyTotal = q1Cents + q2Cents;
 
-                    <div className="grid gap-2.5 border-t border-[var(--border)] pt-2.5 sm:grid-cols-2">
-                      <Input
-                        name="cltLoanEndMonth"
-                        type="month"
-                        label="Até qual mês/ano o empréstimo acaba?"
-                        value={cltLoanEndMonth}
-                        onChange={(e) => {
-                          setCltLoanEndMonth(e.target.value);
-                          setCltLoanInstallmentsHelper("");
-                        }}
-                      />
-                      <Input
-                        name="cltLoanInstallmentsHelper"
-                        type="number"
-                        min={1}
-                        max={120}
-                        label="Ou quantas parcelas faltam?"
-                        value={cltLoanInstallmentsHelper}
-                        placeholder="Ex.: 18"
-                        onChange={(e) => {
-                          const raw = e.target.value;
-                          setCltLoanInstallmentsHelper(raw);
-                          const n = Number(raw);
-                          if (Number.isInteger(n) && n >= 1 && n <= 120) {
-                            setCltLoanEndMonth(
-                              addYearMonths(todayIso.slice(0, 7), n - 1),
-                            );
-                          }
-                        }}
-                      />
-                    </div>
+                      return (
+                        <div
+                          key={loan.id}
+                          className="space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="rounded-md bg-[var(--surface-muted)] px-2 py-0.5 text-[11px] font-bold text-[var(--fg)]">
+                                Empréstimo #{idx + 1}
+                              </span>
+                              {isFuture ? (
+                                <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                                  Começa em {formatYmBr(loan.startMonth)}
+                                </span>
+                              ) : isEnded ? (
+                                <span className="rounded-full bg-[var(--surface-muted)] px-2 py-0.5 text-[10px] font-semibold text-[var(--fg-muted)]">
+                                  Encerrado em {formatYmBr(loan.endMonth)}
+                                </span>
+                              ) : (
+                                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                  Ativo neste mês
+                                </span>
+                              )}
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => removeLoanDraft(loan.id)}
+                              aria-label={`Remover empréstimo ${loan.label || idx + 1}`}
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--danger)]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+
+                          <Input
+                            label="Nome do empréstimo"
+                            value={loan.label}
+                            onChange={(e) =>
+                              updateLoanDraft(loan.id, {
+                                label: e.target.value,
+                              })
+                            }
+                            placeholder={`Ex.: Empréstimo ${idx + 1}, Consignado Banco X`}
+                          />
+
+                          {frequency === "biweekly" ? (
+                            <div className="space-y-2">
+                              <p className="text-[11px] text-[var(--fg-muted)]">
+                                Informe quanto este empréstimo desconta na 1ª e
+                                na 2ª quinzena
+                                {biweeklyTotal > 0
+                                  ? ` (total: ${formatCentsToBrl(biweeklyTotal)}/mês)`
+                                  : ""}
+                                :
+                              </p>
+                              <div className="grid gap-2.5 sm:grid-cols-2">
+                                <Input
+                                  label="Desconto na 1ª quinzena (R$)"
+                                  value={loan.q1Input}
+                                  onChange={(e) =>
+                                    updateLoanDraft(loan.id, {
+                                      q1Input: e.target.value,
+                                    })
+                                  }
+                                  placeholder="0,00"
+                                />
+                                <Input
+                                  label="Desconto na 2ª quinzena (R$)"
+                                  value={loan.q2Input}
+                                  onChange={(e) =>
+                                    updateLoanDraft(loan.id, {
+                                      q2Input: e.target.value,
+                                    })
+                                  }
+                                  placeholder="193,00"
+                                />
+                              </div>
+                            </div>
+                          ) : (
+                            <Input
+                              label="Valor descontado por mês no salário (R$)"
+                              value={loan.totalInput}
+                              onChange={(e) =>
+                                updateLoanDraft(loan.id, {
+                                  totalInput: e.target.value,
+                                })
+                              }
+                              placeholder="193,00"
+                            />
+                          )}
+
+                          <div className="grid gap-2.5 border-t border-[var(--border)] pt-2.5 sm:grid-cols-2">
+                            <Input
+                              type="month"
+                              label="Começa a cobrar em (opcional)"
+                              value={loan.startMonth}
+                              onChange={(e) => {
+                                const nextStart = e.target.value;
+                                const n = Number(loan.installmentsHelper);
+                                const patch: Partial<CltLoanDraft> = {
+                                  startMonth: nextStart,
+                                };
+                                if (
+                                  loan.installmentsHelper &&
+                                  Number.isInteger(n) &&
+                                  n >= 1 &&
+                                  n <= 120
+                                ) {
+                                  patch.endMonth = addYearMonths(
+                                    nextStart || currentMonthYm,
+                                    n - 1,
+                                  );
+                                }
+                                updateLoanDraft(loan.id, patch);
+                              }}
+                              hint="Deixe vazio se já cobra neste mês."
+                            />
+                            <Input
+                              type="month"
+                              label="Termina em qual mês? (opcional)"
+                              value={loan.endMonth}
+                              onChange={(e) =>
+                                updateLoanDraft(loan.id, {
+                                  endMonth: e.target.value,
+                                  installmentsHelper: "",
+                                })
+                              }
+                              hint="Após este mês o desconto para sozinho."
+                            />
+                          </div>
+
+                          <Input
+                            type="number"
+                            min={1}
+                            max={120}
+                            label="Ou informe quantas parcelas tem (calcula o mês final)"
+                            value={loan.installmentsHelper}
+                            placeholder="Ex.: 12 (calcula a partir do mês de início)"
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              const n = Number(raw);
+                              const patch: Partial<CltLoanDraft> = {
+                                installmentsHelper: raw,
+                              };
+                              if (Number.isInteger(n) && n >= 1 && n <= 120) {
+                                patch.endMonth = addYearMonths(
+                                  loan.startMonth || currentMonthYm,
+                                  n - 1,
+                                );
+                              }
+                              updateLoanDraft(loan.id, patch);
+                            }}
+                          />
+
+                          {startInvalidEnd && (
+                            <p className="text-[11px] font-semibold text-[var(--danger)]">
+                              Atenção: o mês final está anterior ao mês de
+                              início.
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })}
+
+                    <Button
+                      type="button"
+                      variant="outline"
+                      fullWidth
+                      onClick={addLoanDraft}
+                      className="min-h-9 text-xs"
+                    >
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                      Adicionar outro empréstimo CLT
+                    </Button>
+
                     <p className="text-[11px] text-[var(--fg-muted)]">
-                      Após o mês final informado, o desconto do empréstimo para
-                      automaticamente nas previsões e nos próximos meses.
+                      Cada empréstimo só é descontado nos meses entre o seu mês
+                      de início e o seu mês final — em meses anteriores (ex.:
+                      antes de janeiro) ou após acabar, o salário líquido é
+                      ajustado automaticamente.
                     </p>
                   </div>
                 )}
@@ -583,7 +1032,7 @@ export function PaymentsManager({
             {/* RESUMO AO VIVO DO SALÁRIO LÍQUIDO */}
             <div className="rounded-xl border border-[var(--accent)]/40 bg-[var(--accent)]/10 p-4 text-xs">
               <p className="font-bold uppercase tracking-wider text-[var(--accent)]">
-                Demonstrativo automático do salário líquido
+                Demonstrativo automático ({formatYmBr(currentMonthYm)})
               </p>
               <div className="mt-2.5 space-y-1 tabular-nums">
                 <div className="flex justify-between text-[var(--fg)]">
@@ -625,33 +1074,51 @@ export function PaymentsManager({
                 )}
                 {cltPreview.cltLoanTotalCents > 0 && (
                   <div className="flex justify-between text-[var(--fg-muted)]">
-                    <span>(-) Empréstimo CLT em folha</span>
+                    <span>
+                      (-) Empréstimo(s) CLT ativos em {formatYmBr(currentMonthYm)}
+                    </span>
                     <span className="text-[var(--danger)]">
                       -{formatCentsToBrl(cltPreview.cltLoanTotalCents)}
                     </span>
                   </div>
                 )}
                 <div className="mt-2 flex items-baseline justify-between border-t border-[var(--accent)]/30 pt-2 text-sm font-extrabold text-[var(--fg)]">
-                  <span>Salário líquido disponível/mês</span>
+                  <span>Salário líquido neste mês</span>
                   <span className="text-base text-[var(--success)]">
                     {formatCentsToBrl(cltPreview.netMonthlyCents)}
                   </span>
                 </div>
-                {hasCltLoan &&
-                  cltPreview.cltLoanTotalCents > 0 &&
-                  cltLoanEndMonth && (
-                    <p className="mt-1.5 rounded-lg bg-[var(--surface)] px-2.5 py-1.5 text-[11px] text-[var(--fg)]">
-                      Após <strong>{cltLoanEndMonth.split("-").reverse().join("/")}</strong>{" "}
-                      (fim do empréstimo), seu líquido sobe automaticamente para{" "}
-                      <strong className="text-[var(--success)]">
-                        {formatCentsToBrl(
-                          cltPreview.netMonthlyCents +
-                            cltPreview.cltLoanTotalCents,
-                        )}
-                      </strong>
-                      /mês.
+
+                {futureLoanMilestones.length > 0 && (
+                  <div className="mt-2 space-y-1 rounded-lg bg-[var(--surface)] px-2.5 py-2 text-[11px] text-[var(--fg)]">
+                    <p className="font-semibold text-[var(--accent)]">
+                      Empréstimos agendados para próximos meses:
                     </p>
-                  )}
+                    {futureLoanMilestones.map((m) => (
+                      <p key={m.month}>
+                        A partir de <strong>{formatYmBr(m.month)}</strong> (
+                        {m.startingNames}): líquido ajustado para{" "}
+                        <strong className="text-[var(--fg)]">
+                          {formatCentsToBrl(m.netMonthlyCents)}
+                        </strong>
+                        /mês (empréstimos: -{formatCentsToBrl(m.cltLoanTotalCents)}
+                        ).
+                      </p>
+                    ))}
+                  </div>
+                )}
+
+                {allLoansEndMonth && (
+                  <p className="mt-1.5 rounded-lg bg-[var(--surface)] px-2.5 py-1.5 text-[11px] text-[var(--fg)]">
+                    Após <strong>{formatYmBr(allLoansEndMonth)}</strong> (fim de
+                    todos os empréstimos), seu líquido sobe automaticamente para{" "}
+                    <strong className="text-[var(--success)]">
+                      {formatCentsToBrl(cltPreview.netBeforeLoansCents)}
+                    </strong>
+                    /mês.
+                  </p>
+                )}
+
                 {frequency === "biweekly" &&
                   cltPreview.q1NetCents !== null &&
                   cltPreview.q2NetCents !== null && (
@@ -753,7 +1220,8 @@ export function PaymentsManager({
                 type="number"
                 min={1}
                 max={31}
-                defaultValue={5}
+                value={dayValue}
+                onChange={(e) => setDayValue(e.target.value)}
                 label={
                   ruleType === "nth_business_day"
                     ? "Qual dia útil? (ex.: 5)"
@@ -768,12 +1236,15 @@ export function PaymentsManager({
                   type="number"
                   min={1}
                   max={31}
-                  defaultValue={20}
+                  value={secondDayValue}
+                  onChange={(e) => setSecondDayValue(e.target.value)}
                   label="Segundo dia (quinzenal)"
                 />
               ) : frequency === "custom" ? (
                 <Input
                   name="customDaysRaw"
+                  value={customDaysRaw}
+                  onChange={(e) => setCustomDaysRaw(e.target.value)}
                   label="Dias do mês (separados por vírgula)"
                   placeholder="5, 15, 25"
                 />
@@ -781,7 +1252,8 @@ export function PaymentsManager({
                 <Input
                   name="effectiveFrom"
                   type="date"
-                  defaultValue={todayIso}
+                  value={effectiveFrom}
+                  onChange={(e) => setEffectiveFrom(e.target.value)}
                   label="Válido a partir de"
                   required
                 />
@@ -792,7 +1264,8 @@ export function PaymentsManager({
               <Input
                 name="effectiveFrom"
                 type="date"
-                defaultValue={todayIso}
+                value={effectiveFrom}
+                onChange={(e) => setEffectiveFrom(e.target.value)}
                 label="Válido a partir de"
                 required
               />
@@ -803,6 +1276,8 @@ export function PaymentsManager({
                 <input
                   type="checkbox"
                   name="countSaturday"
+                  checked={countSaturday}
+                  onChange={(e) => setCountSaturday(e.target.checked)}
                   className="h-4 w-4 rounded accent-[var(--accent)]"
                 />
                 <span>Contar sábado como dia útil</span>
@@ -811,7 +1286,10 @@ export function PaymentsManager({
                 <input
                   type="checkbox"
                   name="anticipateNonBusinessDay"
-                  defaultChecked
+                  checked={anticipateNonBusinessDay}
+                  onChange={(e) =>
+                    setAnticipateNonBusinessDay(e.target.checked)
+                  }
                   className="h-4 w-4 rounded accent-[var(--accent)]"
                 />
                 <span>Antecipar se cair em feriado ou fim de semana</span>
@@ -820,16 +1298,39 @@ export function PaymentsManager({
                 <input
                   type="checkbox"
                   name="postponeIfSaturday"
+                  checked={postponeIfSaturday}
+                  onChange={(e) => setPostponeIfSaturday(e.target.checked)}
                   className="h-4 w-4 rounded accent-[var(--accent)]"
                 />
                 <span>Adiar para o próximo dia útil se cair no sábado</span>
               </label>
             </div>
 
-            <Button type="submit" fullWidth loading={isSavingSchedule}>
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              Salvar regra de pagamento
-            </Button>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              {editingScheduleId && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={resetScheduleForm}
+                  className="sm:w-auto"
+                >
+                  Cancelar
+                </Button>
+              )}
+              <Button type="submit" fullWidth loading={isSavingSchedule}>
+                {editingScheduleId ? (
+                  <>
+                    <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                    Salvar alterações do salário
+                  </>
+                ) : (
+                  <>
+                    <Plus className="h-4 w-4" aria-hidden="true" />
+                    Salvar regra de pagamento
+                  </>
+                )}
+              </Button>
+            </div>
           </form>
         </section>
 
@@ -847,6 +1348,12 @@ export function PaymentsManager({
           ) : (
             <ul className="mt-4 space-y-3">
               {schedules.map((sched) => {
+                const resolvedSchedule = mapPayScheduleRowToResolved(sched);
+                const resolvedCurrent = resolveScheduleAmountsForMonth(
+                  resolvedSchedule,
+                  currentMonthYm,
+                );
+                const schedLoans = resolvedSchedule.cltLoans ?? [];
                 const previewDates = generatePayDatesForMonth(
                   {
                     frequency: sched.frequency,
@@ -868,10 +1375,14 @@ export function PaymentsManager({
                 return (
                   <li
                     key={sched.id}
-                    className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4"
+                    className={`rounded-xl border p-4 ${
+                      editingScheduleId === sched.id
+                        ? "border-2 border-[var(--accent)] bg-[var(--accent)]/5"
+                        : "border-[var(--border)] bg-[var(--bg)]"
+                    }`}
                   >
                     <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <h3 className="font-bold text-[var(--fg)]">
                             {sched.name}
@@ -886,7 +1397,8 @@ export function PaymentsManager({
                           )}
                         </div>
                         <p className="mt-1 text-sm font-bold tabular-nums text-[var(--success)]">
-                          Líquido: {formatCentsToBrl(sched.default_amount_cents)}
+                          Líquido ({formatYmBr(currentMonthYm)}):{" "}
+                          {formatCentsToBrl(resolvedCurrent.monthlyNetCents)}
                         </p>
                         {sched.gross_amount_cents !== null && (
                           <p className="mt-0.5 text-[11px] tabular-nums text-[var(--fg-muted)]">
@@ -897,20 +1409,83 @@ export function PaymentsManager({
                             {sched.irrf_cents > 0
                               ? ` · IRRF -${formatCentsToBrl(sched.irrf_cents)}`
                               : ""}
-                            {sched.clt_loan_total_cents > 0
-                              ? ` · Empréstimo CLT -${formatCentsToBrl(sched.clt_loan_total_cents)}${sched.clt_loan_end_month ? ` (até ${sched.clt_loan_end_month.split("-").reverse().join("/")})` : ""}`
+                            {resolvedCurrent.activeLoanTotalCents > 0
+                              ? ` · Empréstimos ativos -${formatCentsToBrl(resolvedCurrent.activeLoanTotalCents)}`
                               : ""}
                           </p>
                         )}
                         {sched.frequency === "biweekly" &&
-                          sched.q1_net_cents !== null &&
-                          sched.q2_net_cents !== null && (
+                          resolvedCurrent.q1NetCents !== null &&
+                          resolvedCurrent.q2NetCents !== null && (
                             <p className="mt-0.5 text-[11px] font-medium tabular-nums text-[var(--fg)]">
-                              1ª quinzena: {formatCentsToBrl(sched.q1_net_cents)} ·
-                              2ª quinzena: {formatCentsToBrl(sched.q2_net_cents)}
+                              1ª quinzena:{" "}
+                              {formatCentsToBrl(resolvedCurrent.q1NetCents)} · 2ª
+                              quinzena:{" "}
+                              {formatCentsToBrl(resolvedCurrent.q2NetCents)}
                             </p>
                           )}
-                        <p className="mt-1 text-xs text-[var(--fg-muted)]">
+
+                        {schedLoans.length > 0 && (
+                          <div className="mt-2 space-y-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2.5 text-[11px]">
+                            <p className="font-semibold text-[var(--fg)]">
+                              Empréstimos CLT em folha ({schedLoans.length}):
+                            </p>
+                            {schedLoans.map((loan) => {
+                              const activeNow = isCltLoanActiveInMonth(
+                                loan,
+                                currentMonthYm,
+                              );
+                              const startsFuture = Boolean(
+                                loan.startMonth &&
+                                  loan.startMonth > currentMonthYm,
+                              );
+                              const endedPast = Boolean(
+                                loan.endMonth && loan.endMonth < currentMonthYm,
+                              );
+                              const periodText =
+                                loan.startMonth && loan.endMonth
+                                  ? `${formatYmBr(loan.startMonth)} até ${formatYmBr(loan.endMonth)}`
+                                  : loan.startMonth
+                                    ? `a partir de ${formatYmBr(loan.startMonth)}`
+                                    : loan.endMonth
+                                      ? `até ${formatYmBr(loan.endMonth)}`
+                                      : "sem prazo final";
+                              return (
+                                <div
+                                  key={loan.id}
+                                  className="flex flex-wrap items-center justify-between gap-1.5"
+                                >
+                                  <span className="flex flex-wrap items-center gap-1.5 text-[var(--fg)]">
+                                    <span className="font-medium">
+                                      {loan.label}
+                                    </span>
+                                    <span className="text-[var(--fg-muted)]">
+                                      ({periodText})
+                                    </span>
+                                    {startsFuture ? (
+                                      <span className="rounded-full bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                                        Agendado
+                                      </span>
+                                    ) : endedPast ? (
+                                      <span className="rounded-full bg-[var(--surface-muted)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--fg-muted)]">
+                                        Encerrado
+                                      </span>
+                                    ) : activeNow ? (
+                                      <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                        Ativo
+                                      </span>
+                                    ) : null}
+                                  </span>
+                                  <span className="font-semibold tabular-nums text-[var(--danger)]">
+                                    -{formatCentsToBrl(loan.totalCents)}/mês
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        <p className="mt-1.5 text-xs text-[var(--fg-muted)]">
                           {sched.rule_type === "nth_business_day"
                             ? `${sched.day_value}º dia útil${sched.count_saturday ? " (com sábado)" : " (sem sábado)"}`
                             : `Dia ${sched.day_value}${sched.second_day_value ? ` e ${sched.second_day_value}` : ""}`}
@@ -931,6 +1506,16 @@ export function PaymentsManager({
                       </div>
 
                       <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={isMutating}
+                          aria-label={`Editar regra ${sched.name}`}
+                          title="Editar salário e empréstimos"
+                          onClick={() => startEditingSchedule(sched)}
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[var(--accent)] hover:bg-[var(--surface-muted)]"
+                        >
+                          <Pencil className="h-4 w-4" aria-hidden="true" />
+                        </button>
                         <button
                           type="button"
                           disabled={isMutating}
@@ -957,9 +1542,12 @@ export function PaymentsManager({
                           type="button"
                           disabled={isMutating}
                           aria-label={`Remover regra ${sched.name}`}
-                          onClick={() =>
-                            runAction(() => deletePayScheduleAction(sched.id))
-                          }
+                          onClick={() => {
+                            if (editingScheduleId === sched.id) {
+                              resetScheduleForm();
+                            }
+                            runAction(() => deletePayScheduleAction(sched.id));
+                          }}
                           className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[var(--danger)] hover:bg-[var(--surface-muted)]"
                         >
                           <Trash2 className="h-4 w-4" aria-hidden="true" />

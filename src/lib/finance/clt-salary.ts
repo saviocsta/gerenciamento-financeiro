@@ -4,7 +4,8 @@
  * - Calcula IRRF oficial comparando deduções legais (INSS + dependentes) vs
  *   desconto simplificado mensal da Receita Federal, aplicando o menor imposto.
  * - Suporta descontos opcionais da empresa (VT, VR, plano de saúde, outros)
- *   e empréstimo consignado CLT (mensal ou dividido em 1ª e 2ª quinzena).
+ *   e múltiplos empréstimos consignados CLT (mensais ou divididos em 1ª e 2ª quinzena),
+ *   cada um com mês de início (ex.: começa em janeiro) e mês de término opcionais.
  */
 
 import { assertSafeCents, sumCents, type Cents } from "./money";
@@ -14,12 +15,31 @@ export interface CompanyDiscountItem {
   amountCents: Cents;
 }
 
+export interface CltLoanItem {
+  id: string;
+  label: string;
+  /** Desconto total mensal (em quinzenal equivale a q1Cents + q2Cents) */
+  totalCents: Cents;
+  /** Desconto na 1ª quinzena (quando frequency === "biweekly") */
+  q1Cents: Cents;
+  /** Desconto na 2ª quinzena (quando frequency === "biweekly") */
+  q2Cents: Cents;
+  /** Mês/ano (AAAA-MM) em que começa a cobrar; null = já cobra imediatamente */
+  startMonth: string | null;
+  /** Mês/ano (AAAA-MM) em que termina; null = sem prazo final definido */
+  endMonth: string | null;
+}
+
 export interface CltSalaryInput {
   grossSalaryCents: Cents;
   isClt: boolean;
   dependentsCount?: number;
   companyDiscounts?: readonly CompanyDiscountItem[];
   hasCltLoan?: boolean;
+  /** Lista de empréstimos CLT consignados (preferencial; substitui campos únicos legados) */
+  cltLoans?: readonly CltLoanItem[];
+  /** Mês de referência AAAA-MM para filtrar quais empréstimos estão ativos no cálculo */
+  referenceMonth?: string | null;
   cltLoanTotalCents?: Cents;
   frequency?: "monthly" | "biweekly" | "weekly" | "custom";
   cltLoanQ1Cents?: Cents;
@@ -34,6 +54,8 @@ export interface CltSalaryBreakdown {
   irrfCents: Cents;
   irrfUsedSimplified: boolean;
   companyDiscountsTotalCents: Cents;
+  /** Líquido mensal após INSS, IRRF e descontos da empresa, antes de empréstimos CLT */
+  netBeforeLoansCents: Cents;
   cltLoanTotalCents: Cents;
   cltLoanQ1Cents: Cents;
   cltLoanQ2Cents: Cents;
@@ -42,6 +64,156 @@ export interface CltSalaryBreakdown {
   /** Valores líquidos por quinzena quando frequency === "biweekly" */
   q1NetCents: Cents | null;
   q2NetCents: Cents | null;
+}
+
+const YM_REGEX = /^\d{4}-\d{2}$/;
+
+/**
+ * Verifica se um empréstimo CLT está ativo no mês de referência (AAAA-MM).
+ */
+export function isCltLoanActiveInMonth(
+  loan: Pick<CltLoanItem, "startMonth" | "endMonth">,
+  refMonth: string | null | undefined,
+): boolean {
+  if (!refMonth || !YM_REGEX.test(refMonth)) return true;
+  if (loan.startMonth && YM_REGEX.test(loan.startMonth) && refMonth < loan.startMonth) {
+    return false;
+  }
+  if (loan.endMonth && YM_REGEX.test(loan.endMonth) && refMonth > loan.endMonth) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Normaliza a lista de empréstimos CLT vindos de JSONB (ou fallback legado de 1 empréstimo).
+ */
+export function parseCltLoansJson(
+  raw: unknown,
+  legacyFallback?: {
+    hasCltLoan?: boolean;
+    cltLoanTotalCents?: number;
+    cltLoanQ1Cents?: number;
+    cltLoanQ2Cents?: number;
+    cltLoanEndMonth?: string | null;
+    scheduleId?: string;
+  },
+): CltLoanItem[] {
+  const result: CltLoanItem[] = [];
+
+  if (Array.isArray(raw)) {
+    for (let idx = 0; idx < raw.length && result.length < 30; idx += 1) {
+      const item = raw[idx];
+      if (!item || typeof item !== "object") continue;
+      const obj = item as Record<string, unknown>;
+
+      const q1 =
+        typeof obj.q1Cents === "number" && Number.isSafeInteger(obj.q1Cents)
+          ? Math.max(0, obj.q1Cents)
+          : 0;
+      const q2 =
+        typeof obj.q2Cents === "number" && Number.isSafeInteger(obj.q2Cents)
+          ? Math.max(0, obj.q2Cents)
+          : 0;
+      const rawTotal =
+        typeof obj.totalCents === "number" && Number.isSafeInteger(obj.totalCents)
+          ? Math.max(0, obj.totalCents)
+          : 0;
+      const totalCents = rawTotal > 0 ? rawTotal : q1 + q2;
+
+      if (totalCents <= 0) continue;
+
+      const labelRaw = typeof obj.label === "string" ? obj.label.trim() : "";
+      const idRaw = typeof obj.id === "string" ? obj.id.trim() : "";
+      const startMonth =
+        typeof obj.startMonth === "string" && YM_REGEX.test(obj.startMonth.trim())
+          ? obj.startMonth.trim()
+          : null;
+      const endMonth =
+        typeof obj.endMonth === "string" && YM_REGEX.test(obj.endMonth.trim())
+          ? obj.endMonth.trim()
+          : null;
+
+      result.push({
+        id: idRaw || `loan-${idx + 1}`,
+        label: (labelRaw || `Empréstimo ${result.length + 1}`).slice(0, 80),
+        totalCents: assertSafeCents(totalCents),
+        q1Cents: assertSafeCents(q1),
+        q2Cents: assertSafeCents(q2),
+        startMonth,
+        endMonth,
+      });
+    }
+  }
+
+  if (result.length === 0 && legacyFallback?.hasCltLoan) {
+    const q1 = Math.max(0, Number(legacyFallback.cltLoanQ1Cents ?? 0));
+    const q2 = Math.max(0, Number(legacyFallback.cltLoanQ2Cents ?? 0));
+    const rawTotal = Math.max(0, Number(legacyFallback.cltLoanTotalCents ?? 0));
+    const total = rawTotal > 0 ? rawTotal : q1 + q2;
+    if (total > 0) {
+      const endMonth =
+        legacyFallback.cltLoanEndMonth &&
+        YM_REGEX.test(legacyFallback.cltLoanEndMonth)
+          ? legacyFallback.cltLoanEndMonth
+          : null;
+      result.push({
+        id: `legacy-${legacyFallback.scheduleId ?? "1"}`,
+        label: "Empréstimo CLT",
+        totalCents: assertSafeCents(total),
+        q1Cents: assertSafeCents(q1),
+        q2Cents: assertSafeCents(q2),
+        startMonth: null,
+        endMonth,
+      });
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Soma todos os empréstimos CLT ativos em um mês específico (AAAA-MM).
+ */
+export function sumActiveCltLoansForMonth(
+  loans: readonly CltLoanItem[],
+  refMonth: string | null | undefined,
+  frequency: "monthly" | "biweekly" | "weekly" | "custom" = "monthly",
+): {
+  totalCents: Cents;
+  q1Cents: Cents;
+  q2Cents: Cents;
+  activeLoans: CltLoanItem[];
+} {
+  const activeLoans = loans.filter((loan) => isCltLoanActiveInMonth(loan, refMonth));
+  const isBiweekly = frequency === "biweekly";
+
+  let totalCents = 0;
+  let q1Cents = 0;
+  let q2Cents = 0;
+
+  for (const loan of activeLoans) {
+    if (isBiweekly) {
+      const lq1 = assertSafeCents(Math.max(0, loan.q1Cents));
+      const lq2 = assertSafeCents(Math.max(0, loan.q2Cents));
+      if (lq1 + lq2 > 0) {
+        q1Cents = assertSafeCents(q1Cents + lq1);
+        q2Cents = assertSafeCents(q2Cents + lq2);
+        totalCents = assertSafeCents(totalCents + lq1 + lq2);
+      } else if (loan.totalCents > 0) {
+        q2Cents = assertSafeCents(q2Cents + loan.totalCents);
+        totalCents = assertSafeCents(totalCents + loan.totalCents);
+      }
+    } else {
+      const loanTotal =
+        loan.totalCents > 0
+          ? assertSafeCents(loan.totalCents)
+          : assertSafeCents(Math.max(0, loan.q1Cents) + Math.max(0, loan.q2Cents));
+      totalCents = assertSafeCents(totalCents + loanTotal);
+    }
+  }
+
+  return { totalCents, q1Cents, q2Cents, activeLoans };
 }
 
 // Tabela progressiva INSS CLT (valores oficiais 2025/2026 em centavos)
@@ -153,14 +325,23 @@ export function calculateCltNetSalary(input: CltSalaryInput): CltSalaryBreakdown
     ),
   );
 
-  const hasLoan = Boolean(input.hasCltLoan);
-  const isBiweekly = input.frequency === "biweekly";
+  const frequency = input.frequency ?? "monthly";
+  const isBiweekly = frequency === "biweekly";
 
   let cltLoanQ1Cents = 0;
   let cltLoanQ2Cents = 0;
   let cltLoanTotalCents = 0;
 
-  if (hasLoan) {
+  if (input.cltLoans && input.cltLoans.length > 0 && input.hasCltLoan !== false) {
+    const active = sumActiveCltLoansForMonth(
+      input.cltLoans,
+      input.referenceMonth,
+      frequency,
+    );
+    cltLoanTotalCents = active.totalCents;
+    cltLoanQ1Cents = active.q1Cents;
+    cltLoanQ2Cents = active.q2Cents;
+  } else if (input.hasCltLoan) {
     if (isBiweekly) {
       cltLoanQ1Cents = assertSafeCents(Math.max(0, input.cltLoanQ1Cents ?? 0));
       cltLoanQ2Cents = assertSafeCents(Math.max(0, input.cltLoanQ2Cents ?? 0));
@@ -175,6 +356,10 @@ export function calculateCltNetSalary(input: CltSalaryInput): CltSalaryBreakdown
       );
     }
   }
+
+  const netBeforeLoansCents = assertSafeCents(
+    Math.max(0, gross - inssCents - irrf.irrfCents - companyDiscountsTotalCents),
+  );
 
   const totalDiscountsCents = assertSafeCents(
     inssCents + irrf.irrfCents + companyDiscountsTotalCents + cltLoanTotalCents,
@@ -205,6 +390,7 @@ export function calculateCltNetSalary(input: CltSalaryInput): CltSalaryBreakdown
     irrfCents: irrf.irrfCents,
     irrfUsedSimplified: irrf.usedSimplified,
     companyDiscountsTotalCents,
+    netBeforeLoansCents,
     cltLoanTotalCents,
     cltLoanQ1Cents,
     cltLoanQ2Cents,

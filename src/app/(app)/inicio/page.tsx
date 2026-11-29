@@ -22,6 +22,7 @@ import { formatCentsToBrl } from "@/lib/finance/money";
 import { calculatePayCycleSummary } from "@/lib/finance/pay-cycles";
 import { normalizeDashboardOrder } from "@/lib/keyboard/shortcuts";
 import { getPlanFinancialData } from "@/lib/supabase/etapa3-queries";
+import { mapPayScheduleRowToResolved } from "@/lib/supabase/pay-schedule-mapper";
 import { getUserPlansContext } from "@/lib/supabase/plans-queries";
 
 export const dynamic = "force-dynamic";
@@ -90,28 +91,7 @@ export default async function InicioPage({
     initialBalanceCents: activePlan.initial_balance_cents,
     initialBalanceDate: activePlan.initial_balance_date,
     referenceDate: todayIso,
-    schedules: data.paySchedules.map((s) => ({
-      id: s.id,
-      name: s.name,
-      frequency: s.frequency,
-      ruleType: s.rule_type,
-      dayValue: s.day_value,
-      secondDayValue: s.second_day_value,
-      customDays: s.custom_days,
-      countSaturday: s.count_saturday,
-      anticipateNonBusinessDay: s.anticipate_non_business_day,
-      postponeIfSaturday: s.postpone_if_saturday,
-      defaultAmountCents: s.default_amount_cents,
-      q1NetCents: s.q1_net_cents,
-      q2NetCents: s.q2_net_cents,
-      cltLoanEndMonth: s.clt_loan_end_month,
-      cltLoanTotalCents: s.clt_loan_total_cents,
-      cltLoanQ1Cents: s.clt_loan_q1_cents,
-      cltLoanQ2Cents: s.clt_loan_q2_cents,
-      isActive: s.is_active,
-      effectiveFrom: s.effective_from,
-      effectiveTo: s.effective_to,
-    })),
+    schedules: data.paySchedules.map(mapPayScheduleRowToResolved),
     manualEvents: data.payEvents.map((e) => ({
       id: e.id,
       payScheduleId: e.pay_schedule_id,

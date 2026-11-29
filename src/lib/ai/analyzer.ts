@@ -9,6 +9,7 @@ import { addYearMonths, calculateMonthlyForecast } from "@/lib/finance/forecast"
 import { formatCentsToBrl, parseBrlToCents, sumCents, type Cents } from "@/lib/finance/money";
 import { calculatePayCycleSummary } from "@/lib/finance/pay-cycles";
 import { stripAccents } from "@/lib/import-export/parse";
+import { mapPayScheduleRowToResolved } from "@/lib/supabase/pay-schedule-mapper";
 import type {
   CategoryRow,
   GoalRow,
@@ -142,28 +143,7 @@ export function buildPlanFinancialDigest(params: {
 }): PlanFinancialDigest {
   const currentMonth = params.todayIso.slice(0, 7);
 
-  const scheduleInputs = params.schedules.map((s) => ({
-    id: s.id,
-    name: s.name,
-    frequency: s.frequency,
-    ruleType: s.rule_type,
-    dayValue: s.day_value,
-    secondDayValue: s.second_day_value,
-    customDays: s.custom_days,
-    countSaturday: s.count_saturday,
-    anticipateNonBusinessDay: s.anticipate_non_business_day,
-    postponeIfSaturday: s.postpone_if_saturday,
-    defaultAmountCents: s.default_amount_cents,
-    q1NetCents: s.q1_net_cents,
-    q2NetCents: s.q2_net_cents,
-    cltLoanEndMonth: s.clt_loan_end_month,
-    cltLoanTotalCents: s.clt_loan_total_cents,
-    cltLoanQ1Cents: s.clt_loan_q1_cents,
-    cltLoanQ2Cents: s.clt_loan_q2_cents,
-    isActive: s.is_active,
-    effectiveFrom: s.effective_from,
-    effectiveTo: s.effective_to,
-  }));
+  const scheduleInputs = params.schedules.map(mapPayScheduleRowToResolved);
 
   const eventInputs = params.payEvents.map((e) => ({
     id: e.id,

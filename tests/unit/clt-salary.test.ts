@@ -100,4 +100,162 @@ describe("Calculadora CLT (Salário Bruto -> Descontos -> Líquido)", () => {
     // Jan/2027 empréstimo acabou -> devolve +100 em cada quinzena (1500 + 1700 = 3200)
     expect(janEvents.map((e) => e.amountCents)).toEqual([150000, 170000]);
   });
+
+  it("suporta múltiplos empréstimos CLT com mês de início futuro (ex.: janeiro) e términos distintos", () => {
+    const loans = [
+      {
+        id: "loan-atual",
+        label: "Empréstimo Atual",
+        totalCents: 19300,
+        q1Cents: 0,
+        q2Cents: 19300,
+        startMonth: null,
+        endMonth: "2027-03",
+      },
+      {
+        id: "loan-janeiro",
+        label: "Empréstimo Janeiro",
+        totalCents: 25000,
+        q1Cents: 10000,
+        q2Cents: 15000,
+        startMonth: "2027-01",
+        endMonth: "2027-06",
+      },
+    ];
+
+    // Salvo em Dez/2026: apenas loan-atual está ativo (R$ 193,00)
+    const breakdownDec = calculateCltNetSalary({
+      grossSalaryCents: 400000,
+      isClt: true,
+      dependentsCount: 0,
+      hasCltLoan: true,
+      cltLoans: loans,
+      referenceMonth: "2026-12",
+      frequency: "biweekly",
+      q1AdvancePct: 40,
+    });
+
+    expect(breakdownDec.cltLoanTotalCents).toBe(19300);
+    expect(breakdownDec.cltLoanQ1Cents).toBe(0);
+    expect(breakdownDec.cltLoanQ2Cents).toBe(19300);
+
+    const baseNet = breakdownDec.netBeforeLoansCents;
+
+    const events = buildEffectivePayEvents(
+      [
+        {
+          id: "sched-multi",
+          name: "Salário CLT",
+          frequency: "biweekly",
+          ruleType: "fixed_day",
+          dayValue: 5,
+          secondDayValue: 20,
+          customDays: [],
+          countSaturday: false,
+          anticipateNonBusinessDay: false,
+          postponeIfSaturday: false,
+          defaultAmountCents: breakdownDec.netMonthlyCents,
+          q1NetCents: breakdownDec.q1NetCents,
+          q2NetCents: breakdownDec.q2NetCents,
+          cltLoanTotalCents: breakdownDec.cltLoanTotalCents,
+          cltLoanQ1Cents: breakdownDec.cltLoanQ1Cents,
+          cltLoanQ2Cents: breakdownDec.cltLoanQ2Cents,
+          cltLoans: loans,
+          isActive: true,
+          effectiveFrom: "2026-01-01",
+          effectiveTo: null,
+        },
+      ],
+      [],
+      [
+        { year: 2026, month: 12 },
+        { year: 2027, month: 1 },
+        { year: 2027, month: 4 },
+        { year: 2027, month: 7 },
+      ],
+    );
+
+    const sumMonth = (ym: string) =>
+      events
+        .filter((e) => e.referenceMonth === ym)
+        .reduce((acc, e) => acc + e.amountCents, 0);
+
+    // Dez/2026: só desconta Empréstimo Atual (-193)
+    expect(sumMonth("2026-12")).toBe(baseNet - 19300);
+
+    // Jan/2027: desconta Atual (-193) + Janeiro (-250) = -443; Q1 perde -100
+    expect(sumMonth("2027-01")).toBe(baseNet - 44300);
+    const janQ1 = events.find(
+      (e) => e.referenceMonth === "2027-01" && e.label.includes("1ª"),
+    );
+    expect(janQ1?.amountCents).toBe((breakdownDec.q1NetCents ?? 0) - 10000);
+
+    // Abr/2027: Empréstimo Atual terminou em Mar/2027 -> só desconta Janeiro (-250)
+    expect(sumMonth("2027-04")).toBe(baseNet - 25000);
+
+    // Jul/2027: ambos terminaram -> salário líquido integral sem empréstimos
+    expect(sumMonth("2027-07")).toBe(baseNet);
+  });
+
+  it("não desconta antes do mês de início quando o único empréstimo começa em janeiro", () => {
+    const loans = [
+      {
+        id: "loan-jan",
+        label: "Consignado Janeiro",
+        totalCents: 30000,
+        q1Cents: 0,
+        q2Cents: 30000,
+        startMonth: "2027-01",
+        endMonth: "2027-03",
+      },
+    ];
+
+    const breakdownNov = calculateCltNetSalary({
+      grossSalaryCents: 300000,
+      isClt: true,
+      hasCltLoan: true,
+      cltLoans: loans,
+      referenceMonth: "2026-11",
+      frequency: "monthly",
+    });
+
+    expect(breakdownNov.cltLoanTotalCents).toBe(0);
+    expect(breakdownNov.netMonthlyCents).toBe(breakdownNov.netBeforeLoansCents);
+
+    const events = buildEffectivePayEvents(
+      [
+        {
+          id: "sched-jan-only",
+          name: "Salário",
+          frequency: "monthly",
+          ruleType: "fixed_day",
+          dayValue: 5,
+          secondDayValue: null,
+          customDays: [],
+          countSaturday: false,
+          anticipateNonBusinessDay: false,
+          postponeIfSaturday: false,
+          defaultAmountCents: breakdownNov.netMonthlyCents,
+          cltLoanTotalCents: breakdownNov.cltLoanTotalCents,
+          cltLoans: loans,
+          isActive: true,
+          effectiveFrom: "2026-01-01",
+          effectiveTo: null,
+        },
+      ],
+      [],
+      [
+        { year: 2026, month: 12 },
+        { year: 2027, month: 1 },
+        { year: 2027, month: 4 },
+      ],
+    );
+
+    const byMonth = (ym: string) =>
+      events.find((e) => e.referenceMonth === ym)?.amountCents;
+
+    expect(byMonth("2026-12")).toBe(breakdownNov.netBeforeLoansCents);
+    expect(byMonth("2027-01")).toBe(breakdownNov.netBeforeLoansCents - 30000);
+    expect(byMonth("2027-04")).toBe(breakdownNov.netBeforeLoansCents);
+  });
 });
