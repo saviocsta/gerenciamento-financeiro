@@ -4,7 +4,6 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   Banknote,
-  Calendar,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
@@ -59,7 +58,10 @@ import {
 } from "@/app/actions/planning";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { CustomSelect } from "@/components/ui/custom-select";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
+import { MonthPicker } from "@/components/ui/month-picker";
 import { formatIsoDateBr } from "@/lib/finance/dates";
 import { formatCentsToBrl, sumCents } from "@/lib/finance/money";
 import type {
@@ -91,30 +93,6 @@ function centsToInput(cents: number): string {
   const reais = Math.floor(cents / 100);
   const centavos = String(cents % 100).padStart(2, "0");
   return `${reais.toLocaleString("pt-BR")},${centavos}`;
-}
-
-const MONTH_NAMES_PT = [
-  "Janeiro",
-  "Fevereiro",
-  "Março",
-  "Abril",
-  "Maio",
-  "Junho",
-  "Julho",
-  "Agosto",
-  "Setembro",
-  "Outubro",
-  "Novembro",
-  "Dezembro",
-] as const;
-
-function formatYearMonthLongPt(ym: string): string {
-  const m = /^(\d{4})-(\d{2})$/.exec(ym);
-  if (!m) return "Todos os meses";
-  const year = Number(m[1]);
-  const monthIdx = Number(m[2]) - 1;
-  const name = MONTH_NAMES_PT[monthIdx] ?? m[2];
-  return `${name} de ${year}`;
 }
 
 export function TransactionsManager({
@@ -750,15 +728,16 @@ export function TransactionsManager({
                     <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                   </button>
 
-                  <span className="inline-flex min-w-[165px] items-center justify-center gap-1.5 px-3 text-sm font-bold text-[var(--fg)]">
-                    <Calendar
-                      className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
-                      aria-hidden="true"
-                    />
-                    <span className="whitespace-nowrap">
-                      {formatYearMonthLongPt(monthFilter)}
-                    </span>
-                  </span>
+                  <MonthPicker
+                    ariaLabel="Escolher mês e ano"
+                    value={monthFilter}
+                    onChange={setMonthFilter}
+                    referenceTodayYm={todayIso.slice(0, 7)}
+                    placeholder="Todos os meses"
+                    size="sm"
+                    allowClear={false}
+                    className="min-w-[175px]"
+                  />
 
                   <button
                     type="button"
@@ -841,50 +820,49 @@ export function TransactionsManager({
 
             {/* Linha 2: Filtros simétricos */}
             <div className="grid grid-cols-2 gap-2.5 border-t border-[var(--border)] pt-3.5 sm:grid-cols-4">
-              <select
-                aria-label="Filtrar por tipo"
+              <CustomSelect
+                ariaLabel="Filtrar por tipo"
+                size="sm"
                 value={typeFilter}
-                onChange={(e) =>
-                  setTypeFilter(
-                    e.target.value as "all" | TransactionRow["type"],
-                  )
+                onChange={(val) =>
+                  setTypeFilter(val as "all" | TransactionRow["type"])
                 }
-                className="min-h-10 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-xs font-medium text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none"
-              >
-                <option value="all">Tipo: Todos</option>
-                <option value="expense">Tipo: Saídas</option>
-                <option value="income">Tipo: Entradas</option>
-                <option value="savings">Tipo: Guardado</option>
-              </select>
+                options={[
+                  { value: "all", label: "Tipo: Todos" },
+                  { value: "expense", label: "Tipo: Saídas", dotColor: "#ef4444" },
+                  { value: "income", label: "Tipo: Entradas", dotColor: "#10b981" },
+                  { value: "savings", label: "Tipo: Guardado", dotColor: "#0ea5e9" },
+                ]}
+              />
 
-              <select
-                aria-label="Filtrar por status"
+              <CustomSelect
+                ariaLabel="Filtrar por status"
+                size="sm"
                 value={statusFilter}
-                onChange={(e) =>
-                  setStatusFilter(
-                    e.target.value as "all" | "paid" | "pending",
-                  )
+                onChange={(val) =>
+                  setStatusFilter(val as "all" | "paid" | "pending")
                 }
-                className="min-h-10 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-xs font-medium text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none"
-              >
-                <option value="all">Status: Todos</option>
-                <option value="paid">Status: Pagos</option>
-                <option value="pending">Status: Pendentes</option>
-              </select>
+                options={[
+                  { value: "all", label: "Status: Todos" },
+                  { value: "paid", label: "Status: Pagos", dotColor: "#10b981" },
+                  { value: "pending", label: "Status: Pendentes", dotColor: "#f59e0b" },
+                ]}
+              />
 
-              <select
-                aria-label="Filtrar por categoria"
+              <CustomSelect
+                ariaLabel="Filtrar por categoria"
+                size="sm"
                 value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
-                className="min-h-10 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-xs font-medium text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none"
-              >
-                <option value="all">Categoria: Todas</option>
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setCategoryFilter}
+                options={[
+                  { value: "all", label: "Categoria: Todas" },
+                  ...categories.map((c) => ({
+                    value: c.id,
+                    label: c.name,
+                    dotColor: c.color,
+                  })),
+                ]}
+              />
 
               <button
                 type="button"
@@ -1045,19 +1023,21 @@ export function TransactionsManager({
               </Button>
 
               <div className="flex items-center gap-1.5">
-                <select
-                  aria-label="Categoria para edição em massa"
+                <CustomSelect
+                  ariaLabel="Categoria para edição em massa"
+                  size="sm"
                   value={bulkCategoryId}
-                  onChange={(e) => setBulkCategoryId(e.target.value)}
-                  className="min-h-8 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 text-xs text-[var(--fg)]"
-                >
-                  <option value="">Categoria...</option>
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setBulkCategoryId}
+                  className="w-44"
+                  options={[
+                    { value: "", label: "Categoria..." },
+                    ...categories.map((c) => ({
+                      value: c.id,
+                      label: c.name,
+                      dotColor: c.color,
+                    })),
+                  ]}
+                />
                 <Button
                   type="button"
                   variant="outline"
@@ -1714,79 +1694,63 @@ export function TransactionsManager({
                   placeholder="150,00"
                   required
                 />
-                <Input
+                <DatePicker
+                  key={`tx-date-${editingTx?.id ?? "new"}`}
                   name="date"
-                  type="date"
                   defaultValue={editingTx?.date ?? todayIso}
                   label="Data"
+                  align="right"
                   required
                 />
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="tx-category"
-                    className="block text-sm font-medium text-[var(--fg)]"
-                  >
-                    Categoria
-                  </label>
-                  <select
-                    id="tx-category"
-                    name="categoryId"
-                    defaultValue={editingTx?.category_id ?? ""}
-                    className="block min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--fg)]"
-                  >
-                    <option value="">Sem categoria</option>
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <CustomSelect
+                  key={`tx-cat-${editingTx?.id ?? "new"}`}
+                  id="tx-category"
+                  name="categoryId"
+                  label="Categoria"
+                  defaultValue={editingTx?.category_id ?? ""}
+                  options={[
+                    { value: "", label: "Sem categoria" },
+                    ...categories.map((c) => ({
+                      value: c.id,
+                      label: c.name,
+                      dotColor: c.color,
+                    })),
+                  ]}
+                />
 
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="tx-status"
-                    className="block text-sm font-medium text-[var(--fg)]"
-                  >
-                    Status
-                  </label>
-                  <select
-                    id="tx-status"
-                    name="status"
-                    defaultValue={editingTx?.status ?? "pending"}
-                    className="block min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--fg)]"
-                  >
-                    <option value="pending">Pendente</option>
-                    <option value="paid">Pago</option>
-                  </select>
-                </div>
+                <CustomSelect
+                  key={`tx-status-${editingTx?.id ?? "new"}`}
+                  id="tx-status"
+                  name="status"
+                  label="Status"
+                  defaultValue={editingTx?.status ?? "pending"}
+                  align="right"
+                  options={[
+                    { value: "pending", label: "Pendente", dotColor: "#f59e0b" },
+                    { value: "paid", label: "Pago", dotColor: "#10b981" },
+                  ]}
+                />
               </div>
 
               {txType === "expense" && creditCards.length > 0 && (
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="tx-card"
-                    className="block text-sm font-medium text-[var(--fg)]"
-                  >
-                    Cartão de crédito (opcional)
-                  </label>
-                  <select
-                    id="tx-card"
-                    name="creditCardId"
-                    defaultValue={editingTx?.credit_card_id ?? ""}
-                    className="block min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--fg)]"
-                  >
-                    <option value="">Conta / Dinheiro / Pix</option>
-                    {creditCards.map((card) => (
-                      <option key={card.id} value={card.id}>
-                        {card.name} (fecha dia {card.closing_day})
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <CustomSelect
+                  key={`tx-card-${editingTx?.id ?? "new"}`}
+                  id="tx-card"
+                  name="creditCardId"
+                  label="Cartão de crédito (opcional)"
+                  defaultValue={editingTx?.credit_card_id ?? ""}
+                  options={[
+                    { value: "", label: "Conta / Dinheiro / Pix" },
+                    ...creditCards.map((card) => ({
+                      value: card.id,
+                      label: `${card.name} (fecha dia ${card.closing_day})`,
+                      dotColor: card.color,
+                    })),
+                  ]}
+                />
               )}
 
               <Input
@@ -1877,17 +1841,17 @@ export function TransactionsManager({
                 {!editingTx && isRecurring && (
                   <div className="mt-2 space-y-2 pt-2">
                     <div className="grid gap-3 sm:grid-cols-2">
-                      <select
+                      <CustomSelect
                         name="recurrenceFrequency"
+                        label="Frequência"
                         defaultValue="monthly"
-                        aria-label="Frequência da recorrência"
-                        className="min-h-10 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--fg)]"
-                      >
-                        <option value="monthly">Mensal</option>
-                        <option value="biweekly">Quinzenal</option>
-                        <option value="weekly">Semanal</option>
-                        <option value="yearly">Anual</option>
-                      </select>
+                        options={[
+                          { value: "monthly", label: "Mensal" },
+                          { value: "biweekly", label: "Quinzenal" },
+                          { value: "weekly", label: "Semanal" },
+                          { value: "yearly", label: "Anual" },
+                        ]}
+                      />
                       <Input
                         name="recurrenceOccurrences"
                         type="number"
@@ -1923,25 +1887,22 @@ export function TransactionsManager({
 
               <div className="flex justify-end gap-2 pt-2">
                 {editingTx?.recurrence_id && (
-                  <select
-                    aria-label="Escopo da edição em série"
+                  <CustomSelect
+                    ariaLabel="Escopo da edição em série"
+                    size="sm"
                     value={editSeriesScope}
-                    onChange={(e) =>
+                    onChange={(val) =>
                       setEditSeriesScope(
-                        e.target.value as
-                          | "single"
-                          | "this_and_following"
-                          | "all",
+                        val as "single" | "this_and_following" | "all",
                       )
                     }
-                    className="mr-auto min-h-10 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-2.5 text-xs font-semibold text-[var(--fg)]"
-                  >
-                    <option value="single">Alterar só este</option>
-                    <option value="this_and_following">
-                      Este e os próximos
-                    </option>
-                    <option value="all">Todos da série</option>
-                  </select>
+                    className="mr-auto w-44"
+                    options={[
+                      { value: "single", label: "Alterar só este" },
+                      { value: "this_and_following", label: "Este e os próximos" },
+                      { value: "all", label: "Todos da série" },
+                    ]}
+                  />
                 )}
                 <Button
                   type="button"

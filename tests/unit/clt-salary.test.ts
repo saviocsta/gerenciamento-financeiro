@@ -3,6 +3,7 @@ import {
   calculateCltNetSalary,
   calculateInssCltCents,
   calculateIrrfCltCents,
+  computeSalaryAdjustmentItem,
 } from "@/lib/finance/clt-salary";
 import { buildEffectivePayEvents } from "@/lib/finance/pay-cycles";
 
@@ -257,5 +258,143 @@ describe("Calculadora CLT (Salário Bruto -> Descontos -> Líquido)", () => {
     expect(byMonth("2026-12")).toBe(breakdownNov.netBeforeLoansCents);
     expect(byMonth("2027-01")).toBe(breakdownNov.netBeforeLoansCents - 30000);
     expect(byMonth("2027-04")).toBe(breakdownNov.netBeforeLoansCents);
+  });
+
+  it("aplica aumento de salário a partir de um mês específico mantendo empréstimos ativos", () => {
+    const loan = {
+      id: "loan-1",
+      label: "Empréstimo 1",
+      totalCents: 20000,
+      q1Cents: 0,
+      q2Cents: 20000,
+      startMonth: null,
+      endMonth: "2027-04",
+    };
+
+    const initialCalc = calculateCltNetSalary({
+      grossSalaryCents: 300000, // R$ 3.000,00
+      isClt: true,
+      hasCltLoan: true,
+      cltLoans: [loan],
+      referenceMonth: "2027-01",
+      frequency: "monthly",
+    });
+
+    const raiseMarch = computeSalaryAdjustmentItem({
+      id: "adj-mar",
+      label: "Aumento anual",
+      effectiveMonth: "2027-03",
+      grossSalaryCents: 400000, // sobe para R$ 4.000,00 bruto em Mar/2027
+      isClt: true,
+      frequency: "monthly",
+    });
+
+    expect(raiseMarch.netBeforeLoansCents).toBeGreaterThan(
+      initialCalc.netBeforeLoansCents,
+    );
+
+    const events = buildEffectivePayEvents(
+      [
+        {
+          id: "sched-raise",
+          name: "Salário CLT",
+          frequency: "monthly",
+          ruleType: "fixed_day",
+          dayValue: 5,
+          secondDayValue: null,
+          customDays: [],
+          countSaturday: false,
+          anticipateNonBusinessDay: false,
+          postponeIfSaturday: false,
+          defaultAmountCents: initialCalc.netMonthlyCents,
+          cltLoanTotalCents: initialCalc.cltLoanTotalCents,
+          cltLoans: [loan],
+          salaryAdjustments: [raiseMarch],
+          isActive: true,
+          effectiveFrom: "2026-01-01",
+          effectiveTo: null,
+        },
+      ],
+      [],
+      [
+        { year: 2027, month: 2 },
+        { year: 2027, month: 3 },
+        { year: 2027, month: 5 },
+      ],
+    );
+
+    const byMonth = (ym: string) =>
+      events.find((e) => e.referenceMonth === ym)?.amountCents;
+
+    // Fev/2027: ainda salário antigo com empréstimo
+    expect(byMonth("2027-02")).toBe(initialCalc.netBeforeLoansCents - 20000);
+    // Mar/2027: aumento entra em vigor, mas empréstimo ainda ativo até Abr/2027
+    expect(byMonth("2027-03")).toBe(raiseMarch.netBeforeLoansCents - 20000);
+    // Mai/2027: aumento em vigor e empréstimo encerrado -> novo líquido integral
+    expect(byMonth("2027-05")).toBe(raiseMarch.netBeforeLoansCents);
+  });
+
+  it("zera salário no mês seguinte às férias quando há evento no_salary gerado", () => {
+    const events = buildEffectivePayEvents(
+      [
+        {
+          id: "sched-ferias",
+          name: "Salário CLT",
+          frequency: "monthly",
+          ruleType: "fixed_day",
+          dayValue: 5,
+          secondDayValue: null,
+          customDays: [],
+          countSaturday: false,
+          anticipateNonBusinessDay: false,
+          postponeIfSaturday: false,
+          defaultAmountCents: 280000,
+          isActive: true,
+          effectiveFrom: "2026-01-01",
+          effectiveTo: null,
+        },
+      ],
+      [
+        {
+          id: "ev-vac",
+          payScheduleId: "sched-ferias",
+          referenceMonth: "2026-12",
+          eventType: "vacation",
+          label: "Férias anuais",
+          scheduledDate: "2026-12-20",
+          adjustedDate: "2026-12-20",
+          amountCents: 373333,
+          status: "expected",
+        },
+        {
+          id: "ev-nosal",
+          payScheduleId: "sched-ferias",
+          referenceMonth: "2027-01",
+          eventType: "no_salary",
+          label: "Sem salário (férias recebidas em 12/2026)",
+          scheduledDate: "2027-01-01",
+          adjustedDate: "2027-01-01",
+          amountCents: 0,
+          status: "expected",
+        },
+      ],
+      [
+        { year: 2026, month: 12 },
+        { year: 2027, month: 1 },
+        { year: 2027, month: 2 },
+      ],
+    );
+
+    const monthTotal = (ym: string) =>
+      events
+        .filter((e) => e.referenceMonth === ym)
+        .reduce((acc, e) => acc + e.amountCents, 0);
+
+    // Dez/2026: recebe salário + férias
+    expect(monthTotal("2026-12")).toBe(280000 + 373333);
+    // Jan/2027: mês seguinte às férias -> salário zerado
+    expect(monthTotal("2027-01")).toBe(0);
+    // Fev/2027: salário normal volta automaticamente
+    expect(monthTotal("2027-02")).toBe(280000);
   });
 });
