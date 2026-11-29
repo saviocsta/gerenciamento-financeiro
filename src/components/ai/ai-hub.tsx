@@ -13,7 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import {
   clearAiConversationAction,
   confirmAiProposedAction,
@@ -23,6 +23,7 @@ import {
 } from "@/app/actions/ai";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { CustomSelect } from "@/components/ui/custom-select";
 import type { PlanFinancialDigest, ProposedAiAction } from "@/lib/ai/analyzer";
 import { suggestCategoryForDescription } from "@/lib/ai/categorizer";
 import type { AiExecutionMode } from "@/lib/ai/provider";
@@ -46,10 +47,147 @@ interface AiHubProps {
 
 const QUICK_PROMPTS = [
   "Faça um resumo completo do meu ciclo atual",
-  "Onde posso economizar neste mês com valores reais?",
-  "Como está minha previsão para os próximos 6 meses?",
-  "Quais categorias mais pesam no meu orçamento?",
+  "Onde posso economizar nos próximos meses com valores reais?",
+  "Como está minha previsão mês a mês nos próximos 6 meses?",
+  "Quais gastos mais pesam no meu orçamento?",
 ];
+
+function formatInlineBold(text: string) {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return (
+        <strong key={idx} className="font-bold text-[var(--fg)]">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    return <Fragment key={idx}>{part}</Fragment>;
+  });
+}
+
+function FormattedChatContent({
+  content,
+  isUser,
+}: {
+  content: string;
+  isUser: boolean;
+}) {
+  if (isUser) {
+    return <p className="whitespace-pre-line">{content}</p>;
+  }
+
+  const blocks = content
+    .split(/\n{2,}/)
+    .map((b) => b.trim())
+    .filter(Boolean);
+
+  return (
+    <div className="space-y-2.5">
+      {blocks.map((block, bIdx) => {
+        const lines = block.split("\n").map((l) => l.trimEnd());
+        const firstLine = lines[0]?.trim() ?? "";
+
+        if (firstLine.startsWith("### ")) {
+          const rest = lines.slice(1).filter((l) => l.trim().length > 0);
+          return (
+            <div key={bIdx} className="space-y-1.5">
+              <p className="text-sm font-bold text-[var(--fg)]">
+                {formatInlineBold(firstLine.slice(4))}
+              </p>
+              {rest.map((line, lIdx) => (
+                <p key={lIdx} className="text-xs leading-relaxed text-[var(--fg)]/90 sm:text-sm">
+                  {formatInlineBold(line)}
+                </p>
+              ))}
+            </div>
+          );
+        }
+
+        const isList = lines.every(
+          (l) =>
+            l.trim().startsWith("•") ||
+            l.trim().startsWith("- ") ||
+            l.trim().startsWith("* "),
+        );
+
+        if (isList) {
+          return (
+            <ul key={bIdx} className="space-y-1.5">
+              {lines.map((line, lIdx) => {
+                const cleaned = line.trim().replace(/^[•\-*]\s*/, "");
+                return (
+                  <li
+                    key={lIdx}
+                    className="flex items-start gap-2 text-xs leading-relaxed sm:text-sm"
+                  >
+                    <span
+                      className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent)]"
+                      aria-hidden="true"
+                    />
+                    <span className="min-w-0 flex-1 tabular-nums">
+                      {formatInlineBold(cleaned)}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          );
+        }
+
+        return (
+          <div key={bIdx} className="space-y-1">
+            {lines.map((line, lIdx) => {
+              const trimmed = line.trim();
+              if (
+                trimmed.startsWith("•") ||
+                trimmed.startsWith("- ") ||
+                trimmed.startsWith("* ")
+              ) {
+                const cleaned = trimmed.replace(/^[•\-*]\s*/, "");
+                return (
+                  <p
+                    key={lIdx}
+                    className="flex items-start gap-2 text-xs leading-relaxed sm:text-sm"
+                  >
+                    <span
+                      className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent)]"
+                      aria-hidden="true"
+                    />
+                    <span className="min-w-0 flex-1 tabular-nums">
+                      {formatInlineBold(cleaned)}
+                    </span>
+                  </p>
+                );
+              }
+              return (
+                <p
+                  key={lIdx}
+                  className="text-xs leading-relaxed tabular-nums sm:text-sm"
+                >
+                  {formatInlineBold(trimmed)}
+                </p>
+              );
+            })}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function getModeBadgeLabel(mode: AiExecutionMode): string {
+  switch (mode) {
+    case "ai_gateway":
+      return "IA Conectada · AI Gateway";
+    case "gemini":
+      return "IA Conectada · Gemini";
+    case "openai":
+      return "IA Conectada · OpenAI";
+    default:
+      return "Analista Financeiro Local";
+  }
+}
 
 export function AiHub({
   plan,
@@ -62,9 +200,18 @@ export function AiHub({
 }: AiHubProps) {
   const router = useRouter();
   const [messages, setMessages] = useState<AiMessageRow[]>(initialMessages);
+  const [activeMode, setActiveMode] = useState<AiExecutionMode>(mode);
   const [usage, setUsage] = useState(initialUsage);
   const [input, setInput] = useState("");
   const [isSending, setIsSending] = useState(false);
+  const chatScrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = chatScrollRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [messages.length, isSending]);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     text: string;
@@ -113,6 +260,7 @@ export function AiHub({
         error?: string;
         userMessage?: AiMessageRow;
         assistantMessage?: AiMessageRow;
+        mode?: AiExecutionMode;
         usage?: { used: number; limit: number };
       };
 
@@ -131,6 +279,7 @@ export function AiHub({
         payload.userMessage as AiMessageRow,
         payload.assistantMessage as AiMessageRow,
       ]);
+      if (payload.mode) setActiveMode(payload.mode);
       if (payload.usage) setUsage(payload.usage);
       setInput("");
     } catch {
@@ -227,10 +376,16 @@ export function AiHub({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 font-semibold text-[var(--fg)]">
-            {mode === "local_deterministic"
-              ? "Modo analítico local (sem chave externa)"
-              : `Provedor: ${mode.toUpperCase()}`}
+          <span className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 font-semibold text-[var(--fg)]">
+            <span
+              className={`h-2 w-2 rounded-full ${
+                activeMode === "local_deterministic"
+                  ? "bg-amber-400"
+                  : "bg-emerald-400"
+              }`}
+              aria-hidden="true"
+            />
+            {getModeBadgeLabel(activeMode)}
           </span>
           <span className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 font-semibold tabular-nums text-[var(--fg-muted)]">
             Uso mensal: {usage.used}/{usage.limit}
@@ -332,7 +487,10 @@ export function AiHub({
             ))}
           </div>
 
-          <div className="mt-4 flex-1 space-y-3 overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 min-h-[260px] max-h-[460px]">
+          <div
+            ref={chatScrollRef}
+            className="mt-4 flex-1 space-y-3 overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 min-h-[280px] max-h-[520px]"
+          >
             {messages.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center py-8 text-center">
                 <Sparkles
@@ -343,9 +501,10 @@ export function AiHub({
                   Pergunte sobre o seu planejamento &ldquo;{plan.name}&rdquo;
                 </p>
                 <p className="mt-1 max-w-md text-xs text-[var(--fg-muted)]">
-                  Você também pode pedir ações com confirmação prévia, como{" "}
-                  <em>&ldquo;definir limite de Alimentação para 900&rdquo;</em>{" "}
-                  ou <em>&ldquo;criar meta Reserva de 5000&rdquo;</em>.
+                  Experimente perguntar{" "}
+                  <em>&ldquo;onde posso economizar até março de 2027?&rdquo;</em>,{" "}
+                  <em>&ldquo;como fica janeiro de 2027?&rdquo;</em> ou pedir{" "}
+                  <em>&ldquo;definir limite de Alimentação para 900&rdquo;</em>.
                 </p>
               </div>
             ) : (
@@ -359,13 +518,16 @@ export function AiHub({
                     }`}
                   >
                     <div
-                      className={`max-w-[90%] whitespace-pre-line rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+                      className={`max-w-[92%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
                         msg.role === "user"
                           ? "bg-[var(--accent)] text-[var(--accent-fg)]"
                           : "border border-[var(--border)] bg-[var(--surface)] text-[var(--fg)]"
                       }`}
                     >
-                      {msg.content}
+                      <FormattedChatContent
+                        content={msg.content}
+                        isUser={msg.role === "user"}
+                      />
 
                       {proposed && (
                         <div className="mt-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 text-xs">
@@ -412,6 +574,15 @@ export function AiHub({
                   </div>
                 );
               })
+            )}
+
+            {isSending && (
+              <div className="flex items-start">
+                <div className="inline-flex items-center gap-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 text-xs text-[var(--fg-muted)]">
+                  <Sparkles className="h-3.5 w-3.5 animate-pulse text-[var(--accent)]" aria-hidden="true" />
+                  Analisando suas contas e projeções...
+                </div>
+              </div>
             )}
           </div>
 
@@ -479,20 +650,17 @@ export function AiHub({
               </div>
             )}
 
-            <label className="block space-y-1 text-xs font-medium text-[var(--fg-muted)]">
-              Ensinar categoria correta
-              <select
-                value={selectedCatId}
-                onChange={(e) => setSelectedCatId(e.target.value)}
-                className="block min-h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--fg)]"
-              >
-                {categories.map((cat) => (
-                  <option key={cat.id} value={cat.id}>
-                    {cat.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <CustomSelect
+              label="Ensinar categoria correta"
+              size="sm"
+              value={selectedCatId}
+              onChange={setSelectedCatId}
+              options={categories.map((cat) => ({
+                value: cat.id,
+                label: cat.name,
+                dotColor: cat.color,
+              }))}
+            />
 
             <Button
               type="submit"

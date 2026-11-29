@@ -5,9 +5,22 @@
  */
 
 import { computeCategoryBudgetStatus } from "@/lib/finance/categories";
-import { addYearMonths, calculateMonthlyForecast } from "@/lib/finance/forecast";
-import { formatCentsToBrl, parseBrlToCents, sumCents, type Cents } from "@/lib/finance/money";
-import { calculatePayCycleSummary } from "@/lib/finance/pay-cycles";
+import {
+  addYearMonths,
+  calculateMonthlyForecast,
+  parseYearMonth,
+} from "@/lib/finance/forecast";
+import {
+  formatCentsToBrl,
+  parseBrlToCents,
+  sumCents,
+  type Cents,
+} from "@/lib/finance/money";
+import {
+  buildEffectivePayEvents,
+  calculatePayCycleSummary,
+  resolveScheduleAmountsForMonth,
+} from "@/lib/finance/pay-cycles";
 import { stripAccents } from "@/lib/import-export/parse";
 import { mapPayScheduleRowToResolved } from "@/lib/supabase/pay-schedule-mapper";
 import type {
@@ -44,6 +57,37 @@ export type ProposedAiAction =
       targetCents: Cents;
       monthlyContributionCents: Cents;
     };
+
+export interface DigestMonthExpenseItem {
+  description: string;
+  amountCents: Cents;
+  categoryName: string;
+  isMandatory: boolean;
+  date: string;
+  installmentLabel: string | null;
+}
+
+export interface DigestMonthSummary {
+  month: string;
+  openingBalanceCents: Cents;
+  payInflowsCents: Cents;
+  otherInflowsCents: Cents;
+  totalOutflowsCents: Cents;
+  savingsCents: Cents;
+  netMonthCents: Cents;
+  closingBalanceCents: Cents;
+  topExpenses: DigestMonthExpenseItem[];
+}
+
+export interface DigestRecurringExpenseSummary {
+  description: string;
+  categoryName: string;
+  isMandatory: boolean;
+  totalCents: Cents;
+  monthlyAvgCents: Cents;
+  occurrences: number;
+  months: string[];
+}
 
 export interface PlanFinancialDigest {
   planId: string;
@@ -91,6 +135,34 @@ export interface PlanFinancialDigest {
     lowestBalanceMonth: { month: string; closingBalanceCents: Cents } | null;
     finalBalanceCents: Cents;
   };
+  /** Projeção detalhada mês a mês para os próximos 12 meses (com despesas reais de cada mês) */
+  monthlyBreakdown: DigestMonthSummary[];
+  /** Maiores gastos recorrentes/parcelados/relevantes nos próximos 6 meses */
+  topExpensesInHorizon: DigestRecurringExpenseSummary[];
+  /** Resumo das regras de salário ativas, empréstimos CLT e aumentos programados */
+  activeSchedules: {
+    name: string;
+    frequency: string;
+    currentMonthNetCents: Cents;
+    loans: {
+      label: string;
+      totalCents: Cents;
+      startMonth: string | null;
+      endMonth: string | null;
+    }[];
+    salaryAdjustments: {
+      label: string;
+      effectiveMonth: string;
+      netBeforeLoansCents: Cents;
+    }[];
+  }[];
+  /** Metas financeiras ativas */
+  activeGoals: {
+    name: string;
+    targetCents: Cents;
+    currentCents: Cents;
+    monthlyContributionCents: Cents;
+  }[];
   activeGoalsCount: number;
   savingsSuggestions: SavingsSuggestion[];
 }
@@ -120,15 +192,23 @@ const INVESTMENT_KEYWORDS = [
   "melhor investimento",
   "renda variavel",
   "day trade",
-  "swing trade",
+  "corretora",
+  "etf",
+  "bdr",
 ];
 
 export const INVESTMENT_REFUSAL_MESSAGE =
-  "O Meu Bolso é uma ferramenta de organização e planejamento financeiro pessoal e não faz recomendações de investimentos (como ações, FIIs, renda fixa específica ou criptomoedas). Posso ajudar você a organizar seu orçamento, reduzir despesas, acompanhar metas ou evitar meses no negativo.";
+  "Não faço recomendações de investimentos (como ações, FIIs, criptomoedas, CDBs, Tesouro ou fundos). Posso ajudar apenas com a organização do seu orçamento, controle de gastos, previsões de saldo, limites de categorias e metas de economia neste planejamento.";
 
 export function containsInvestmentAdviceRequest(message: string): boolean {
   const norm = stripAccents(message);
   return INVESTMENT_KEYWORDS.some((kw) => norm.includes(kw));
+}
+
+function formatYmBr(ym: string): string {
+  const [y, m] = ym.split("-");
+  if (!y || !m) return ym;
+  return `${m}/${y}`;
 }
 
 export function buildPlanFinancialDigest(params: {
@@ -142,6 +222,7 @@ export function buildPlanFinancialDigest(params: {
   goals: GoalRow[];
 }): PlanFinancialDigest {
   const currentMonth = params.todayIso.slice(0, 7);
+  const categoryNameById = new Map(params.categories.map((c) => [c.id, c.name]));
 
   const scheduleInputs = params.schedules.map(mapPayScheduleRowToResolved);
 
@@ -164,6 +245,8 @@ export function buildPlanFinancialDigest(params: {
     amountCents: t.amount_cents,
     date: t.date,
     status: t.status,
+    isCltPayrollLoan: t.is_clt_payroll_loan,
+    installmentTotal: t.installment_total,
   }));
 
   const holidayInputs = params.holidays.map((h) => ({
@@ -183,31 +266,54 @@ export function buildPlanFinancialDigest(params: {
     customHolidays: holidayInputs,
   });
 
-  const forecast = calculateMonthlyForecast({
+  // Projeção de 12 meses (usamos os 6 primeiros para forecast6m e todos para monthlyBreakdown)
+  const forecast12m = calculateMonthlyForecast({
     initialBalanceCents: params.plan.initial_balance_cents,
     initialBalanceDate: params.plan.initial_balance_date,
     startMonth: currentMonth,
-    endMonth: addYearMonths(currentMonth, 5),
+    endMonth: addYearMonths(currentMonth, 11),
     schedules: scheduleInputs,
     manualEvents: eventInputs,
-    transactions: params.transactions.map((t) => ({
-      id: t.id,
-      type: t.type,
-      amountCents: t.amount_cents,
-      date: t.date,
-      status: t.status,
-      installmentTotal: t.installment_total,
-    })),
+    transactions: txInputs,
     customHolidays: holidayInputs,
   });
+
+  const first6Months = forecast12m.months.slice(0, 6);
+  const negativeMonths6m = first6Months.filter((m) => m.closingBalanceCents < 0);
+  const lowestBalance6m = first6Months.reduce<(typeof first6Months)[number] | null>(
+    (lowest, cur) =>
+      !lowest || cur.closingBalanceCents < lowest.closingBalanceCents
+        ? cur
+        : lowest,
+    null,
+  );
+  const finalBalance6m =
+    first6Months.at(-1)?.closingBalanceCents ?? params.plan.initial_balance_cents;
+
+  // Entradas automáticas do mês atual (salário + 13º + férias + extras)
+  const currentMonthPayEvents = buildEffectivePayEvents(
+    scheduleInputs,
+    eventInputs,
+    [parseYearMonth(currentMonth)],
+    holidayInputs,
+  );
+  const autoIncomeCurrentMonth = sumCents(
+    currentMonthPayEvents
+      .filter((ev) => ev.amountCents > 0)
+      .map((ev) => ev.amountCents),
+  );
 
   const monthTx = params.transactions.filter(
     (t) => t.date.slice(0, 7) === currentMonth,
   );
-  const incomeCents = sumCents(
+  const manualIncomeCents = sumCents(
     monthTx.filter((t) => t.type === "income").map((t) => t.amount_cents),
   );
-  const expenseTx = monthTx.filter((t) => t.type === "expense");
+  const incomeCents = manualIncomeCents + autoIncomeCurrentMonth;
+
+  const expenseTx = monthTx.filter(
+    (t) => t.type === "expense" && !t.is_clt_payroll_loan,
+  );
   const expenseCents = sumCents(expenseTx.map((t) => t.amount_cents));
   const savingsCents = sumCents(
     monthTx.filter((t) => t.type === "savings").map((t) => t.amount_cents),
@@ -275,6 +381,104 @@ export function buildPlanFinancialDigest(params: {
       exceeded: c.level === "exceeded",
     }));
 
+  // Monta breakdown mês a mês (12 meses) com as maiores despesas reais de cada mês
+  const monthlyBreakdown: DigestMonthSummary[] = forecast12m.months.map((m) => {
+    const mExpenses = params.transactions
+      .filter(
+        (t) =>
+          t.date.slice(0, 7) === m.month &&
+          t.type === "expense" &&
+          !t.is_clt_payroll_loan,
+      )
+      .sort((a, b) => b.amount_cents - a.amount_cents)
+      .slice(0, 8)
+      .map((t) => ({
+        description: t.description,
+        amountCents: t.amount_cents,
+        categoryName:
+          (t.category_id ? categoryNameById.get(t.category_id) : null) ??
+          "Sem categoria",
+        isMandatory: t.is_mandatory,
+        date: t.date,
+        installmentLabel:
+          t.installment_number && t.installment_total
+            ? `${t.installment_number}/${t.installment_total}`
+            : null,
+      }));
+
+    return {
+      month: m.month,
+      openingBalanceCents: m.openingBalanceCents,
+      payInflowsCents: m.payInflowsCents,
+      otherInflowsCents: m.txInflowsCents,
+      totalOutflowsCents: m.totalExpensesCents,
+      savingsCents: m.totalSavingsCents,
+      netMonthCents: m.netChangeCents,
+      closingBalanceCents: m.closingBalanceCents,
+      topExpenses: mExpenses,
+    };
+  });
+
+  // Agrupa maiores despesas nos próximos 6 meses (currentMonth .. +5)
+  const horizonEnd6m = addYearMonths(currentMonth, 5);
+  const groupedHorizon = new Map<
+    string,
+    {
+      description: string;
+      categoryName: string;
+      isMandatory: boolean;
+      totalCents: Cents;
+      occurrences: number;
+      months: Set<string>;
+    }
+  >();
+
+  for (const tx of params.transactions) {
+    if (tx.type !== "expense" || tx.is_clt_payroll_loan) continue;
+    const ym = tx.date.slice(0, 7);
+    if (ym < currentMonth || ym > horizonEnd6m) continue;
+    const key = stripAccents(tx.description).replace(/\s*\(\d+\/\d+\)\s*/g, "").trim();
+    const existing = groupedHorizon.get(key);
+    const catName =
+      (tx.category_id ? categoryNameById.get(tx.category_id) : null) ??
+      "Sem categoria";
+    if (existing) {
+      existing.totalCents += tx.amount_cents;
+      existing.occurrences += 1;
+      existing.months.add(ym);
+      if (!tx.is_mandatory) existing.isMandatory = false;
+    } else {
+      groupedHorizon.set(key, {
+        description: tx.description.replace(/\s*\(\d+\/\d+\)\s*$/g, "").trim(),
+        categoryName: catName,
+        isMandatory: tx.is_mandatory,
+        totalCents: tx.amount_cents,
+        occurrences: 1,
+        months: new Set([ym]),
+      });
+    }
+  }
+
+  const topExpensesInHorizon: DigestRecurringExpenseSummary[] = Array.from(
+    groupedHorizon.values(),
+  )
+    .map((item) => {
+      const monthsArr = Array.from(item.months).sort();
+      return {
+        description: item.description,
+        categoryName: item.categoryName,
+        isMandatory: item.isMandatory,
+        totalCents: item.totalCents,
+        monthlyAvgCents: Math.round(
+          item.totalCents / Math.max(1, monthsArr.length),
+        ),
+        occurrences: item.occurrences,
+        months: monthsArr,
+      };
+    })
+    .sort((a, b) => b.totalCents - a.totalCents)
+    .slice(0, 12);
+
   // Sugestões concretas de economia com valores reais em centavos
   const savingsSuggestions: SavingsSuggestion[] = [];
 
@@ -294,14 +498,14 @@ export function buildPlanFinancialDigest(params: {
     }
   }
 
-  // Redução de 15% nas 2 maiores categorias com gastos não obrigatórios
+  // Redução de 15% nas 2 maiores categorias com gastos não obrigatórios no mês atual
   const discretionaryTop = Array.from(discretionaryByCat.entries())
     .sort((a, b) => b[1] - a[1])
     .slice(0, 2);
 
   for (const [catId, discCents] of discretionaryTop) {
     const save15 = Math.round(discCents * 0.15);
-    if (save15 < 1000) continue; // ignora valores abaixo de R$ 10
+    if (save15 < 1000) continue;
     const catName =
       params.categories.find((c) => c.id === catId)?.name ?? "Categoria";
     savingsSuggestions.push({
@@ -314,23 +518,77 @@ export function buildPlanFinancialDigest(params: {
     });
   }
 
-  if (forecast.negativeMonths.length > 0 && forecast.lowestBalanceMonth) {
-    const deficit = Math.abs(forecast.lowestBalanceMonth.closingBalanceCents);
+  // Se o usuário marcou quase tudo como obrigatório, sugere foco nas maiores contas variáveis/cartões do horizonte
+  if (savingsSuggestions.length < 2 && topExpensesInHorizon.length > 0) {
+    const cardOrVariable = topExpensesInHorizon.filter((item) => {
+      const catNorm = stripAccents(item.categoryName);
+      return (
+        !item.isMandatory ||
+        catNorm.includes("cartao") ||
+        catNorm.includes("lazer") ||
+        catNorm.includes("alimenta") ||
+        catNorm.includes("outros")
+      );
+    });
+    for (const item of cardOrVariable.slice(0, 2)) {
+      const trim20 = Math.round(item.monthlyAvgCents * 0.2);
+      if (trim20 < 1000) continue;
+      savingsSuggestions.push({
+        id: `horizon-${stripAccents(item.description).slice(0, 20)}`,
+        title: `Segurar gastos em "${item.description}" (${item.categoryName})`,
+        rationale: `"${item.description}" soma ${formatCentsToBrl(item.totalCents)} nos próximos meses (média de ${formatCentsToBrl(item.monthlyAvgCents)}/mês). Reduzir 20% ou evitar novas compras aí libera cerca de ${formatCentsToBrl(trim20)}/mês.`,
+        monthlySavingsCents: trim20,
+        sixMonthSavingsCents: trim20 * 6,
+      });
+    }
+  }
+
+  if (negativeMonths6m.length > 0 && lowestBalance6m && lowestBalance6m.closingBalanceCents < 0) {
+    const deficit = Math.abs(lowestBalance6m.closingBalanceCents);
     const monthsUntil = Math.max(
       1,
-      forecast.months.findIndex(
-        (m) => m.month === forecast.lowestBalanceMonth?.month,
-      ) + 1,
+      first6Months.findIndex((m) => m.month === lowestBalance6m.month) + 1,
     );
     const monthlyAdjust = Math.ceil(deficit / monthsUntil);
     savingsSuggestions.push({
       id: "cover-deficit",
-      title: `Zerar saldo negativo previsto em ${forecast.lowestBalanceMonth.month}`,
-      rationale: `A projeção indica saldo de ${formatCentsToBrl(forecast.lowestBalanceMonth.closingBalanceCents)} em ${forecast.lowestBalanceMonth.month}. Economizar ou reforçar a renda em ${formatCentsToBrl(monthlyAdjust)}/mês evita ficar no vermelho.`,
+      title: `Zerar saldo negativo previsto em ${formatYmBr(lowestBalance6m.month)}`,
+      rationale: `A projeção indica saldo de ${formatCentsToBrl(lowestBalance6m.closingBalanceCents)} em ${formatYmBr(lowestBalance6m.month)}. Economizar ou reforçar a renda em ${formatCentsToBrl(monthlyAdjust)}/mês pelos próximos ${monthsUntil} mês(es) evita ficar no vermelho.`,
       monthlySavingsCents: monthlyAdjust,
       sixMonthSavingsCents: monthlyAdjust * 6,
     });
   }
+
+  const activeSchedules = scheduleInputs
+    .filter((s) => s.isActive)
+    .map((s) => {
+      const currentResolved = resolveScheduleAmountsForMonth(s, currentMonth);
+      return {
+        name: s.name,
+        frequency: s.frequency,
+        currentMonthNetCents: currentResolved.monthlyNetCents,
+        loans: (s.cltLoans ?? []).map((l) => ({
+          label: l.label,
+          totalCents: l.totalCents,
+          startMonth: l.startMonth,
+          endMonth: l.endMonth,
+        })),
+        salaryAdjustments: (s.salaryAdjustments ?? []).map((a) => ({
+          label: a.label,
+          effectiveMonth: a.effectiveMonth,
+          netBeforeLoansCents: a.netBeforeLoansCents,
+        })),
+      };
+    });
+
+  const activeGoals = params.goals
+    .filter((g) => g.status === "active")
+    .map((g) => ({
+      name: g.name,
+      targetCents: g.target_cents,
+      currentCents: g.current_cents,
+      monthlyContributionCents: g.monthly_contribution_cents,
+    }));
 
   return {
     planId: params.plan.id,
@@ -357,22 +615,27 @@ export function buildPlanFinancialDigest(params: {
       discretionaryExpenseCents,
       pendingBillsCents,
     },
-    topExpenseCategories: catDetails.slice(0, 6),
+    topExpenseCategories: catDetails.slice(0, 8),
     budgetAlerts,
     forecast6m: {
-      negativeMonths: forecast.negativeMonths.map((m) => ({
+      negativeMonths: negativeMonths6m.map((m) => ({
         month: m.month,
         closingBalanceCents: m.closingBalanceCents,
       })),
-      lowestBalanceMonth: forecast.lowestBalanceMonth
-        ? {
-            month: forecast.lowestBalanceMonth.month,
-            closingBalanceCents: forecast.lowestBalanceMonth.closingBalanceCents,
-          }
-        : null,
-      finalBalanceCents: forecast.finalBalanceCents,
+      lowestBalanceMonth:
+        lowestBalance6m && lowestBalance6m.closingBalanceCents < 0
+          ? {
+              month: lowestBalance6m.month,
+              closingBalanceCents: lowestBalance6m.closingBalanceCents,
+            }
+          : null,
+      finalBalanceCents: finalBalance6m,
     },
-    activeGoalsCount: params.goals.filter((g) => g.status === "active").length,
+    monthlyBreakdown,
+    topExpensesInHorizon,
+    activeSchedules,
+    activeGoals,
+    activeGoalsCount: activeGoals.length,
     savingsSuggestions: savingsSuggestions.slice(0, 4),
   };
 }

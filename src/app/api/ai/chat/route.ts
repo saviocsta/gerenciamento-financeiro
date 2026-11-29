@@ -203,6 +203,10 @@ export async function POST(request: NextRequest) {
       userMessage: parsed.data.message,
       digest,
       proposedAction,
+      oidcToken:
+        request.headers.get("x-vercel-oidc-token") ??
+        process.env.VERCEL_OIDC_TOKEN ??
+        null,
       history: (recentMsgs ?? []).map((m) => ({
         role: m.role,
         content: m.content,

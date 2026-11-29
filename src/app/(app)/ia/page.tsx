@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AiHub } from "@/components/ai/ai-hub";
@@ -78,6 +79,9 @@ export default async function IaPage() {
     goals: goalsData.goals,
   });
 
+  const reqHeaders = await headers();
+  const oidcToken = reqHeaders.get("x-vercel-oidc-token");
+
   return (
     <AiHub
       plan={context.activePlan}
@@ -85,7 +89,7 @@ export default async function IaPage() {
       initialMessages={messages ?? []}
       categories={financial.categories}
       learnedRules={rules ?? []}
-      mode={getConfiguredAiMode()}
+      mode={getConfiguredAiMode(oidcToken)}
       usage={{
         used: usageRow?.request_count ?? 0,
         limit: getAiMonthlyLimit(),
