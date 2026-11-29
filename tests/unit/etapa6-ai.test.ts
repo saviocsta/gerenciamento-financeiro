@@ -9,7 +9,10 @@ import {
   extractPatternFromDescription,
   suggestCategoryForDescription,
 } from "@/lib/ai/categorizer";
-import { generateAiAssistantReply } from "@/lib/ai/provider";
+import {
+  extractTargetMonthFromQuestion,
+  generateAiAssistantReply,
+} from "@/lib/ai/provider";
 import type { CategoryRow, PlanRow, TransactionRow } from "@/lib/supabase/types";
 
 const mockPlan: PlanRow = {
@@ -220,5 +223,65 @@ describe("Etapa 6 — Inteligência Artificial determinística, segurança e cat
       categoryId: "cat-leisure",
       source: "learned",
     });
+  });
+
+  it("interpreta meses/períodos em português e responde citando gastos reais do intervalo pedido", async () => {
+    expect(
+      extractTargetMonthFromQuestion(
+        "onde eu posso economizar ate o mes de marco de 2027",
+        "2026-11",
+      ),
+    ).toEqual({ targetMonth: "2027-03", isRangeUntil: true });
+
+    const futureTx: TransactionRow[] = [
+      ...mockTransactions,
+      {
+        ...mockTransactions[0]!,
+        id: "tx-moto-dec",
+        description: "Parcela da moto",
+        amount_cents: 78000,
+        date: "2026-12-11",
+        is_mandatory: true,
+      },
+      {
+        ...mockTransactions[1]!,
+        id: "tx-picpay-jan",
+        description: "pic pay",
+        amount_cents: 30347,
+        date: "2027-01-15",
+        is_mandatory: false,
+      },
+    ];
+
+    const digest = buildPlanFinancialDigest({
+      plan: mockPlan,
+      todayIso: "2026-11-15",
+      schedules: [],
+      payEvents: [],
+      holidays: [],
+      categories: mockCategories,
+      transactions: futureTx,
+      goals: [],
+    });
+
+    const replyMonth = await generateAiAssistantReply({
+      userMessage: "Onde posso economizar neste mês?",
+      digest,
+      proposedAction: null,
+      history: [],
+    });
+
+    const replyUntilMarch = await generateAiAssistantReply({
+      userMessage: "onde eu posso economizar ate o mes de marco de 2027",
+      digest,
+      proposedAction: null,
+      history: [],
+    });
+
+    // As duas perguntas produzem análises distintas e reais
+    expect(replyMonth.content).not.toBe(replyUntilMarch.content);
+    expect(replyUntilMarch.content).toContain("mar/2027");
+    expect(replyUntilMarch.content).toContain("Parcela da moto");
+    expect(replyUntilMarch.content).toContain("pic pay");
   });
 });
