@@ -30,6 +30,21 @@ export interface CltLoanItem {
   endMonth: string | null;
 }
 
+export interface SalaryAdjustmentItem {
+  id: string;
+  label: string;
+  /** Mês/ano (AAAA-MM) a partir do qual o novo salário entra em vigor permanentemente */
+  effectiveMonth: string;
+  /** Novo salário bruto (se CLT) ou novo salário líquido (se não CLT) */
+  grossSalaryCents: Cents;
+  /** Salário líquido mensal antes de empréstimos CLT */
+  netBeforeLoansCents: Cents;
+  /** 1ª quinzena antes de empréstimos CLT (quando frequency === "biweekly") */
+  q1NetBeforeLoansCents: Cents | null;
+  /** 2ª quinzena antes de empréstimos CLT (quando frequency === "biweekly") */
+  q2NetBeforeLoansCents: Cents | null;
+}
+
 export interface CltSalaryInput {
   grossSalaryCents: Cents;
   isClt: boolean;
@@ -214,6 +229,130 @@ export function sumActiveCltLoansForMonth(
   }
 
   return { totalCents, q1Cents, q2Cents, activeLoans };
+}
+
+/**
+ * Normaliza a lista de aumentos/alterações salariais vindos de JSONB,
+ * ordenados por mês de vigência crescente.
+ */
+export function parseSalaryAdjustmentsJson(raw: unknown): SalaryAdjustmentItem[] {
+  const result: SalaryAdjustmentItem[] = [];
+  if (!Array.isArray(raw)) return result;
+
+  for (let idx = 0; idx < raw.length && result.length < 30; idx += 1) {
+    const item = raw[idx];
+    if (!item || typeof item !== "object") continue;
+    const obj = item as Record<string, unknown>;
+
+    const effectiveMonth =
+      typeof obj.effectiveMonth === "string" && YM_REGEX.test(obj.effectiveMonth.trim())
+        ? obj.effectiveMonth.trim()
+        : null;
+    if (!effectiveMonth) continue;
+
+    const grossSalaryCents =
+      typeof obj.grossSalaryCents === "number" &&
+      Number.isSafeInteger(obj.grossSalaryCents) &&
+      obj.grossSalaryCents > 0
+        ? obj.grossSalaryCents
+        : 0;
+    if (grossSalaryCents <= 0) continue;
+
+    const netBeforeLoansCents =
+      typeof obj.netBeforeLoansCents === "number" &&
+      Number.isSafeInteger(obj.netBeforeLoansCents) &&
+      obj.netBeforeLoansCents >= 0
+        ? obj.netBeforeLoansCents
+        : grossSalaryCents;
+
+    const q1NetBeforeLoansCents =
+      typeof obj.q1NetBeforeLoansCents === "number" &&
+      Number.isSafeInteger(obj.q1NetBeforeLoansCents) &&
+      obj.q1NetBeforeLoansCents >= 0
+        ? obj.q1NetBeforeLoansCents
+        : null;
+
+    const q2NetBeforeLoansCents =
+      typeof obj.q2NetBeforeLoansCents === "number" &&
+      Number.isSafeInteger(obj.q2NetBeforeLoansCents) &&
+      obj.q2NetBeforeLoansCents >= 0
+        ? obj.q2NetBeforeLoansCents
+        : null;
+
+    const idRaw = typeof obj.id === "string" ? obj.id.trim() : "";
+    const labelRaw = typeof obj.label === "string" ? obj.label.trim() : "";
+
+    result.push({
+      id: idRaw || `adj-${idx + 1}`,
+      label: (labelRaw || "Aumento de salário").slice(0, 80),
+      effectiveMonth,
+      grossSalaryCents: assertSafeCents(grossSalaryCents),
+      netBeforeLoansCents: assertSafeCents(netBeforeLoansCents),
+      q1NetBeforeLoansCents:
+        q1NetBeforeLoansCents !== null ? assertSafeCents(q1NetBeforeLoansCents) : null,
+      q2NetBeforeLoansCents:
+        q2NetBeforeLoansCents !== null ? assertSafeCents(q2NetBeforeLoansCents) : null,
+    });
+  }
+
+  return result.sort((a, b) => a.effectiveMonth.localeCompare(b.effectiveMonth));
+}
+
+/**
+ * Calcula determinísticamente o líquido (antes de empréstimos CLT) de um
+ * aumento/alteração salarial futura.
+ */
+export function computeSalaryAdjustmentItem(params: {
+  id: string;
+  label: string;
+  effectiveMonth: string;
+  grossSalaryCents: Cents;
+  isClt: boolean;
+  dependentsCount?: number;
+  companyDiscounts?: readonly CompanyDiscountItem[];
+  frequency?: "monthly" | "biweekly" | "weekly" | "custom";
+  q1AdvancePct?: number;
+}): SalaryAdjustmentItem {
+  const calc = calculateCltNetSalary({
+    grossSalaryCents: params.grossSalaryCents,
+    isClt: params.isClt,
+    dependentsCount: params.dependentsCount ?? 0,
+    companyDiscounts: params.companyDiscounts ?? [],
+    hasCltLoan: false,
+    frequency: params.frequency ?? "monthly",
+    q1AdvancePct: params.q1AdvancePct,
+  });
+
+  return {
+    id: params.id,
+    label: params.label.trim().slice(0, 80) || "Aumento de salário",
+    effectiveMonth: params.effectiveMonth,
+    grossSalaryCents: calc.grossSalaryCents,
+    netBeforeLoansCents: calc.netBeforeLoansCents,
+    q1NetBeforeLoansCents: calc.q1NetCents,
+    q2NetBeforeLoansCents: calc.q2NetCents,
+  };
+}
+
+/**
+ * Retorna a alteração salarial mais recente já em vigor no mês de referência (AAAA-MM).
+ */
+export function getEffectiveSalaryAdjustmentForMonth(
+  adjustments: readonly SalaryAdjustmentItem[],
+  refMonth: string | null | undefined,
+): SalaryAdjustmentItem | null {
+  if (!refMonth || !YM_REGEX.test(refMonth) || adjustments.length === 0) {
+    return null;
+  }
+  let active: SalaryAdjustmentItem | null = null;
+  for (const adj of adjustments) {
+    if (YM_REGEX.test(adj.effectiveMonth) && adj.effectiveMonth <= refMonth) {
+      if (!active || adj.effectiveMonth >= active.effectiveMonth) {
+        active = adj;
+      }
+    }
+  }
+  return active;
 }
 
 // Tabela progressiva INSS CLT (valores oficiais 2025/2026 em centavos)

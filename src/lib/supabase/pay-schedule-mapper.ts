@@ -1,4 +1,7 @@
-import { parseCltLoansJson } from "@/lib/finance/clt-salary";
+import {
+  parseCltLoansJson,
+  parseSalaryAdjustmentsJson,
+} from "@/lib/finance/clt-salary";
 import type { ResolvedPayScheduleInput } from "@/lib/finance/pay-cycles";
 import type { PayScheduleRow } from "@/lib/supabase/types";
 
@@ -13,6 +16,8 @@ export function mapPayScheduleRowToResolved(
     cltLoanEndMonth: s.clt_loan_end_month,
     scheduleId: s.id,
   });
+
+  const salaryAdjustments = parseSalaryAdjustmentsJson(s.salary_adjustments);
 
   return {
     id: s.id,
@@ -33,6 +38,7 @@ export function mapPayScheduleRowToResolved(
     cltLoanQ1Cents: s.clt_loan_q1_cents,
     cltLoanQ2Cents: s.clt_loan_q2_cents,
     cltLoans,
+    salaryAdjustments,
     isActive: s.is_active,
     effectiveFrom: s.effective_from,
     effectiveTo: s.effective_to,

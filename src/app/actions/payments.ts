@@ -4,11 +4,14 @@ import { revalidatePath } from "next/cache";
 import type { ActionResult } from "@/app/actions/auth";
 import {
   calculateCltNetSalary,
+  computeSalaryAdjustmentItem,
   parseCltLoansJson,
   type CltLoanItem,
   type CompanyDiscountItem,
+  type SalaryAdjustmentItem,
 } from "@/lib/finance/clt-salary";
 import { todayIsoInSaoPaulo } from "@/lib/finance/dates";
+import { addYearMonths } from "@/lib/finance/forecast";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { Json } from "@/lib/supabase/types";
 import {
@@ -48,6 +51,7 @@ export async function createPayScheduleAction(
     companyDiscountsRaw: formData.get("companyDiscountsRaw") ?? "[]",
     hasCltLoan: formData.get("hasCltLoan") === "on",
     cltLoansRaw: formData.get("cltLoansRaw") ?? "[]",
+    salaryAdjustmentsRaw: formData.get("salaryAdjustmentsRaw") ?? "[]",
     cltLoanTotalCents: formData.get("cltLoanTotal") ?? "0",
     cltLoanQ1Cents: formData.get("cltLoanQ1") ?? "0",
     cltLoanQ2Cents: formData.get("cltLoanQ2") ?? "0",
@@ -170,6 +174,54 @@ export async function createPayScheduleAction(
             .at(-1) ?? null
         : null;
 
+  const salaryAdjustments: SalaryAdjustmentItem[] = [];
+  try {
+    const rawAdj = JSON.parse(parsed.data.salaryAdjustmentsRaw);
+    if (Array.isArray(rawAdj)) {
+      for (let idx = 0; idx < rawAdj.length && salaryAdjustments.length < 30; idx += 1) {
+        const item = rawAdj[idx];
+        if (!item || typeof item !== "object") continue;
+        const obj = item as Record<string, unknown>;
+        const effectiveMonth =
+          typeof obj.effectiveMonth === "string" &&
+          /^\d{4}-\d{2}$/.test(obj.effectiveMonth.trim())
+            ? obj.effectiveMonth.trim()
+            : null;
+        const adjGrossCents =
+          typeof obj.grossSalaryCents === "number" &&
+          Number.isSafeInteger(obj.grossSalaryCents) &&
+          obj.grossSalaryCents > 0
+            ? obj.grossSalaryCents
+            : 0;
+        if (!effectiveMonth || adjGrossCents <= 0) continue;
+        salaryAdjustments.push(
+          computeSalaryAdjustmentItem({
+            id:
+              typeof obj.id === "string" && obj.id.trim()
+                ? obj.id.trim()
+                : `adj-${idx + 1}`,
+            label:
+              typeof obj.label === "string" && obj.label.trim()
+                ? obj.label.trim()
+                : "Aumento de salário",
+            effectiveMonth,
+            grossSalaryCents: adjGrossCents,
+            isClt: parsed.data.isClt,
+            dependentsCount: parsed.data.dependentsCount,
+            companyDiscounts,
+            frequency: parsed.data.frequency,
+            q1AdvancePct: parsed.data.q1AdvancePct,
+          }),
+        );
+      }
+      salaryAdjustments.sort((a, b) =>
+        a.effectiveMonth.localeCompare(b.effectiveMonth),
+      );
+    }
+  } catch {
+    // ignora JSON inválido
+  }
+
   try {
     const supabase = await createSupabaseServerClient();
     const {
@@ -196,6 +248,7 @@ export async function createPayScheduleAction(
       company_discounts: companyDiscounts as unknown as Json,
       has_clt_loan: hasAnyLoan,
       clt_loans: cltLoans as unknown as Json,
+      salary_adjustments: salaryAdjustments as unknown as Json,
       clt_loan_total_cents: breakdown ? breakdown.cltLoanTotalCents : 0,
       clt_loan_q1_cents: breakdown ? breakdown.cltLoanQ1Cents : 0,
       clt_loan_q2_cents: breakdown ? breakdown.cltLoanQ2Cents : 0,
@@ -314,6 +367,7 @@ export async function createPayEventAction(
     amountCents: eventType === "no_salary" ? "0" : (formData.get("amount") ?? "0"),
     status: formData.get("status") ?? "expected",
     notes: formData.get("notes") ?? "",
+    skipNextMonthSalary: formData.get("skipNextMonthSalary") === "on",
   });
 
   if (!parsed.success) {
@@ -354,8 +408,58 @@ export async function createPayEventAction(
       return { ok: false, message: "Não foi possível registrar o evento." };
     }
 
+    let extraNotice = "";
+    if (
+      parsed.data.eventType === "vacation" &&
+      parsed.data.skipNextMonthSalary
+    ) {
+      const nextMonth = addYearMonths(parsed.data.referenceMonth, 1);
+      const refBr = parsed.data.referenceMonth.split("-").reverse().join("/");
+      const nextBr = nextMonth.split("-").reverse().join("/");
+
+      // Evita duplicar "no_salary" se já houver um para o mesmo mês e regra
+      let existingQuery = supabase
+        .from("pay_events")
+        .select("id")
+        .eq("user_id", user.id)
+        .eq("plan_id", parsed.data.planId)
+        .eq("reference_month", nextMonth)
+        .eq("event_type", "no_salary");
+
+      if (parsed.data.payScheduleId) {
+        existingQuery = existingQuery.eq(
+          "pay_schedule_id",
+          parsed.data.payScheduleId,
+        );
+      } else {
+        existingQuery = existingQuery.is("pay_schedule_id", null);
+      }
+
+      const { data: existingNoSalary } = await existingQuery.limit(1);
+
+      if (!existingNoSalary || existingNoSalary.length === 0) {
+        await supabase.from("pay_events").insert({
+          user_id: user.id,
+          plan_id: parsed.data.planId,
+          pay_schedule_id: parsed.data.payScheduleId ?? null,
+          reference_month: nextMonth,
+          event_type: "no_salary",
+          label: `Sem salário (férias recebidas em ${refBr})`,
+          scheduled_date: `${nextMonth}-01`,
+          adjusted_date: `${nextMonth}-01`,
+          amount_cents: 0,
+          status: "expected",
+          notes: `Gerado automaticamente pela regra de férias ("${parsed.data.label}").`,
+        });
+      }
+      extraNotice = ` O salário de ${nextBr} foi zerado automaticamente (regra de férias).`;
+    }
+
     revalidatePaymentRoutes();
-    return { ok: true, message: `Evento "${parsed.data.label}" registrado.` };
+    return {
+      ok: true,
+      message: `Evento "${parsed.data.label}" registrado.${extraNotice}`,
+    };
   } catch (error) {
     return {
       ok: false,

@@ -94,6 +94,7 @@ export const payScheduleSchema = z.object({
   companyDiscountsRaw: z.string().optional().default("[]"),
   hasCltLoan: z.boolean().optional().default(false),
   cltLoansRaw: z.string().optional().default("[]"),
+  salaryAdjustmentsRaw: z.string().optional().default("[]"),
   cltLoanTotalCents: nonNegativeBrlCents.optional().default(0),
   cltLoanQ1Cents: nonNegativeBrlCents.optional().default(0),
   cltLoanQ2Cents: nonNegativeBrlCents.optional().default(0),
@@ -128,6 +129,7 @@ export const payEventSchema = z.object({
   amountCents: nonNegativeBrlCents,
   status: z.enum(["expected", "received"]).default("expected"),
   notes: z.string().trim().max(300).optional().default(""),
+  skipNextMonthSalary: z.boolean().optional().default(false),
 });
 
 export const categorySchema = z.object({

@@ -35,7 +35,10 @@ import {
 } from "@/app/actions/planning";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { CustomSelect } from "@/components/ui/custom-select";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
+import { MonthPicker } from "@/components/ui/month-picker";
 import {
   dayOfWeekUtc,
   daysInMonth,
@@ -492,16 +495,18 @@ export function PlanningHub({
             ))}
 
             {horizon === "custom" && (
-              <input
-                type="month"
-                aria-label="Mês final da previsão"
+              <MonthPicker
+                ariaLabel="Mês final da previsão"
+                size="sm"
+                allowClear={false}
+                referenceTodayYm={currentMonth}
                 value={customEndMonth}
-                onChange={(e) => {
-                  if (/^\d{4}-\d{2}$/.test(e.target.value)) {
-                    setCustomEndMonth(e.target.value);
+                onChange={(val) => {
+                  if (/^\d{4}-\d{2}$/.test(val)) {
+                    setCustomEndMonth(val);
                   }
                 }}
-                className="min-h-9 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-2.5 text-xs text-[var(--fg)]"
+                className="w-48"
               />
             )}
           </div>
@@ -642,12 +647,13 @@ export function PlanningHub({
                 value={simOneTimeAmount}
                 onChange={(e) => setSimOneTimeAmount(e.target.value)}
               />
-              <Input
+              <MonthPicker
                 name="simOneTimeMonth"
-                type="month"
                 label="Mês do gasto pontual"
+                allowClear={false}
+                referenceTodayYm={currentMonth}
                 value={simOneTimeMonth}
-                onChange={(e) => setSimOneTimeMonth(e.target.value)}
+                onChange={setSimOneTimeMonth}
               />
               <Input
                 name="simInstAmount"
@@ -891,16 +897,19 @@ export function PlanningHub({
             <h2 className="text-sm font-bold text-[var(--fg)]">
               Edição rápida em planilha ({viewMonth})
             </h2>
-            <input
-              type="month"
-              aria-label="Mês da tabela editável"
+            <MonthPicker
+              ariaLabel="Mês da tabela editável"
+              size="sm"
+              allowClear={false}
+              align="right"
+              referenceTodayYm={currentMonth}
               value={viewMonth}
-              onChange={(e) => {
-                if (/^\d{4}-\d{2}$/.test(e.target.value)) {
-                  setViewMonth(e.target.value);
+              onChange={(val) => {
+                if (/^\d{4}-\d{2}$/.test(val)) {
+                  setViewMonth(val);
                 }
               }}
-              className="min-h-9 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-2.5 text-xs text-[var(--fg)]"
+              className="w-48"
             />
           </div>
 
@@ -1063,23 +1072,16 @@ export function PlanningHub({
                   placeholder="2.400,00"
                   required
                 />
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="inst-mode"
-                    className="block text-sm font-medium text-[var(--fg)]"
-                  >
-                    Valor informado é
-                  </label>
-                  <select
-                    id="inst-mode"
-                    name="amountMode"
-                    defaultValue="total"
-                    className="block min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--fg)]"
-                  >
-                    <option value="total">Total da compra</option>
-                    <option value="per_installment">Valor por parcela</option>
-                  </select>
-                </div>
+                <CustomSelect
+                  id="inst-mode"
+                  name="amountMode"
+                  label="Valor informado é"
+                  defaultValue="total"
+                  options={[
+                    { value: "total", label: "Total da compra" },
+                    { value: "per_installment", label: "Valor por parcela" },
+                  ]}
+                />
                 <Input
                   name="installmentsCount"
                   type="number"
@@ -1092,56 +1094,44 @@ export function PlanningHub({
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
-                <Input
+                <DatePicker
                   name="startDate"
-                  type="date"
                   defaultValue={todayIso}
                   label="Data da 1ª parcela"
                   required
                 />
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="inst-cat"
-                    className="block text-sm font-medium text-[var(--fg)]"
-                  >
-                    Categoria
-                  </label>
-                  <select
-                    id="inst-cat"
-                    name="categoryId"
-                    className="block min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--fg)]"
-                  >
-                    <option value="">Sem categoria</option>
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <CustomSelect
+                  id="inst-cat"
+                  name="categoryId"
+                  label="Categoria"
+                  defaultValue=""
+                  align="right"
+                  options={[
+                    { value: "", label: "Sem categoria" },
+                    ...categories.map((c) => ({
+                      value: c.id,
+                      label: c.name,
+                      dotColor: c.color,
+                    })),
+                  ]}
+                />
               </div>
 
               {creditCards.length > 0 && (
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="inst-card"
-                    className="block text-sm font-medium text-[var(--fg)]"
-                  >
-                    Cartão de crédito (opcional)
-                  </label>
-                  <select
-                    id="inst-card"
-                    name="creditCardId"
-                    className="block min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--fg)]"
-                  >
-                    <option value="">Sem cartão</option>
-                    {creditCards.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <CustomSelect
+                  id="inst-card"
+                  name="creditCardId"
+                  label="Cartão de crédito (opcional)"
+                  defaultValue=""
+                  options={[
+                    { value: "", label: "Sem cartão" },
+                    ...creditCards.map((c) => ({
+                      value: c.id,
+                      label: c.name,
+                      dotColor: c.color,
+                    })),
+                  ]}
+                />
               )}
 
               <div className="flex flex-wrap gap-4 text-xs">
@@ -1206,7 +1196,11 @@ export function PlanningHub({
                   placeholder="500,00"
                 />
               </div>
-              <Input name="targetDate" type="date" label="Data alvo (opcional)" />
+              <DatePicker
+                name="targetDate"
+                label="Data alvo (opcional)"
+                placeholder="Selecionar data alvo..."
+              />
               <Button type="submit" fullWidth loading={isSavingGoal}>
                 Criar meta
               </Button>

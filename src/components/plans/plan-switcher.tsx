@@ -18,9 +18,14 @@ import { PlanBadge } from "./plan-icon";
 interface PlanSwitcherProps {
   activePlans: PlanRow[];
   activePlan: PlanRow | null;
+  fullWidth?: boolean;
 }
 
-export function PlanSwitcher({ activePlans, activePlan }: PlanSwitcherProps) {
+export function PlanSwitcher({
+  activePlans,
+  activePlan,
+  fullWidth = false,
+}: PlanSwitcherProps) {
   const [open, setOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -67,14 +72,16 @@ export function PlanSwitcher({ activePlans, activePlan }: PlanSwitcherProps) {
   }
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={containerRef} className={fullWidth ? "relative w-full" : "relative"}>
       <button
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label="Trocar planejamento ativo"
         onClick={() => setOpen((prev) => !prev)}
-        className="inline-flex min-h-10 max-w-[190px] items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-left text-xs font-semibold text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] sm:max-w-[240px] sm:text-sm"
+        className={`inline-flex min-h-10 items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg)]/80 px-2.5 py-1.5 text-left text-xs font-semibold text-[var(--fg)] transition-all hover:border-[var(--accent)]/60 hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] sm:text-sm ${
+          fullWidth ? "w-full" : "max-w-[165px] sm:max-w-[220px]"
+        }`}
       >
         {activePlan ? (
           <>
@@ -109,7 +116,9 @@ export function PlanSwitcher({ activePlans, activePlan }: PlanSwitcherProps) {
         <div
           role="listbox"
           aria-label="Lista de planejamentos ativos"
-          className="absolute right-0 z-40 mt-2 w-72 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-2 shadow-lg sm:left-0 sm:right-auto"
+          className={`absolute z-50 mt-2 w-72 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/98 p-2 shadow-xl shadow-black/15 backdrop-blur-xl dark:shadow-black/45 ${
+            fullWidth ? "left-0" : "right-0 sm:left-0 sm:right-auto"
+          }`}
         >
           <p className="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
             Trocar planejamento

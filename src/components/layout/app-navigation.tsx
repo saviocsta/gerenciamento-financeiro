@@ -6,19 +6,30 @@ import {
   FolderKanban,
   Home,
   ListChecks,
+  LogOut,
+  Menu,
   Sparkles,
   Tag,
   TrendingUp,
   UserCircle2,
+  X,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+import { signOutLocalAction } from "@/app/actions/auth";
+import { Logo } from "@/components/brand/logo";
+import { PlanSwitcher } from "@/components/plans/plan-switcher";
+import type { PlanRow } from "@/lib/supabase/types";
 
 export const APP_NAV_ITEMS = [
   {
     href: "/inicio",
     label: "Início",
     shortLabel: "Início",
+    group: "main",
+    iconColor: "text-teal-500",
+    iconBg: "bg-teal-500/12",
     description: "Resumo do saldo e quanto sobra por dia até o próximo salário",
     icon: Home,
   },
@@ -26,6 +37,9 @@ export const APP_NAV_ITEMS = [
     href: "/pagamentos",
     label: "Salário e Renda",
     shortLabel: "Salário",
+    group: "main",
+    iconColor: "text-emerald-500",
+    iconBg: "bg-emerald-500/12",
     description:
       "Cadastre o salário que você ganha por mês, dia útil, 13º, férias e renda extra",
     icon: Banknote,
@@ -34,6 +48,9 @@ export const APP_NAV_ITEMS = [
     href: "/lancamentos",
     label: "Gastos e Entradas",
     shortLabel: "Gastos",
+    group: "main",
+    iconColor: "text-sky-500",
+    iconBg: "bg-sky-500/12",
     description: "Registre despesas, contas fixas, compras e entradas extras",
     icon: ListChecks,
   },
@@ -41,6 +58,9 @@ export const APP_NAV_ITEMS = [
     href: "/planejar",
     label: "Previsão e Metas",
     shortLabel: "Previsão",
+    group: "main",
+    iconColor: "text-indigo-500",
+    iconBg: "bg-indigo-500/12",
     description: "Parcelamentos, previsão de saldo futuro, calendário e metas",
     icon: TrendingUp,
   },
@@ -48,6 +68,9 @@ export const APP_NAV_ITEMS = [
     href: "/categorias",
     label: "Categorias e Cartões",
     shortLabel: "Cartões",
+    group: "tools",
+    iconColor: "text-amber-500",
+    iconBg: "bg-amber-500/12",
     description: "Limites mensais por categoria e faturas dos cartões de crédito",
     icon: Tag,
   },
@@ -55,6 +78,9 @@ export const APP_NAV_ITEMS = [
     href: "/relatorios",
     label: "Relatórios e Planilhas",
     shortLabel: "Relat.",
+    group: "tools",
+    iconColor: "text-cyan-500",
+    iconBg: "bg-cyan-500/12",
     description: "Gráficos, importar planilhas/extratos (XLSX, CSV, OFX) e exportar",
     icon: BarChart3,
   },
@@ -62,6 +88,9 @@ export const APP_NAV_ITEMS = [
     href: "/ia",
     label: "Assistente IA",
     shortLabel: "IA",
+    group: "tools",
+    iconColor: "text-violet-500",
+    iconBg: "bg-violet-500/12",
     description: "Dicas de economia em R$, chat do planejamento e categorização",
     icon: Sparkles,
   },
@@ -69,6 +98,9 @@ export const APP_NAV_ITEMS = [
     href: "/planejamentos",
     label: "Meus Planos",
     shortLabel: "Planos",
+    group: "tools",
+    iconColor: "text-rose-500",
+    iconBg: "bg-rose-500/12",
     description: "Criar, duplicar, arquivar e comparar planejamentos separados",
     icon: FolderKanban,
   },
@@ -89,66 +121,401 @@ function isRouteActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-export function AppHeaderNavBar() {
-  const pathname = usePathname();
-
-  return (
-    <div className="border-t border-[var(--border)] bg-[var(--surface)]/95">
-      <nav
-        aria-label="Navegação principal do aplicativo"
-        className="mx-auto flex max-w-6xl items-center gap-1.5 overflow-x-auto px-4 py-2 sm:px-6 md:flex-wrap md:overflow-visible"
-      >
-        {APP_NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const active = isRouteActive(pathname, item.href);
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              title={item.description}
-              aria-current={active ? "page" : undefined}
-              className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-1.5 text-xs transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
-                active
-                  ? "border-2 border-[var(--accent)] bg-[var(--accent)]/12 font-bold text-[var(--fg)] shadow-xs"
-                  : "border border-transparent font-medium text-[var(--fg-muted)] hover:border-[var(--border)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
-              }`}
-            >
-              <Icon
-                className={`h-3.5 w-3.5 shrink-0 ${
-                  active ? "text-[var(--accent)]" : "text-[var(--fg-muted)]"
-                }`}
-                aria-hidden="true"
-              />
-              {item.label}
-            </Link>
-          );
-        })}
-      </nav>
-    </div>
-  );
+function getUserInitials(name: string, email: string): string {
+  const source = (name || email || "MB").trim();
+  const parts = source.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0]![0]}${parts[1]![0]}`.toUpperCase();
+  }
+  return source.slice(0, 2).toUpperCase();
 }
 
-export function AccountNavButton() {
+export interface AppShellNavProps {
+  userName: string;
+  userEmail: string;
+  activePlans: PlanRow[];
+  activePlan: PlanRow | null;
+}
+
+export function AppShellNavigation({
+  userName,
+  userEmail,
+  activePlans,
+  activePlan,
+}: AppShellNavProps) {
   const pathname = usePathname();
-  const active = isRouteActive(pathname, "/conta");
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  const initials = getUserInitials(userName, userEmail);
+  const displayName = userName.trim() || userEmail.split("@")[0] || "Usuário";
+  const currentNavItem = APP_NAV_ITEMS.find((item) =>
+    isRouteActive(pathname, item.href),
+  );
+  const currentPageLabel =
+    currentNavItem?.label ??
+    (isRouteActive(pathname, "/conta") ? "Minha Conta" : "Meu Bolso");
+
+  const mainItems = APP_NAV_ITEMS.filter((i) => i.group === "main");
+  const toolItems = APP_NAV_ITEMS.filter((i) => i.group === "tools");
+  const accountActive = isRouteActive(pathname, "/conta");
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    function handleKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setDrawerOpen(false);
+    }
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [drawerOpen]);
 
   return (
-    <Link
-      href="/conta"
-      aria-label="Perfil e segurança da conta"
-      aria-current={active ? "page" : undefined}
-      className={`inline-flex min-h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-xl px-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
-        active
-          ? "border-2 border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--fg)]"
-          : "border border-[var(--border)] bg-[var(--surface)] text-[var(--fg)] hover:bg-[var(--surface-muted)]"
-      }`}
-    >
-      <UserCircle2
-        className="h-4 w-4 shrink-0 text-[var(--accent)]"
-        aria-hidden="true"
-      />
-      <span className="ml-1.5 hidden sm:inline">Conta</span>
-    </Link>
+    <>
+      {/* SIDEBAR FIXA NO DESKTOP */}
+      <aside
+        aria-label="Barra lateral de navegação"
+        className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-xl lg:flex"
+      >
+        <div className="flex h-16 items-center justify-between border-b border-[var(--border)]/80 px-4">
+          <Logo href="/inicio" size="sm" />
+          <span className="rounded-full bg-[var(--accent)]/12 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--accent)]">
+            Finanças
+          </span>
+        </div>
+
+        <div className="border-b border-[var(--border)]/70 p-3">
+          <p className="mb-1.5 px-1 text-[10px] font-bold uppercase tracking-wider text-[var(--fg-muted)]">
+            Planejamento ativo
+          </p>
+          <PlanSwitcher
+            activePlans={activePlans}
+            activePlan={activePlan}
+            fullWidth
+          />
+        </div>
+
+        <nav
+          aria-label="Navegação principal do aplicativo"
+          className="flex-1 space-y-5 overflow-y-auto px-3 py-4"
+        >
+          <div>
+            <p className="mb-1.5 px-2.5 text-[10px] font-bold uppercase tracking-wider text-[var(--fg-muted)]">
+              Dia a dia
+            </p>
+            <ul className="space-y-1">
+              {mainItems.map((item) => {
+                const Icon = item.icon;
+                const active = isRouteActive(pathname, item.href);
+                return (
+                  <li key={item.href}>
+                    <Link
+                      href={item.href}
+                      title={item.description}
+                      aria-current={active ? "page" : undefined}
+                      className={`group flex min-h-10 items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                        active
+                          ? "border-2 border-[var(--accent)] bg-[var(--accent)]/12 font-bold text-[var(--fg)] shadow-xs"
+                          : "border border-transparent font-medium text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
+                      }`}
+                    >
+                      <span
+                        className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                          active
+                            ? "bg-[var(--accent)] text-[var(--accent-fg)]"
+                            : `${item.iconBg} ${item.iconColor}`
+                        }`}
+                      >
+                        <Icon className="h-4 w-4" aria-hidden="true" />
+                      </span>
+                      <span className="truncate">{item.label}</span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+
+          <div>
+            <p className="mb-1.5 px-2.5 text-[10px] font-bold uppercase tracking-wider text-[var(--fg-muted)]">
+              Ferramentas
+            </p>
+            <ul className="space-y-1">
+              {toolItems.map((item) => {
+                const Icon = item.icon;
+                const active = isRouteActive(pathname, item.href);
+                return (
+                  <li key={item.href}>
+                    <Link
+                      href={item.href}
+                      title={item.description}
+                      aria-current={active ? "page" : undefined}
+                      className={`group flex min-h-10 items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                        active
+                          ? "border-2 border-[var(--accent)] bg-[var(--accent)]/12 font-bold text-[var(--fg)] shadow-xs"
+                          : "border border-transparent font-medium text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
+                      }`}
+                    >
+                      <span
+                        className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                          active
+                            ? "bg-[var(--accent)] text-[var(--accent-fg)]"
+                            : `${item.iconBg} ${item.iconColor}`
+                        }`}
+                      >
+                        <Icon className="h-4 w-4" aria-hidden="true" />
+                      </span>
+                      <span className="truncate">{item.label}</span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        </nav>
+
+        <div className="border-t border-[var(--border)]/80 bg-[var(--bg)]/50 p-3">
+          <div className="flex items-center gap-2.5 rounded-xl px-1.5 py-1">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[var(--accent)] to-teal-700 text-xs font-extrabold text-white shadow-xs">
+              {initials}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-bold text-[var(--fg)]">
+                {displayName}
+              </p>
+              <p className="truncate text-[11px] text-[var(--fg-muted)]">
+                {userEmail}
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-2.5 grid grid-cols-2 gap-1.5">
+            <Link
+              href="/conta"
+              aria-current={accountActive ? "page" : undefined}
+              className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition-colors ${
+                accountActive
+                  ? "border-2 border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--fg)]"
+                  : "border border-[var(--border)] bg-[var(--surface)] text-[var(--fg)] hover:bg-[var(--surface-muted)]"
+              }`}
+            >
+              <UserCircle2 className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
+              Conta
+            </Link>
+
+            <form action={signOutLocalAction}>
+              <button
+                type="submit"
+                aria-label="Sair da conta"
+                className="inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--fg)] transition-colors hover:border-[var(--danger)]/40 hover:text-[var(--danger)]"
+              >
+                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                Sair
+              </button>
+            </form>
+          </div>
+        </div>
+      </aside>
+
+      {/* TOPBAR COMPACTA NO MOBILE (ABRE DRAWER ESTILO TELEGRAM) */}
+      <header className="sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--surface)]/92 backdrop-blur-xl lg:hidden">
+        <div className="flex h-14 items-center justify-between gap-2 px-3">
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              aria-label="Abrir menu lateral"
+              aria-expanded={drawerOpen}
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg)]/80 text-[var(--fg)] transition-colors hover:border-[var(--accent)]/60 hover:bg-[var(--surface-muted)]"
+            >
+              <Menu className="h-5 w-5" aria-hidden="true" />
+            </button>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-bold leading-tight text-[var(--fg)]">
+                {currentPageLabel}
+              </p>
+              <p className="truncate text-[10px] font-medium text-[var(--accent)]">
+                Meu Bolso
+              </p>
+            </div>
+          </div>
+
+          <PlanSwitcher activePlans={activePlans} activePlan={activePlan} />
+        </div>
+      </header>
+
+      {/* DRAWER MOBILE ESTILO TELEGRAM (SLIDE-IN DA ESQUERDA) */}
+      <div
+        aria-hidden={!drawerOpen}
+        className={`fixed inset-0 z-50 lg:hidden ${
+          drawerOpen ? "pointer-events-auto" : "pointer-events-none"
+        }`}
+      >
+        {/* Backdrop */}
+        <div
+          onClick={() => setDrawerOpen(false)}
+          className={`absolute inset-0 bg-black/55 backdrop-blur-[2px] transition-opacity duration-200 ${
+            drawerOpen ? "opacity-100" : "opacity-0"
+          }`}
+        />
+
+        {/* Painel lateral deslizante estilo Telegram */}
+        <aside
+          aria-label="Menu lateral do aplicativo"
+          className={`absolute inset-y-0 left-0 flex w-[84vw] max-w-[312px] flex-col bg-[var(--surface)] shadow-2xl transition-transform duration-250 ease-out ${
+            drawerOpen ? "translate-x-0" : "-translate-x-full"
+          }`}
+        >
+          {/* Cabeçalho estilo Telegram com avatar e gradiente */}
+          <div className="relative overflow-hidden bg-gradient-to-br from-[#0f766e] via-[#0d9488] to-[#115e59] px-4 pb-4 pt-5 text-white">
+            <div
+              className="pointer-events-none absolute -right-8 -top-8 h-32 w-32 rounded-full bg-white/10 blur-2xl"
+              aria-hidden="true"
+            />
+            <div className="relative flex items-start justify-between gap-2">
+              <div className="flex h-14 w-14 items-center justify-center rounded-full border-2 border-white/30 bg-white/15 text-lg font-extrabold tracking-tight text-white shadow-md backdrop-blur-sm">
+                {initials}
+              </div>
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(false)}
+                aria-label="Fechar menu lateral"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white transition-colors hover:bg-white/25"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="relative mt-3">
+              <p className="truncate text-base font-bold leading-snug text-white">
+                {displayName}
+              </p>
+              <p className="truncate text-xs text-white/80">{userEmail}</p>
+              {activePlan && (
+                <span className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-black/20 px-2.5 py-0.5 text-[11px] font-semibold text-white/95 backdrop-blur-xs">
+                  <span
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: activePlan.color }}
+                    aria-hidden="true"
+                  />
+                  Plano: {activePlan.name}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Lista estilo Telegram */}
+          <nav
+            aria-label="Navegação do menu lateral"
+            className="flex-1 overflow-y-auto px-2.5 py-3"
+          >
+            <ul className="space-y-1">
+              {mainItems.map((item) => {
+                const Icon = item.icon;
+                const active = isRouteActive(pathname, item.href);
+                return (
+                  <li key={item.href}>
+                    <Link
+                      href={item.href}
+                      onClick={() => setDrawerOpen(false)}
+                      aria-current={active ? "page" : undefined}
+                      className={`flex min-h-12 items-center gap-3 rounded-2xl px-3 py-2 text-sm transition-all ${
+                        active
+                          ? "border-2 border-[var(--accent)] bg-[var(--accent)]/12 font-bold text-[var(--fg)]"
+                          : "border border-transparent font-medium text-[var(--fg)] hover:bg-[var(--surface-muted)]"
+                      }`}
+                    >
+                      <span
+                        className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
+                          active
+                            ? "bg-[var(--accent)] text-[var(--accent-fg)]"
+                            : `${item.iconBg} ${item.iconColor}`
+                        }`}
+                      >
+                        <Icon className="h-4 w-4" aria-hidden="true" />
+                      </span>
+                      <span className="truncate">{item.label}</span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+
+            <div className="my-3 border-t border-[var(--border)]" />
+
+            <ul className="space-y-1">
+              {toolItems.map((item) => {
+                const Icon = item.icon;
+                const active = isRouteActive(pathname, item.href);
+                return (
+                  <li key={item.href}>
+                    <Link
+                      href={item.href}
+                      onClick={() => setDrawerOpen(false)}
+                      aria-current={active ? "page" : undefined}
+                      className={`flex min-h-12 items-center gap-3 rounded-2xl px-3 py-2 text-sm transition-all ${
+                        active
+                          ? "border-2 border-[var(--accent)] bg-[var(--accent)]/12 font-bold text-[var(--fg)]"
+                          : "border border-transparent font-medium text-[var(--fg)] hover:bg-[var(--surface-muted)]"
+                      }`}
+                    >
+                      <span
+                        className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
+                          active
+                            ? "bg-[var(--accent)] text-[var(--accent-fg)]"
+                            : `${item.iconBg} ${item.iconColor}`
+                        }`}
+                      >
+                        <Icon className="h-4 w-4" aria-hidden="true" />
+                      </span>
+                      <span className="truncate">{item.label}</span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+
+            <div className="my-3 border-t border-[var(--border)]" />
+
+            <ul className="space-y-1">
+              <li>
+                <Link
+                  href="/conta"
+                  onClick={() => setDrawerOpen(false)}
+                  aria-current={accountActive ? "page" : undefined}
+                  className={`flex min-h-12 items-center gap-3 rounded-2xl px-3 py-2 text-sm transition-all ${
+                    accountActive
+                      ? "border-2 border-[var(--accent)] bg-[var(--accent)]/12 font-bold text-[var(--fg)]"
+                      : "border border-transparent font-medium text-[var(--fg)] hover:bg-[var(--surface-muted)]"
+                  }`}
+                >
+                  <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--surface-muted)] text-[var(--accent)]">
+                    <UserCircle2 className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <span>Minha Conta e Tema</span>
+                </Link>
+              </li>
+              <li>
+                <form action={signOutLocalAction}>
+                  <button
+                    type="submit"
+                    className="flex min-h-12 w-full items-center gap-3 rounded-2xl px-3 py-2 text-left text-sm font-medium text-[var(--danger)] transition-colors hover:bg-red-500/10"
+                  >
+                    <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-500/10 text-[var(--danger)]">
+                      <LogOut className="h-4 w-4" aria-hidden="true" />
+                    </span>
+                    <span>Sair da conta</span>
+                  </button>
+                </form>
+              </li>
+            </ul>
+          </nav>
+        </aside>
+      </div>
+    </>
   );
 }
 
@@ -160,10 +527,10 @@ export function MobileBottomNav() {
 
   return (
     <nav
-      aria-label="Navegação mobile"
-      className="fixed inset-x-0 bottom-0 z-20 border-t border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-md lg:hidden"
+      aria-label="Navegação rápida mobile"
+      className="fixed inset-x-0 bottom-0 z-20 border-t border-[var(--border)] bg-[var(--surface)]/92 backdrop-blur-xl lg:hidden"
     >
-      <div className="mx-auto grid max-w-lg grid-cols-5 gap-1 px-1.5 py-1.5">
+      <div className="mx-auto grid max-w-lg grid-cols-5 gap-1 px-2 py-1.5">
         {bottomItems.map((item) => {
           const Icon = item.icon;
           const active = isRouteActive(pathname, item.href);
@@ -172,10 +539,10 @@ export function MobileBottomNav() {
               key={item.href}
               href={item.href}
               aria-current={active ? "page" : undefined}
-              className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[11px] transition-colors ${
+              className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-2xl px-1 text-[11px] transition-all ${
                 active
                   ? "border-2 border-[var(--accent)] bg-[var(--accent)]/12 font-bold text-[var(--fg)]"
-                  : "border border-transparent font-medium text-[var(--fg-muted)]"
+                  : "border border-transparent font-medium text-[var(--fg-muted)] hover:text-[var(--fg)]"
               }`}
             >
               <Icon

@@ -11,6 +11,7 @@ import {
   Plus,
   Sparkles,
   Trash2,
+  TrendingUp,
   X,
 } from "lucide-react";
 import { useActionState, useMemo, useRef, useState, useTransition } from "react";
@@ -27,7 +28,10 @@ import {
 } from "@/app/actions/payments";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { CustomSelect } from "@/components/ui/custom-select";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
+import { MonthPicker } from "@/components/ui/month-picker";
 import {
   generatePayDatesForMonth,
   getBrazilianNationalHolidays,
@@ -35,10 +39,13 @@ import {
 } from "@/lib/finance/business-days";
 import {
   calculateCltNetSalary,
+  computeSalaryAdjustmentItem,
   isCltLoanActiveInMonth,
   parseCltLoansJson,
+  parseSalaryAdjustmentsJson,
   type CltLoanItem,
   type CompanyDiscountItem,
+  type SalaryAdjustmentItem,
 } from "@/lib/finance/clt-salary";
 import { formatIsoDateBr } from "@/lib/finance/dates";
 import { addYearMonths } from "@/lib/finance/forecast";
@@ -90,6 +97,13 @@ interface CltLoanDraft {
   installmentsHelper: string;
 }
 
+interface SalaryAdjustmentDraft {
+  id: string;
+  label: string;
+  effectiveMonth: string;
+  grossInput: string;
+}
+
 function centsToInputStr(cents: number): string {
   if (!cents || cents <= 0) return "";
   const reais = Math.floor(cents / 100);
@@ -113,6 +127,18 @@ function makeEmptyLoanDraft(index: number): CltLoanDraft {
     startMonth: "",
     endMonth: "",
     installmentsHelper: "",
+  };
+}
+
+function makeEmptySalaryAdjustmentDraft(
+  index: number,
+  defaultNextMonth: string,
+): SalaryAdjustmentDraft {
+  return {
+    id: `adj-${Date.now()}-${index}`,
+    label: index === 1 ? "Aumento salarial" : `Alteração salarial ${index}`,
+    effectiveMonth: defaultNextMonth,
+    grossInput: "",
   };
 }
 
@@ -145,6 +171,11 @@ export function PaymentsManager({
   const [postponeIfSaturday, setPostponeIfSaturday] = useState(false);
   const [eventType, setEventType] =
     useState<PayEventRow["event_type"]>("extra");
+  const [eventAdjustedDate, setEventAdjustedDate] = useState(todayIso);
+  const [eventPayScheduleId, setEventPayScheduleId] = useState("");
+  const [skipNextMonthSalary, setSkipNextMonthSalary] = useState(true);
+  const [holidayDate, setHolidayDate] = useState(todayIso);
+  const [holidayScope, setHolidayScope] = useState("municipal");
 
   // Estado da calculadora CLT (Salário Bruto -> Descontos -> Líquido)
   const [grossInput, setGrossInput] = useState("3.500,00");
@@ -157,6 +188,9 @@ export function PaymentsManager({
   const [newDiscountAmount, setNewDiscountAmount] = useState("");
   const [hasCltLoan, setHasCltLoan] = useState(false);
   const [cltLoanDrafts, setCltLoanDrafts] = useState<CltLoanDraft[]>([]);
+  const [salaryAdjustmentDrafts, setSalaryAdjustmentDrafts] = useState<
+    SalaryAdjustmentDraft[]
+  >([]);
   const [q1AdvancePct, setQ1AdvancePct] = useState(40);
 
   const safeParseCents = (raw: string): number => {
@@ -192,6 +226,40 @@ export function PaymentsManager({
     }
     return items;
   }, [hasCltLoan, cltLoanDrafts, frequency]);
+
+  const normalizedSalaryAdjustments = useMemo<SalaryAdjustmentItem[]>(() => {
+    const items: SalaryAdjustmentItem[] = [];
+    for (let idx = 0; idx < salaryAdjustmentDrafts.length; idx += 1) {
+      const draft = salaryAdjustmentDrafts[idx]!;
+      const adjGross = safeParseCents(draft.grossInput);
+      if (!/^\d{4}-\d{2}$/.test(draft.effectiveMonth) || adjGross <= 0) {
+        continue;
+      }
+      items.push(
+        computeSalaryAdjustmentItem({
+          id: draft.id,
+          label: draft.label.trim() || "Aumento salarial",
+          effectiveMonth: draft.effectiveMonth,
+          grossSalaryCents: adjGross,
+          isClt,
+          dependentsCount,
+          companyDiscounts,
+          frequency,
+          q1AdvancePct,
+        }),
+      );
+    }
+    return items.sort((a, b) =>
+      a.effectiveMonth.localeCompare(b.effectiveMonth),
+    );
+  }, [
+    salaryAdjustmentDrafts,
+    isClt,
+    dependentsCount,
+    companyDiscounts,
+    frequency,
+    q1AdvancePct,
+  ]);
 
   const cltPreview = useMemo(() => {
     const grossCents = safeParseCents(grossInput);
@@ -282,6 +350,7 @@ export function PaymentsManager({
     setNewDiscountAmount("");
     setHasCltLoan(false);
     setCltLoanDrafts([]);
+    setSalaryAdjustmentDrafts([]);
     setFrequency("monthly");
     setRuleType("nth_business_day");
     setQ1AdvancePct(40);
@@ -347,6 +416,18 @@ export function PaymentsManager({
       })),
     );
 
+    const parsedAdjustments = parseSalaryAdjustmentsJson(
+      sched.salary_adjustments,
+    );
+    setSalaryAdjustmentDrafts(
+      parsedAdjustments.map((adj) => ({
+        id: adj.id,
+        label: adj.label,
+        effectiveMonth: adj.effectiveMonth,
+        grossInput: centsToInputStr(adj.grossSalaryCents),
+      })),
+    );
+
     setFrequency(sched.frequency);
     setRuleType(sched.rule_type);
     setDayValue(String(sched.day_value));
@@ -394,6 +475,29 @@ export function PaymentsManager({
       if (next.length === 0) setHasCltLoan(false);
       return next;
     });
+  }
+
+  function addSalaryAdjustmentDraft() {
+    setSalaryAdjustmentDrafts((prev) => [
+      ...prev,
+      makeEmptySalaryAdjustmentDraft(
+        prev.length + 1,
+        addYearMonths(currentMonthYm, 1),
+      ),
+    ]);
+  }
+
+  function updateSalaryAdjustmentDraft(
+    id: string,
+    patch: Partial<SalaryAdjustmentDraft>,
+  ) {
+    setSalaryAdjustmentDrafts((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, ...patch } : item)),
+    );
+  }
+
+  function removeSalaryAdjustmentDraft(id: string) {
+    setSalaryAdjustmentDrafts((prev) => prev.filter((item) => item.id !== id));
   }
 
   function addCompanyDiscount(label: string, amountCents: number) {
@@ -627,6 +731,11 @@ export function PaymentsManager({
               type="hidden"
               name="cltLoansRaw"
               value={JSON.stringify(normalizedCltLoans)}
+            />
+            <input
+              type="hidden"
+              name="salaryAdjustmentsRaw"
+              value={JSON.stringify(normalizedSalaryAdjustments)}
             />
 
             <div className="grid gap-3 sm:grid-cols-2">
@@ -935,12 +1044,12 @@ export function PaymentsManager({
                           )}
 
                           <div className="grid gap-2.5 border-t border-[var(--border)] pt-2.5 sm:grid-cols-2">
-                            <Input
-                              type="month"
+                            <MonthPicker
                               label="Começa a cobrar em (opcional)"
                               value={loan.startMonth}
-                              onChange={(e) => {
-                                const nextStart = e.target.value;
+                              referenceTodayYm={currentMonthYm}
+                              placeholder="Já cobra neste mês"
+                              onChange={(nextStart) => {
                                 const n = Number(loan.installmentsHelper);
                                 const patch: Partial<CltLoanDraft> = {
                                   startMonth: nextStart,
@@ -958,15 +1067,17 @@ export function PaymentsManager({
                                 }
                                 updateLoanDraft(loan.id, patch);
                               }}
-                              hint="Deixe vazio se já cobra neste mês."
+                              hint="Deixe vazio se já cobra agora."
                             />
-                            <Input
-                              type="month"
+                            <MonthPicker
                               label="Termina em qual mês? (opcional)"
                               value={loan.endMonth}
-                              onChange={(e) =>
+                              referenceTodayYm={currentMonthYm}
+                              placeholder="Sem prazo final"
+                              align="right"
+                              onChange={(nextEnd) =>
                                 updateLoanDraft(loan.id, {
-                                  endMonth: e.target.value,
+                                  endMonth: nextEnd,
                                   installmentsHelper: "",
                                 })
                               }
@@ -1024,6 +1135,127 @@ export function PaymentsManager({
                       antes de janeiro) ou após acabar, o salário líquido é
                       ajustado automaticamente.
                     </p>
+                  </div>
+                )}
+              </div>
+
+              {/* AUMENTO OU ALTERAÇÃO DE SALÁRIO A PARTIR DE CERTO MÊS */}
+              <div className="border-t border-[var(--border)] pt-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="flex items-center gap-1.5 text-xs font-semibold text-[var(--fg)]">
+                      <TrendingUp
+                        className="h-3.5 w-3.5 text-[var(--accent)]"
+                        aria-hidden="true"
+                      />
+                      Aumento ou alteração de salário a partir de certo mês (opcional)
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-[var(--fg-muted)]">
+                      Ex.: aumento anual, dissídio ou promoção — vale do mês
+                      escolhido em diante, recalculando INSS e IRRF automaticamente.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={addSalaryAdjustmentDraft}
+                    className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--accent)]/50 bg-[var(--accent)]/10 px-2.5 text-[11px] font-semibold text-[var(--accent)] hover:bg-[var(--accent)]/20"
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    Adicionar aumento
+                  </button>
+                </div>
+
+                {salaryAdjustmentDrafts.length > 0 && (
+                  <div className="mt-3 space-y-2.5">
+                    {salaryAdjustmentDrafts.map((adj, idx) => {
+                      const adjGrossCents = safeParseCents(adj.grossInput);
+                      const previewItem =
+                        adjGrossCents > 0 && /^\d{4}-\d{2}$/.test(adj.effectiveMonth)
+                          ? computeSalaryAdjustmentItem({
+                              id: adj.id,
+                              label: adj.label,
+                              effectiveMonth: adj.effectiveMonth,
+                              grossSalaryCents: adjGrossCents,
+                              isClt,
+                              dependentsCount,
+                              companyDiscounts,
+                              frequency,
+                              q1AdvancePct,
+                            })
+                          : null;
+
+                      return (
+                        <div
+                          key={adj.id}
+                          className="space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                              Alteração #{idx + 1}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => removeSalaryAdjustmentDraft(adj.id)}
+                              aria-label={`Remover alteração ${adj.label || idx + 1}`}
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--danger)]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+
+                          <Input
+                            label="Motivo / descrição"
+                            value={adj.label}
+                            onChange={(e) =>
+                              updateSalaryAdjustmentDraft(adj.id, {
+                                label: e.target.value,
+                              })
+                            }
+                            placeholder="Ex.: Aumento anual, Promoção, Dissídio"
+                          />
+
+                          <div className="grid gap-2.5 sm:grid-cols-2">
+                            <MonthPicker
+                              label="A partir de qual mês?"
+                              value={adj.effectiveMonth}
+                              referenceTodayYm={currentMonthYm}
+                              allowClear={false}
+                              onChange={(nextYm) =>
+                                updateSalaryAdjustmentDraft(adj.id, {
+                                  effectiveMonth: nextYm,
+                                })
+                              }
+                            />
+                            <Input
+                              label={
+                                isClt
+                                  ? "Novo salário bruto (R$)"
+                                  : "Novo salário mensal (R$)"
+                              }
+                              value={adj.grossInput}
+                              onChange={(e) =>
+                                updateSalaryAdjustmentDraft(adj.id, {
+                                  grossInput: e.target.value,
+                                })
+                              }
+                              placeholder="4.200,00"
+                            />
+                          </div>
+
+                          {previewItem && (
+                            <p className="rounded-lg bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-[var(--fg)] tabular-nums">
+                              A partir de{" "}
+                              <strong>{formatYmBr(previewItem.effectiveMonth)}</strong>
+                              : líquido base (antes de empréstimos) passa para{" "}
+                              <strong className="text-[var(--success)]">
+                                {formatCentsToBrl(previewItem.netBeforeLoansCents)}
+                              </strong>
+                              /mês.
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -1119,6 +1351,26 @@ export function PaymentsManager({
                   </p>
                 )}
 
+                {normalizedSalaryAdjustments.length > 0 && (
+                  <div className="mt-2 space-y-1 rounded-lg bg-[var(--surface)] px-2.5 py-2 text-[11px] text-[var(--fg)]">
+                    <p className="font-semibold text-emerald-600 dark:text-emerald-400">
+                      Aumentos / alterações de salário agendados:
+                    </p>
+                    {normalizedSalaryAdjustments.map((adj) => (
+                      <p key={adj.id}>
+                        A partir de <strong>{formatYmBr(adj.effectiveMonth)}</strong>{" "}
+                        ({adj.label}): bruto{" "}
+                        <strong>{formatCentsToBrl(adj.grossSalaryCents)}</strong> →
+                        líquido base{" "}
+                        <strong className="text-[var(--success)]">
+                          {formatCentsToBrl(adj.netBeforeLoansCents)}
+                        </strong>
+                        /mês.
+                      </p>
+                    ))}
+                  </div>
+                )}
+
                 {frequency === "biweekly" &&
                   cltPreview.q1NetCents !== null &&
                   cltPreview.q2NetCents !== null && (
@@ -1145,73 +1397,51 @@ export function PaymentsManager({
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="pay-frequency"
-                  className="block text-sm font-medium text-[var(--fg)]"
-                >
-                  Como você recebe?
-                </label>
-                <select
-                  id="pay-frequency"
-                  name="frequency"
-                  value={frequency}
-                  onChange={(e) =>
-                    setFrequency(e.target.value as PayScheduleRow["frequency"])
-                  }
-                  className="block min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--fg)]"
-                >
-                  <option value="monthly">Mensal (1x por mês)</option>
-                  <option value="biweekly">Quinzenal (1ª e 2ª quinzena)</option>
-                  <option value="weekly">Semanal</option>
-                  <option value="custom">Personalizado</option>
-                </select>
-              </div>
+              <CustomSelect
+                id="pay-frequency"
+                name="frequency"
+                label="Como você recebe?"
+                value={frequency}
+                onChange={(val) =>
+                  setFrequency(val as PayScheduleRow["frequency"])
+                }
+                options={[
+                  { value: "monthly", label: "Mensal (1x por mês)" },
+                  { value: "biweekly", label: "Quinzenal (1ª e 2ª quinzena)" },
+                  { value: "weekly", label: "Semanal" },
+                  { value: "custom", label: "Personalizado" },
+                ]}
+              />
 
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="pay-rule-type"
-                  className="block text-sm font-medium text-[var(--fg)]"
-                >
-                  Regra de data
-                </label>
-                <select
-                  id="pay-rule-type"
-                  name="ruleType"
-                  value={ruleType}
-                  onChange={(e) =>
-                    setRuleType(e.target.value as PayScheduleRow["rule_type"])
-                  }
-                  className="block min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--fg)]"
-                >
-                  <option value="nth_business_day">N-ésimo dia útil</option>
-                  <option value="fixed_day">Dia fixo do mês</option>
-                  <option value="custom_dates">Datas personalizadas</option>
-                </select>
-              </div>
+              <CustomSelect
+                id="pay-rule-type"
+                name="ruleType"
+                label="Regra de data"
+                value={ruleType}
+                onChange={(val) =>
+                  setRuleType(val as PayScheduleRow["rule_type"])
+                }
+                options={[
+                  { value: "nth_business_day", label: "N-ésimo dia útil" },
+                  { value: "fixed_day", label: "Dia fixo do mês" },
+                  { value: "custom_dates", label: "Datas personalizadas" },
+                ]}
+              />
             </div>
 
             {frequency === "biweekly" && (
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="q1-advance-pct"
-                  className="block text-xs font-medium text-[var(--fg-muted)]"
-                >
-                  Percentual do adiantamento na 1ª quinzena (padrão CLT: 40% do
-                  bruto)
-                </label>
-                <select
-                  id="q1-advance-pct"
-                  name="q1AdvancePct"
-                  value={q1AdvancePct}
-                  onChange={(e) => setQ1AdvancePct(Number(e.target.value))}
-                  className="block min-h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--fg)]"
-                >
-                  <option value={40}>40% na 1ª quinzena / restante na 2ª</option>
-                  <option value={50}>50% na 1ª quinzena / restante na 2ª</option>
-                  <option value={30}>30% na 1ª quinzena / restante na 2ª</option>
-                </select>
-              </div>
+              <CustomSelect
+                id="q1-advance-pct"
+                name="q1AdvancePct"
+                label="Percentual do adiantamento na 1ª quinzena (padrão CLT: 40%)"
+                value={String(q1AdvancePct)}
+                onChange={(val) => setQ1AdvancePct(Number(val))}
+                options={[
+                  { value: "40", label: "40% na 1ª quinzena / restante na 2ª" },
+                  { value: "50", label: "50% na 1ª quinzena / restante na 2ª" },
+                  { value: "30", label: "30% na 1ª quinzena / restante na 2ª" },
+                ]}
+              />
             )}
 
             <div className="grid gap-3 sm:grid-cols-2">
@@ -1249,11 +1479,10 @@ export function PaymentsManager({
                   placeholder="5, 15, 25"
                 />
               ) : (
-                <Input
+                <DatePicker
                   name="effectiveFrom"
-                  type="date"
                   value={effectiveFrom}
-                  onChange={(e) => setEffectiveFrom(e.target.value)}
+                  onChange={setEffectiveFrom}
                   label="Válido a partir de"
                   required
                 />
@@ -1261,11 +1490,10 @@ export function PaymentsManager({
             </div>
 
             {(frequency === "biweekly" || frequency === "custom") && (
-              <Input
+              <DatePicker
                 name="effectiveFrom"
-                type="date"
                 value={effectiveFrom}
-                onChange={(e) => setEffectiveFrom(e.target.value)}
+                onChange={setEffectiveFrom}
                 label="Válido a partir de"
                 required
               />
@@ -1354,6 +1582,8 @@ export function PaymentsManager({
                   currentMonthYm,
                 );
                 const schedLoans = resolvedSchedule.cltLoans ?? [];
+                const schedAdjustments =
+                  resolvedSchedule.salaryAdjustments ?? [];
                 const previewDates = generatePayDatesForMonth(
                   {
                     frequency: sched.frequency,
@@ -1485,6 +1715,45 @@ export function PaymentsManager({
                           </div>
                         )}
 
+                        {schedAdjustments.length > 0 && (
+                          <div className="mt-2 space-y-1 rounded-lg border border-emerald-500/30 bg-emerald-500/8 p-2.5 text-[11px]">
+                            <p className="font-semibold text-emerald-700 dark:text-emerald-300">
+                              Aumentos / alterações programadas ({schedAdjustments.length}):
+                            </p>
+                            {schedAdjustments.map((adj) => {
+                              const isActiveAdj =
+                                adj.effectiveMonth <= currentMonthYm;
+                              return (
+                                <div
+                                  key={adj.id}
+                                  className="flex flex-wrap items-center justify-between gap-1.5"
+                                >
+                                  <span className="flex flex-wrap items-center gap-1.5 text-[var(--fg)]">
+                                    <span className="font-medium">
+                                      {adj.label}
+                                    </span>
+                                    <span className="text-[var(--fg-muted)]">
+                                      (a partir de {formatYmBr(adj.effectiveMonth)})
+                                    </span>
+                                    <span
+                                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                                        isActiveAdj
+                                          ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                                          : "bg-sky-500/15 text-sky-700 dark:text-sky-300"
+                                      }`}
+                                    >
+                                      {isActiveAdj ? "Em vigor" : "Agendado"}
+                                    </span>
+                                  </span>
+                                  <span className="font-semibold tabular-nums text-[var(--success)]">
+                                    Líq. base {formatCentsToBrl(adj.netBeforeLoansCents)}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+
                         <p className="mt-1.5 text-xs text-[var(--fg-muted)]">
                           {sched.rule_type === "nth_business_day"
                             ? `${sched.day_value}º dia útil${sched.count_saturday ? " (com sábado)" : " (sem sábado)"}`
@@ -1580,68 +1849,65 @@ export function PaymentsManager({
             <input type="hidden" name="planId" value={planId} />
 
             <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="event-type"
-                  className="block text-sm font-medium text-[var(--fg)]"
-                >
-                  Tipo de evento
-                </label>
-                <select
-                  id="event-type"
-                  name="eventType"
-                  value={eventType}
-                  onChange={(e) =>
-                    setEventType(e.target.value as PayEventRow["event_type"])
+              <CustomSelect
+                id="event-type"
+                name="eventType"
+                label="Tipo de evento"
+                value={eventType}
+                onChange={(val) => {
+                  const nextType = val as PayEventRow["event_type"];
+                  setEventType(nextType);
+                  if (nextType === "vacation") {
+                    setSkipNextMonthSalary(true);
                   }
-                  className="block min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--fg)]"
-                >
-                  <option value="extra">Renda extra</option>
-                  <option value="thirteenth">13º salário</option>
-                  <option value="vacation">Férias</option>
-                  <option value="fgts_birthday">Saque-aniversário</option>
-                  <option value="salary">Ajuste de salário no mês</option>
-                  <option value="no_salary">Mês sem salário</option>
-                </select>
-              </div>
+                }}
+                options={[
+                  { value: "extra", label: "Renda extra" },
+                  { value: "thirteenth", label: "13º salário" },
+                  { value: "vacation", label: "Férias" },
+                  { value: "fgts_birthday", label: "Saque-aniversário" },
+                  { value: "salary", label: "Ajuste de salário no mês" },
+                  { value: "no_salary", label: "Mês sem salário" },
+                ]}
+              />
 
               <Input
                 name="label"
                 label="Descrição"
-                placeholder="Ex.: 1ª parcela do 13º, Freelance"
+                placeholder={
+                  eventType === "vacation"
+                    ? "Ex.: Férias anuais"
+                    : "Ex.: 1ª parcela do 13º, Freelance"
+                }
                 required
               />
             </div>
 
             {schedules.length > 0 &&
-              (eventType === "salary" || eventType === "no_salary") && (
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="event-schedule-id"
-                    className="block text-sm font-medium text-[var(--fg)]"
-                  >
-                    Regra de salário afetada (opcional)
-                  </label>
-                  <select
-                    id="event-schedule-id"
-                    name="payScheduleId"
-                    className="block min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--fg)]"
-                  >
-                    <option value="">Todas as regras do mês</option>
-                    {schedules.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              (eventType === "salary" ||
+                eventType === "no_salary" ||
+                eventType === "vacation") && (
+                <CustomSelect
+                  id="event-schedule-id"
+                  name="payScheduleId"
+                  label="Regra de salário afetada (opcional)"
+                  value={eventPayScheduleId}
+                  onChange={setEventPayScheduleId}
+                  options={[
+                    { value: "", label: "Todas as regras do mês" },
+                    ...schedules.map((s) => ({
+                      value: s.id,
+                      label: s.name,
+                    })),
+                  ]}
+                />
               )}
 
             <div className="grid gap-3 sm:grid-cols-2">
-              <Input
+              <DatePicker
                 name="adjustedDate"
-                type="date"
-                defaultValue={todayIso}
+                value={eventAdjustedDate}
+                onChange={setEventAdjustedDate}
                 label="Data do pagamento"
                 required
               />
@@ -1654,6 +1920,37 @@ export function PaymentsManager({
                 />
               )}
             </div>
+
+            {eventType === "vacation" && (
+              <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3.5 text-xs">
+                <label className="flex cursor-pointer items-start gap-2.5 font-semibold text-[var(--fg)]">
+                  <input
+                    type="checkbox"
+                    name="skipNextMonthSalary"
+                    checked={skipNextMonthSalary}
+                    onChange={(e) => setSkipNextMonthSalary(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded accent-[var(--accent)]"
+                  />
+                  <span>
+                    Não receber salário no mês seguinte (regra CLT de férias)
+                  </span>
+                </label>
+                {skipNextMonthSalary && /^\d{4}-\d{2}-\d{2}$/.test(eventAdjustedDate) && (
+                  <p className="mt-1.5 pl-6 text-[11px] text-[var(--fg-muted)]">
+                    Recebendo férias em{" "}
+                    <strong className="text-[var(--fg)]">
+                      {formatYmBr(eventAdjustedDate.slice(0, 7))}
+                    </strong>
+                    , o salário de{" "}
+                    <strong className="text-[var(--fg)]">
+                      {formatYmBr(addYearMonths(eventAdjustedDate.slice(0, 7), 1))}
+                    </strong>{" "}
+                    será zerado automaticamente em todo o app (você pode excluir
+                    o aviso depois caso tire férias parciais).
+                  </p>
+                )}
+              </div>
+            )}
 
             <Input
               name="notes"
@@ -1771,25 +2068,28 @@ export function PaymentsManager({
                   placeholder="Ex.: Aniversário da cidade"
                   required
                 />
-                <Input
+                <DatePicker
                   name="date"
-                  type="date"
-                  defaultValue={todayIso}
+                  value={holidayDate}
+                  onChange={setHolidayDate}
                   label="Data"
                   required
                 />
               </div>
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <select
+                <CustomSelect
                   name="scope"
-                  defaultValue="municipal"
-                  aria-label="Abrangência do feriado"
-                  className="min-h-10 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--fg)]"
-                >
-                  <option value="municipal">Municipal</option>
-                  <option value="state">Estadual</option>
-                  <option value="custom">Personalizado</option>
-                </select>
+                  ariaLabel="Abrangência do feriado"
+                  size="sm"
+                  value={holidayScope}
+                  onChange={setHolidayScope}
+                  className="w-40"
+                  options={[
+                    { value: "municipal", label: "Municipal" },
+                    { value: "state", label: "Estadual" },
+                    { value: "custom", label: "Personalizado" },
+                  ]}
+                />
                 <label className="flex cursor-pointer items-center gap-2 text-xs">
                   <input
                     type="checkbox"

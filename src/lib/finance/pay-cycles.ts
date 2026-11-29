@@ -13,8 +13,10 @@ import {
   type PayScheduleRule,
 } from "./business-days";
 import {
+  getEffectiveSalaryAdjustmentForMonth,
   sumActiveCltLoansForMonth,
   type CltLoanItem,
+  type SalaryAdjustmentItem,
 } from "./clt-salary";
 import { assertSafeCents, type Cents } from "./money";
 
@@ -68,12 +70,13 @@ export interface ResolvedPayScheduleInput extends PayScheduleRule {
   cltLoanQ1Cents?: Cents;
   cltLoanQ2Cents?: Cents;
   cltLoans?: readonly CltLoanItem[];
+  salaryAdjustments?: readonly SalaryAdjustmentItem[];
   isActive: boolean;
 }
 
 /**
- * Resolve os empréstimos CLT efetivos e o valor líquido mensal (e por quinzena)
- * de uma regra de salário em um mês específico (AAAA-MM).
+ * Resolve os empréstimos CLT efetivos, eventuais aumentos salariais já em vigor
+ * e o valor líquido mensal (e por quinzena) de uma regra de salário em um mês (AAAA-MM).
  */
 export function resolveScheduleAmountsForMonth(
   schedule: Pick<
@@ -88,6 +91,7 @@ export function resolveScheduleAmountsForMonth(
     | "cltLoanQ1Cents"
     | "cltLoanQ2Cents"
     | "cltLoans"
+    | "salaryAdjustments"
   >,
   refMonth: string,
 ): {
@@ -97,6 +101,7 @@ export function resolveScheduleAmountsForMonth(
   activeLoanTotalCents: Cents;
   activeLoanQ1Cents: Cents;
   activeLoanQ2Cents: Cents;
+  activeAdjustment: SalaryAdjustmentItem | null;
 } {
   const savedLoanTotal = Math.max(0, schedule.cltLoanTotalCents ?? 0);
   const savedLoanQ1 = Math.max(0, schedule.cltLoanQ1Cents ?? 0);
@@ -119,7 +124,12 @@ export function resolveScheduleAmountsForMonth(
           ]
         : [];
 
-  if (normalizedLoans.length === 0) {
+  const activeAdjustment = getEffectiveSalaryAdjustmentForMonth(
+    schedule.salaryAdjustments ?? [],
+    refMonth,
+  );
+
+  if (normalizedLoans.length === 0 && !activeAdjustment) {
     return {
       monthlyNetCents: assertSafeCents(schedule.defaultAmountCents),
       q1NetCents:
@@ -129,17 +139,19 @@ export function resolveScheduleAmountsForMonth(
       activeLoanTotalCents: 0,
       activeLoanQ1Cents: 0,
       activeLoanQ2Cents: 0,
+      activeAdjustment: null,
     };
   }
 
-  const baseMonthlyBeforeLoans = assertSafeCents(
-    Math.max(0, schedule.defaultAmountCents + savedLoanTotal),
-  );
-  const active = sumActiveCltLoansForMonth(
-    normalizedLoans,
-    refMonth,
-    schedule.frequency,
-  );
+  const baseMonthlyBeforeLoans = activeAdjustment
+    ? assertSafeCents(activeAdjustment.netBeforeLoansCents)
+    : assertSafeCents(Math.max(0, schedule.defaultAmountCents + savedLoanTotal));
+
+  const active =
+    normalizedLoans.length > 0
+      ? sumActiveCltLoansForMonth(normalizedLoans, refMonth, schedule.frequency)
+      : { totalCents: 0, q1Cents: 0, q2Cents: 0, activeLoans: [] };
+
   const monthlyNetCents = assertSafeCents(
     Math.max(0, baseMonthlyBeforeLoans - active.totalCents),
   );
@@ -147,18 +159,20 @@ export function resolveScheduleAmountsForMonth(
   let q1NetCents: Cents | null = null;
   let q2NetCents: Cents | null = null;
 
-  if (
-    schedule.frequency === "biweekly" &&
-    schedule.q1NetCents != null &&
-    schedule.q2NetCents != null
-  ) {
-    const baseQ1BeforeLoans = assertSafeCents(
-      Math.max(0, schedule.q1NetCents + savedLoanQ1),
-    );
-    q1NetCents = assertSafeCents(
-      Math.max(0, Math.min(monthlyNetCents, baseQ1BeforeLoans - active.q1Cents)),
-    );
-    q2NetCents = assertSafeCents(Math.max(0, monthlyNetCents - q1NetCents));
+  if (schedule.frequency === "biweekly") {
+    const baseQ1BeforeLoans =
+      activeAdjustment && activeAdjustment.q1NetBeforeLoansCents != null
+        ? assertSafeCents(activeAdjustment.q1NetBeforeLoansCents)
+        : schedule.q1NetCents != null && schedule.q2NetCents != null
+          ? assertSafeCents(Math.max(0, schedule.q1NetCents + savedLoanQ1))
+          : null;
+
+    if (baseQ1BeforeLoans != null) {
+      q1NetCents = assertSafeCents(
+        Math.max(0, Math.min(monthlyNetCents, baseQ1BeforeLoans - active.q1Cents)),
+      );
+      q2NetCents = assertSafeCents(Math.max(0, monthlyNetCents - q1NetCents));
+    }
   }
 
   return {
@@ -168,6 +182,7 @@ export function resolveScheduleAmountsForMonth(
     activeLoanTotalCents: active.totalCents,
     activeLoanQ1Cents: active.q1Cents,
     activeLoanQ2Cents: active.q2Cents,
+    activeAdjustment,
   };
 }
 
