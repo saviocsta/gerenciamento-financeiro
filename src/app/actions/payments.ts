@@ -4,8 +4,11 @@ import { revalidatePath } from "next/cache";
 import type { ActionResult } from "@/app/actions/auth";
 import {
   calculateCltNetSalary,
+  parseCltLoansJson,
+  type CltLoanItem,
   type CompanyDiscountItem,
 } from "@/lib/finance/clt-salary";
+import { todayIsoInSaoPaulo } from "@/lib/finance/dates";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { Json } from "@/lib/supabase/types";
 import {
@@ -18,6 +21,8 @@ function revalidatePaymentRoutes() {
   revalidatePath("/inicio");
   revalidatePath("/pagamentos");
   revalidatePath("/lancamentos");
+  revalidatePath("/planejar");
+  revalidatePath("/relatorios");
 }
 
 export async function createPayScheduleAction(
@@ -26,6 +31,7 @@ export async function createPayScheduleAction(
 ): Promise<ActionResult> {
   const parsed = payScheduleSchema.safeParse({
     planId: formData.get("planId"),
+    scheduleId: formData.get("scheduleId") ?? "",
     name: formData.get("name"),
     frequency: formData.get("frequency"),
     ruleType: formData.get("ruleType"),
@@ -41,10 +47,12 @@ export async function createPayScheduleAction(
     dependentsCount: formData.get("dependentsCount") ?? "0",
     companyDiscountsRaw: formData.get("companyDiscountsRaw") ?? "[]",
     hasCltLoan: formData.get("hasCltLoan") === "on",
+    cltLoansRaw: formData.get("cltLoansRaw") ?? "[]",
     cltLoanTotalCents: formData.get("cltLoanTotal") ?? "0",
     cltLoanQ1Cents: formData.get("cltLoanQ1") ?? "0",
     cltLoanQ2Cents: formData.get("cltLoanQ2") ?? "0",
     cltLoanEndMonth: formData.get("cltLoanEndMonth") ?? "",
+    referenceMonth: formData.get("referenceMonth") ?? "",
     q1AdvancePct: formData.get("q1AdvancePct") ?? "40",
     effectiveFrom: formData.get("effectiveFrom"),
   });
@@ -87,15 +95,51 @@ export async function createPayScheduleAction(
     companyDiscounts = [];
   }
 
+  let cltLoans: CltLoanItem[] = [];
+  if (parsed.data.hasCltLoan) {
+    try {
+      const rawLoans = JSON.parse(parsed.data.cltLoansRaw);
+      cltLoans = parseCltLoansJson(rawLoans, {
+        hasCltLoan: parsed.data.hasCltLoan,
+        cltLoanTotalCents: parsed.data.cltLoanTotalCents,
+        cltLoanQ1Cents: parsed.data.cltLoanQ1Cents,
+        cltLoanQ2Cents: parsed.data.cltLoanQ2Cents,
+        cltLoanEndMonth: parsed.data.cltLoanEndMonth,
+      });
+    } catch {
+      cltLoans = parseCltLoansJson([], {
+        hasCltLoan: parsed.data.hasCltLoan,
+        cltLoanTotalCents: parsed.data.cltLoanTotalCents,
+        cltLoanQ1Cents: parsed.data.cltLoanQ1Cents,
+        cltLoanQ2Cents: parsed.data.cltLoanQ2Cents,
+        cltLoanEndMonth: parsed.data.cltLoanEndMonth,
+      });
+    }
+  }
+
+  for (const loan of cltLoans) {
+    if (loan.startMonth && loan.endMonth && loan.endMonth < loan.startMonth) {
+      return {
+        ok: false,
+        message: `No empréstimo "${loan.label}", o mês final não pode ser anterior ao mês de início.`,
+      };
+    }
+  }
+
+  const effectiveRefMonth =
+    parsed.data.referenceMonth ?? todayIsoInSaoPaulo().slice(0, 7);
+
   const grossCents =
     parsed.data.grossAmountCents !== null && parsed.data.grossAmountCents > 0
       ? parsed.data.grossAmountCents
       : parsed.data.defaultAmountCents;
 
+  const hasAnyLoan = cltLoans.length > 0;
+
   const useCltCalc =
     parsed.data.isClt ||
     companyDiscounts.length > 0 ||
-    parsed.data.hasCltLoan ||
+    hasAnyLoan ||
     parsed.data.grossAmountCents !== null;
 
   const breakdown = useCltCalc
@@ -104,11 +148,10 @@ export async function createPayScheduleAction(
         isClt: parsed.data.isClt,
         dependentsCount: parsed.data.dependentsCount,
         companyDiscounts,
-        hasCltLoan: parsed.data.hasCltLoan,
-        cltLoanTotalCents: parsed.data.cltLoanTotalCents,
+        hasCltLoan: hasAnyLoan,
+        cltLoans,
+        referenceMonth: effectiveRefMonth,
         frequency: parsed.data.frequency,
-        cltLoanQ1Cents: parsed.data.cltLoanQ1Cents,
-        cltLoanQ2Cents: parsed.data.cltLoanQ2Cents,
         q1AdvancePct: parsed.data.q1AdvancePct,
       })
     : null;
@@ -117,6 +160,16 @@ export async function createPayScheduleAction(
     ? breakdown.netMonthlyCents
     : parsed.data.defaultAmountCents;
 
+  const summaryEndMonth =
+    cltLoans.length === 1
+      ? cltLoans[0]!.endMonth
+      : cltLoans.length > 1 && cltLoans.every((l) => Boolean(l.endMonth))
+        ? cltLoans
+            .map((l) => l.endMonth as string)
+            .sort()
+            .at(-1) ?? null
+        : null;
+
   try {
     const supabase = await createSupabaseServerClient();
     const {
@@ -124,9 +177,7 @@ export async function createPayScheduleAction(
     } = await supabase.auth.getUser();
     if (!user) return { ok: false, message: "Sessão expirada." };
 
-    const { error } = await supabase.from("pay_schedules").insert({
-      user_id: user.id,
-      plan_id: parsed.data.planId,
+    const payload = {
       name: parsed.data.name,
       frequency: parsed.data.frequency,
       rule_type: parsed.data.ruleType,
@@ -143,16 +194,40 @@ export async function createPayScheduleAction(
       inss_cents: breakdown ? breakdown.inssCents : 0,
       irrf_cents: breakdown ? breakdown.irrfCents : 0,
       company_discounts: companyDiscounts as unknown as Json,
-      has_clt_loan: parsed.data.hasCltLoan,
+      has_clt_loan: hasAnyLoan,
+      clt_loans: cltLoans as unknown as Json,
       clt_loan_total_cents: breakdown ? breakdown.cltLoanTotalCents : 0,
       clt_loan_q1_cents: breakdown ? breakdown.cltLoanQ1Cents : 0,
       clt_loan_q2_cents: breakdown ? breakdown.cltLoanQ2Cents : 0,
-      clt_loan_end_month: parsed.data.hasCltLoan
-        ? parsed.data.cltLoanEndMonth
-        : null,
+      clt_loan_end_month: summaryEndMonth,
       q1_net_cents: breakdown ? breakdown.q1NetCents : null,
       q2_net_cents: breakdown ? breakdown.q2NetCents : null,
       effective_from: parsed.data.effectiveFrom,
+    };
+
+    if (parsed.data.scheduleId) {
+      const { error } = await supabase
+        .from("pay_schedules")
+        .update(payload)
+        .eq("id", parsed.data.scheduleId)
+        .eq("user_id", user.id)
+        .eq("plan_id", parsed.data.planId);
+
+      if (error) {
+        return { ok: false, message: "Não foi possível atualizar a regra de salário." };
+      }
+
+      revalidatePaymentRoutes();
+      return {
+        ok: true,
+        message: `Salário "${parsed.data.name}" atualizado com sucesso.`,
+      };
+    }
+
+    const { error } = await supabase.from("pay_schedules").insert({
+      user_id: user.id,
+      plan_id: parsed.data.planId,
+      ...payload,
       is_active: true,
     });
 

@@ -69,6 +69,12 @@ export const holidaySchema = z.object({
 
 export const payScheduleSchema = z.object({
   planId: z.string().uuid(),
+  scheduleId: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : undefined))
+    .pipe(z.string().uuid().optional()),
   name: z.string().trim().min(1, "Informe o nome do pagamento.").max(80),
   frequency: z.enum(["monthly", "biweekly", "weekly", "custom"]),
   ruleType: z.enum(["fixed_day", "nth_business_day", "custom_dates"]),
@@ -87,10 +93,16 @@ export const payScheduleSchema = z.object({
   dependentsCount: z.coerce.number().int().min(0).max(20).optional().default(0),
   companyDiscountsRaw: z.string().optional().default("[]"),
   hasCltLoan: z.boolean().optional().default(false),
+  cltLoansRaw: z.string().optional().default("[]"),
   cltLoanTotalCents: nonNegativeBrlCents.optional().default(0),
   cltLoanQ1Cents: nonNegativeBrlCents.optional().default(0),
   cltLoanQ2Cents: nonNegativeBrlCents.optional().default(0),
   cltLoanEndMonth: z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => (v && /^\d{4}-\d{2}$/.test(v) ? v : null)),
+  referenceMonth: z
     .string()
     .trim()
     .optional()

@@ -43,6 +43,7 @@ import {
   type HolidayEntry,
 } from "@/lib/finance/business-days";
 import { formatIsoDateBr } from "@/lib/finance/dates";
+import { mapPayScheduleRowToResolved } from "@/lib/supabase/pay-schedule-mapper";
 import {
   addYearMonths,
   calculateGoalProgress,
@@ -196,29 +197,7 @@ export function PlanningHub({
   }, [horizon, currentMonth, lastInstallmentMonth, customEndMonth]);
 
   const scheduleInputs = useMemo(
-    () =>
-      schedules.map((s) => ({
-        id: s.id,
-        name: s.name,
-        frequency: s.frequency,
-        ruleType: s.rule_type,
-        dayValue: s.day_value,
-        secondDayValue: s.second_day_value,
-        customDays: s.custom_days,
-        countSaturday: s.count_saturday,
-        anticipateNonBusinessDay: s.anticipate_non_business_day,
-        postponeIfSaturday: s.postpone_if_saturday,
-        defaultAmountCents: s.default_amount_cents,
-        q1NetCents: s.q1_net_cents,
-        q2NetCents: s.q2_net_cents,
-        cltLoanEndMonth: s.clt_loan_end_month,
-        cltLoanTotalCents: s.clt_loan_total_cents,
-        cltLoanQ1Cents: s.clt_loan_q1_cents,
-        cltLoanQ2Cents: s.clt_loan_q2_cents,
-        isActive: s.is_active,
-        effectiveFrom: s.effective_from,
-        effectiveTo: s.effective_to,
-      })),
+    () => schedules.map(mapPayScheduleRowToResolved),
     [schedules],
   );
 

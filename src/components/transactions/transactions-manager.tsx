@@ -39,6 +39,7 @@ import {
   parseYearMonth,
 } from "@/lib/finance/forecast";
 import { buildEffectivePayEvents } from "@/lib/finance/pay-cycles";
+import { mapPayScheduleRowToResolved } from "@/lib/supabase/pay-schedule-mapper";
 import type { ActionResult } from "@/app/actions/auth";
 import {
   bulkUpdateTransactionsAction,
@@ -254,28 +255,7 @@ export function TransactionsManager({
       .map((ym) => parseYearMonth(ym));
 
     const effective = buildEffectivePayEvents(
-      paySchedules.map((s) => ({
-        id: s.id,
-        name: s.name,
-        frequency: s.frequency,
-        ruleType: s.rule_type,
-        dayValue: s.day_value,
-        secondDayValue: s.second_day_value,
-        customDays: s.custom_days,
-        countSaturday: s.count_saturday,
-        anticipateNonBusinessDay: s.anticipate_non_business_day,
-        postponeIfSaturday: s.postpone_if_saturday,
-        defaultAmountCents: s.default_amount_cents,
-        q1NetCents: s.q1_net_cents,
-        q2NetCents: s.q2_net_cents,
-        cltLoanEndMonth: s.clt_loan_end_month,
-        cltLoanTotalCents: s.clt_loan_total_cents,
-        cltLoanQ1Cents: s.clt_loan_q1_cents,
-        cltLoanQ2Cents: s.clt_loan_q2_cents,
-        isActive: s.is_active,
-        effectiveFrom: s.effective_from,
-        effectiveTo: s.effective_to,
-      })),
+      paySchedules.map(mapPayScheduleRowToResolved),
       payEvents.map((e) => ({
         id: e.id,
         payScheduleId: e.pay_schedule_id,
@@ -364,28 +344,7 @@ export function TransactionsManager({
       targetMonth: monthFilter,
       initialBalanceCents,
       initialBalanceDate: initialBalanceDate ?? `${todayIso.slice(0, 7)}-01`,
-      schedules: paySchedules.map((s) => ({
-        id: s.id,
-        name: s.name,
-        frequency: s.frequency,
-        ruleType: s.rule_type,
-        dayValue: s.day_value,
-        secondDayValue: s.second_day_value,
-        customDays: s.custom_days,
-        countSaturday: s.count_saturday,
-        anticipateNonBusinessDay: s.anticipate_non_business_day,
-        postponeIfSaturday: s.postpone_if_saturday,
-        defaultAmountCents: s.default_amount_cents,
-        q1NetCents: s.q1_net_cents,
-        q2NetCents: s.q2_net_cents,
-        cltLoanEndMonth: s.clt_loan_end_month,
-        cltLoanTotalCents: s.clt_loan_total_cents,
-        cltLoanQ1Cents: s.clt_loan_q1_cents,
-        cltLoanQ2Cents: s.clt_loan_q2_cents,
-        isActive: s.is_active,
-        effectiveFrom: s.effective_from,
-        effectiveTo: s.effective_to,
-      })),
+      schedules: paySchedules.map(mapPayScheduleRowToResolved),
       manualEvents: payEvents.map((e) => ({
         id: e.id,
         payScheduleId: e.pay_schedule_id,

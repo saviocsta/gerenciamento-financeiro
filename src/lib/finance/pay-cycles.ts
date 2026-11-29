@@ -12,6 +12,10 @@ import {
   type HolidayEntry,
   type PayScheduleRule,
 } from "./business-days";
+import {
+  sumActiveCltLoansForMonth,
+  type CltLoanItem,
+} from "./clt-salary";
 import { assertSafeCents, type Cents } from "./money";
 
 export interface PayEventItem {
@@ -63,7 +67,108 @@ export interface ResolvedPayScheduleInput extends PayScheduleRule {
   cltLoanTotalCents?: Cents;
   cltLoanQ1Cents?: Cents;
   cltLoanQ2Cents?: Cents;
+  cltLoans?: readonly CltLoanItem[];
   isActive: boolean;
+}
+
+/**
+ * Resolve os empréstimos CLT efetivos e o valor líquido mensal (e por quinzena)
+ * de uma regra de salário em um mês específico (AAAA-MM).
+ */
+export function resolveScheduleAmountsForMonth(
+  schedule: Pick<
+    ResolvedPayScheduleInput,
+    | "id"
+    | "frequency"
+    | "defaultAmountCents"
+    | "q1NetCents"
+    | "q2NetCents"
+    | "cltLoanEndMonth"
+    | "cltLoanTotalCents"
+    | "cltLoanQ1Cents"
+    | "cltLoanQ2Cents"
+    | "cltLoans"
+  >,
+  refMonth: string,
+): {
+  monthlyNetCents: Cents;
+  q1NetCents: Cents | null;
+  q2NetCents: Cents | null;
+  activeLoanTotalCents: Cents;
+  activeLoanQ1Cents: Cents;
+  activeLoanQ2Cents: Cents;
+} {
+  const savedLoanTotal = Math.max(0, schedule.cltLoanTotalCents ?? 0);
+  const savedLoanQ1 = Math.max(0, schedule.cltLoanQ1Cents ?? 0);
+  const savedLoanQ2 = Math.max(0, schedule.cltLoanQ2Cents ?? 0);
+
+  const normalizedLoans: CltLoanItem[] =
+    schedule.cltLoans && schedule.cltLoans.length > 0
+      ? [...schedule.cltLoans]
+      : savedLoanTotal > 0 || savedLoanQ1 + savedLoanQ2 > 0
+        ? [
+            {
+              id: `legacy-${schedule.id}`,
+              label: "Empréstimo CLT",
+              totalCents: savedLoanTotal > 0 ? savedLoanTotal : savedLoanQ1 + savedLoanQ2,
+              q1Cents: savedLoanQ1,
+              q2Cents: savedLoanQ2,
+              startMonth: null,
+              endMonth: schedule.cltLoanEndMonth ?? null,
+            },
+          ]
+        : [];
+
+  if (normalizedLoans.length === 0) {
+    return {
+      monthlyNetCents: assertSafeCents(schedule.defaultAmountCents),
+      q1NetCents:
+        schedule.q1NetCents != null ? assertSafeCents(schedule.q1NetCents) : null,
+      q2NetCents:
+        schedule.q2NetCents != null ? assertSafeCents(schedule.q2NetCents) : null,
+      activeLoanTotalCents: 0,
+      activeLoanQ1Cents: 0,
+      activeLoanQ2Cents: 0,
+    };
+  }
+
+  const baseMonthlyBeforeLoans = assertSafeCents(
+    Math.max(0, schedule.defaultAmountCents + savedLoanTotal),
+  );
+  const active = sumActiveCltLoansForMonth(
+    normalizedLoans,
+    refMonth,
+    schedule.frequency,
+  );
+  const monthlyNetCents = assertSafeCents(
+    Math.max(0, baseMonthlyBeforeLoans - active.totalCents),
+  );
+
+  let q1NetCents: Cents | null = null;
+  let q2NetCents: Cents | null = null;
+
+  if (
+    schedule.frequency === "biweekly" &&
+    schedule.q1NetCents != null &&
+    schedule.q2NetCents != null
+  ) {
+    const baseQ1BeforeLoans = assertSafeCents(
+      Math.max(0, schedule.q1NetCents + savedLoanQ1),
+    );
+    q1NetCents = assertSafeCents(
+      Math.max(0, Math.min(monthlyNetCents, baseQ1BeforeLoans - active.q1Cents)),
+    );
+    q2NetCents = assertSafeCents(Math.max(0, monthlyNetCents - q1NetCents));
+  }
+
+  return {
+    monthlyNetCents,
+    q1NetCents,
+    q2NetCents,
+    activeLoanTotalCents: active.totalCents,
+    activeLoanQ1Cents: active.q1Cents,
+    activeLoanQ2Cents: active.q2Cents,
+  };
 }
 
 function getAdjacentYearMonths(referenceIso: string): { year: number; month: number }[] {
@@ -116,30 +221,21 @@ export function buildEffectivePayEvents(
       }
 
       const generated = generatePayDatesForMonth(schedule, year, month, customHolidays);
-      const loanEnded = Boolean(
-        schedule.cltLoanEndMonth && refMonth > schedule.cltLoanEndMonth,
-      );
+      const resolvedForMonth = resolveScheduleAmountsForMonth(schedule, refMonth);
 
       generated.forEach((occurrence, idx) => {
-        let occurrenceAmount = schedule.defaultAmountCents;
+        let occurrenceAmount = resolvedForMonth.monthlyNetCents;
         let occurrenceLabel = schedule.name;
 
         if (
           schedule.frequency === "biweekly" &&
           generated.length === 2 &&
-          schedule.q1NetCents != null &&
-          schedule.q2NetCents != null
+          resolvedForMonth.q1NetCents != null &&
+          resolvedForMonth.q2NetCents != null
         ) {
-          const basePart = idx === 0 ? schedule.q1NetCents : schedule.q2NetCents;
-          const loanRefund = loanEnded
-            ? idx === 0
-              ? (schedule.cltLoanQ1Cents ?? 0)
-              : (schedule.cltLoanQ2Cents ?? 0)
-            : 0;
-          occurrenceAmount = basePart + loanRefund;
+          occurrenceAmount =
+            idx === 0 ? resolvedForMonth.q1NetCents : resolvedForMonth.q2NetCents;
           occurrenceLabel = `${schedule.name} (${idx === 0 ? "1ª quinzena" : "2ª quinzena"})`;
-        } else if (loanEnded && (schedule.cltLoanTotalCents ?? 0) > 0) {
-          occurrenceAmount = schedule.defaultAmountCents + (schedule.cltLoanTotalCents ?? 0);
         }
 
         results.push({
