@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   calculateGoalProgress,
   calculateMonthlyForecast,
+  calculatePreviousMonthsCarryoverCents,
   findLastInstallmentMonth,
 } from "@/lib/finance/forecast";
 import { buildInstallmentSchedule } from "@/lib/finance/installments";
@@ -144,5 +145,38 @@ describe("forecast.ts (rolagem de saldo, previsão, alertas e simulador)", () =>
     expect(progress.monthsUntilTarget).toBe(12);
     expect(progress.requiredMonthlyCents).toBe(62500);
     expect(progress.estimatedCompletionMonth).toBe("2028-02");
+  });
+
+  it("soma o saldo real do mês anterior mesmo quando o plano foi criado no fim do mês", () => {
+    const carry = calculatePreviousMonthsCarryoverCents({
+      targetMonth: "2026-12",
+      initialBalanceCents: 0,
+      initialBalanceDate: "2026-11-28", // criado no dia 28/11
+      schedules: [],
+      manualEvents: [
+        {
+          id: "ev-13",
+          referenceMonth: "2026-11",
+          eventType: "thirteenth",
+          label: "13º salário",
+          scheduledDate: "2026-11-20",
+          adjustedDate: "2026-11-20",
+          amountCents: 71000, // +R$ 710,00
+          status: "received",
+        },
+      ],
+      transactions: [
+        {
+          id: "t1",
+          type: "expense",
+          amountCents: 18265, // -R$ 182,65 em datas anteriores a 28/11
+          date: "2026-11-05",
+          status: "paid",
+        },
+      ],
+    });
+
+    // Novembro: +710,00 - 182,65 = +527,35 transportado para Dezembro!
+    expect(carry).toBe(52735);
   });
 });

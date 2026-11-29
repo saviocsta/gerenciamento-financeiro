@@ -335,6 +335,112 @@ export function calculateMonthlyForecast(params: {
   };
 }
 
+/**
+ * Calcula o saldo acumulado de TODOS os meses anteriores ao mês selecionado (`targetMonth`),
+ * garantindo que lançamentos e entradas (salário/13º) cadastrados no mês anterior sejam
+ * considerados mesmo quando o plano foi criado no fim do mês.
+ */
+export function calculatePreviousMonthsCarryoverCents(params: {
+  targetMonth: string; // YYYY-MM
+  initialBalanceCents: Cents;
+  initialBalanceDate: string; // YYYY-MM-DD
+  schedules: readonly ResolvedPayScheduleInput[];
+  manualEvents: readonly PayEventItem[];
+  transactions: readonly (CycleTransactionItem & {
+    installmentTotal?: number | null;
+  })[];
+  customHolidays?: readonly HolidayEntry[];
+}): Cents {
+  const {
+    targetMonth,
+    initialBalanceCents,
+    initialBalanceDate,
+    schedules,
+    manualEvents,
+    transactions,
+    customHolidays = [],
+  } = params;
+
+  if (!/^\d{4}-\d{2}$/.test(targetMonth)) return 0;
+
+  const prevMonth = addYearMonths(targetMonth, -1);
+
+  // Descobre o mês mais antigo com movimentação real anterior ao targetMonth
+  const candidateMonths: string[] = [];
+  const considerYm = (ym: string) => {
+    if (!/^\d{4}-\d{2}$/.test(ym) || ym >= targetMonth) return;
+    candidateMonths.push(ym);
+  };
+
+  for (const tx of transactions) {
+    if (tx.isCltPayrollLoan) continue;
+    considerYm(tx.date.slice(0, 7));
+  }
+  for (const ev of manualEvents) {
+    considerYm(ev.adjustedDate.slice(0, 7));
+    considerYm(ev.referenceMonth);
+  }
+  if (initialBalanceCents !== 0) {
+    considerYm(initialBalanceDate.slice(0, 7));
+  }
+
+  // Se houver regra de salário ativa válida antes de targetMonth
+  for (const s of schedules) {
+    if (!s.isActive) continue;
+    if (s.effectiveFrom) {
+      considerYm(s.effectiveFrom.slice(0, 7));
+    }
+  }
+
+  let balance = 0;
+
+  // Soma saldo inicial se a data do saldo inicial for de um mês anterior ao targetMonth
+  if (initialBalanceDate.slice(0, 7) < targetMonth) {
+    balance = assertSafeCents(balance + initialBalanceCents);
+  }
+
+  const earliestYm =
+    candidateMonths.length > 0 ? candidateMonths.sort()[0]! : null;
+
+  if (!earliestYm) {
+    return balance;
+  }
+
+  // Limite de segurança de até 120 meses para trás
+  const minAllowed = addYearMonths(targetMonth, -120);
+  const startYm = earliestYm < minAllowed ? minAllowed : earliestYm;
+  const prevMonths = enumerateYearMonths(startYm, prevMonth);
+
+  const payEvents = buildEffectivePayEvents(
+    schedules,
+    manualEvents,
+    prevMonths,
+    customHolidays,
+  );
+
+  for (const ev of payEvents) {
+    if (ev.amountCents <= 0) continue;
+    const ym = ev.adjustedDate.slice(0, 7);
+    if (ym >= startYm && ym < targetMonth) {
+      balance = assertSafeCents(balance + ev.amountCents);
+    }
+  }
+
+  for (const tx of transactions) {
+    if (tx.isCltPayrollLoan) continue;
+    const ym = tx.date.slice(0, 7);
+    if (ym >= startYm && ym < targetMonth) {
+      if (tx.type === "income") {
+        balance = assertSafeCents(balance + tx.amountCents);
+      } else {
+        balance = assertSafeCents(balance - tx.amountCents);
+      }
+    }
+  }
+
+  return balance;
+}
+
 export interface GoalProgressResult {
   progressPct: number;
   remainingCents: Cents;

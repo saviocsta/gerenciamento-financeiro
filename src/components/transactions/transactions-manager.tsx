@@ -35,7 +35,7 @@ import {
 } from "react";
 import {
   addYearMonths,
-  calculateMonthlyForecast,
+  calculatePreviousMonthsCarryoverCents,
   parseYearMonth,
 } from "@/lib/finance/forecast";
 import { buildEffectivePayEvents } from "@/lib/finance/pay-cycles";
@@ -355,16 +355,15 @@ export function TransactionsManager({
     };
   }, [filteredTransactions, automaticIncomeEvents]);
 
-  // Saldo acumulado vindo do mês anterior (usado quando o usuário ativa a opção "+ Saldo do mês anterior")
+  // Saldo acumulado vindo do mês anterior (usado quando o usuário ativa a opção "+ Somar mês anterior")
   const previousMonthCarryCents = useMemo(() => {
     if (!includePreviousBalance || !monthFilter || !/^\d{4}-\d{2}$/.test(monthFilter)) {
       return 0;
     }
-    const forecast = calculateMonthlyForecast({
+    return calculatePreviousMonthsCarryoverCents({
+      targetMonth: monthFilter,
       initialBalanceCents,
       initialBalanceDate: initialBalanceDate ?? `${todayIso.slice(0, 7)}-01`,
-      startMonth: monthFilter,
-      endMonth: monthFilter,
       schedules: paySchedules.map((s) => ({
         id: s.id,
         name: s.name,
@@ -415,7 +414,6 @@ export function TransactionsManager({
         isRecurringAnnual: h.is_recurring_annual,
       })),
     });
-    return forecast.months[0]?.openingBalanceCents ?? 0;
   }, [
     includePreviousBalance,
     monthFilter,
