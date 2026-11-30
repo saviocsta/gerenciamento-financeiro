@@ -340,6 +340,48 @@ export async function signInWithGoogleAction(): Promise<ActionResult> {
   redirect(redirectUrl);
 }
 
+/**
+ * Gera a URL do Google OAuth preservando o cookie PKCE dentro da WebView do APK Android,
+ * retornando a URL para ser aberta via Chrome Custom Tabs (@capacitor/browser).
+ */
+export async function getGoogleOAuthUrlForNativeAppAction(): Promise<
+  ActionResult & { oauthUrl?: string }
+> {
+  try {
+    const supabase = await createSupabaseServerClient();
+    const origin = await resolveOrigin();
+
+    const { data, error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: `${origin}/auth/callback?next=/inicio&native=1`,
+        queryParams: {
+          access_type: "offline",
+          prompt: "consent",
+        },
+      },
+    });
+
+    if (error || !data.url) {
+      return {
+        ok: false,
+        message:
+          "Login com Google indisponível no momento. Tente entrar com e-mail e senha.",
+      };
+    }
+
+    return { ok: true, oauthUrl: data.url };
+  } catch (error) {
+    return {
+      ok: false,
+      message:
+        error instanceof Error
+          ? error.message
+          : "Não foi possível iniciar o login com Google.",
+    };
+  }
+}
+
 export async function signOutLocalAction() {
   const supabase = await createSupabaseServerClient();
   await supabase.auth.signOut({ scope: "local" });

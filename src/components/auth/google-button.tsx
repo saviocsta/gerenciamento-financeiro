@@ -1,17 +1,49 @@
 "use client";
 
+import { Browser } from "@capacitor/browser";
+import { Capacitor } from "@capacitor/core";
 import { useState, useTransition } from "react";
-import { signInWithGoogleAction } from "@/app/actions/auth";
+import {
+  getGoogleOAuthUrlForNativeAppAction,
+  signInWithGoogleAction,
+} from "@/app/actions/auth";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 
-export function GoogleAuthButton({ label = "Continuar com Google" }: { label?: string }) {
+export function GoogleAuthButton({
+  label = "Continuar com Google",
+}: {
+  label?: string;
+}) {
   const [isPending, startTransition] = useTransition();
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   function handleClick() {
     setErrorMessage(null);
     startTransition(async () => {
+      const isNative =
+        typeof window !== "undefined" && Capacitor.isNativePlatform();
+
+      if (isNative) {
+        const result = await getGoogleOAuthUrlForNativeAppAction();
+        if (!result.ok || !result.oauthUrl) {
+          setErrorMessage(
+            result.message ?? "Não foi possível iniciar o login com Google.",
+          );
+          return;
+        }
+        try {
+          await Browser.open({
+            url: result.oauthUrl,
+            toolbarColor: "#0B1120",
+            presentationStyle: "popover",
+          });
+        } catch {
+          window.location.href = result.oauthUrl;
+        }
+        return;
+      }
+
       const result = await signInWithGoogleAction();
       if (result && !result.ok && result.message) {
         setErrorMessage(result.message);
