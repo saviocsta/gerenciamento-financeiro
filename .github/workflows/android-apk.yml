@@ -61,14 +61,41 @@ jobs:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ]; then
+            RAW_KEYSTORE="$RUNNER_TEMP/raw-release.p12"
             KEYSTORE_FILE="$RUNNER_TEMP/meubolso-release.p12"
-            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$KEYSTORE_FILE"
-            keytool -list -storetype PKCS12 -keystore "$KEYSTORE_FILE" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$RAW_KEYSTORE"
+
+            if keytool -list -storetype PKCS12 -keystore "$RAW_KEYSTORE" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null 2>&1; then
+              cp "$RAW_KEYSTORE" "$KEYSTORE_FILE"
+            else
+              DETECTED_ALIAS=$(keytool -list -storetype PKCS12 -keystore "$RAW_KEYSTORE" -storepass "$ANDROID_KEYSTORE_PASSWORD" | awk -F',' '/PrivateKeyEntry/{print $1; exit}')
+              if [ -z "$DETECTED_ALIAS" ]; then
+                echo "Erro: nenhuma entrada PrivateKeyEntry encontrada na keystore."
+                keytool -list -storetype PKCS12 -keystore "$RAW_KEYSTORE" -storepass "$ANDROID_KEYSTORE_PASSWORD" || true
+                exit 1
+              fi
+              echo "Normalizando alias PKCS12 para o formato padrão Java..."
+              keytool -importkeystore \
+                -srckeystore "$RAW_KEYSTORE" \
+                -srcstoretype PKCS12 \
+                -srcstorepass "$ANDROID_KEYSTORE_PASSWORD" \
+                -srcalias "$DETECTED_ALIAS" \
+                -destkeystore "$KEYSTORE_FILE" \
+                -deststoretype PKCS12 \
+                -deststorepass "$ANDROID_KEYSTORE_PASSWORD" \
+                -destalias "$ANDROID_KEY_ALIAS" \
+                -destkeypass "${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}" \
+                -noprompt
+            fi
+
+            rm -f "$RAW_KEYSTORE"
+            keytool -list -storetype PKCS12 -keystore "$KEYSTORE_FILE" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" | grep -E "Alias|SHA-256|PrivateKeyEntry" || true
             echo "signed=true" >> "$GITHUB_OUTPUT"
             echo "keystore_path=$KEYSTORE_FILE" >> "$GITHUB_OUTPUT"
-            echo "Keystore fixa validada com sucesso (alias: $ANDROID_KEY_ALIAS)."
+            echo "Keystore fixa validada com sucesso."
           else
             echo "signed=false" >> "$GITHUB_OUTPUT"
             echo "Secrets de assinatura ausentes; usando build debug de fallback."
@@ -106,7 +133,7 @@ jobs:
 
       - name: Limpar keystore temporária
         if: always()
-        run: rm -f "$RUNNER_TEMP/meubolso-release.p12"
+        run: rm -f "$RUNNER_TEMP/meubolso-release.p12" "$RUNNER_TEMP/raw-release.p12"
 
       - name: Publicar artefato do APK
         uses: actions/upload-artifact@v4
