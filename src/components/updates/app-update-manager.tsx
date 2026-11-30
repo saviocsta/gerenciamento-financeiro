@@ -1,0 +1,317 @@
+"use client";
+
+import { App } from "@capacitor/app";
+import { Browser } from "@capacitor/browser";
+import { Capacitor } from "@capacitor/core";
+import { CheckCircle2, Download, Sparkles, X } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
+import {
+  CURRENT_APP_VERSION,
+  DISMISSED_ANDROID_BUILD_STORAGE_KEY,
+  getLatestRelease,
+  hasNewerAndroidVersion,
+  LAST_SEEN_VERSION_STORAGE_KEY,
+  OPEN_WHATS_NEW_EVENT,
+  shouldShowWhatsNew,
+  type AndroidRemoteRelease,
+  type AppVersionApiResponse,
+} from "@/lib/app-updates";
+import { formatIsoDateBr } from "@/lib/finance/dates";
+
+async function openExternalDownload(url: string) {
+  try {
+    if (typeof window !== "undefined" && Capacitor.isNativePlatform()) {
+      await Browser.open({
+        url,
+        toolbarColor: "#0B1120",
+      });
+      return;
+    }
+  } catch {
+    // fallback abaixo
+  }
+  window.open(url, "_blank", "noopener,noreferrer");
+}
+
+export function AppUpdateManager() {
+  const latestRelease = getLatestRelease();
+
+  const [showWhatsNew, setShowWhatsNew] = useState(false);
+  const [androidUpdate, setAndroidUpdate] = useState<{
+    installedVersion: string;
+    installedBuild: number;
+    remote: AndroidRemoteRelease;
+  } | null>(null);
+
+  const dismissWhatsNew = useCallback(() => {
+    try {
+      window.localStorage.setItem(
+        LAST_SEEN_VERSION_STORAGE_KEY,
+        CURRENT_APP_VERSION,
+      );
+    } catch {
+      // ignora erro de storage bloqueado
+    }
+    setShowWhatsNew(false);
+  }, []);
+
+  const dismissAndroidBanner = useCallback((versionCode: number) => {
+    try {
+      window.localStorage.setItem(
+        DISMISSED_ANDROID_BUILD_STORAGE_KEY,
+        String(versionCode),
+      );
+    } catch {
+      // ignora erro de storage
+    }
+    setAndroidUpdate(null);
+  }, []);
+
+  // 1) Verifica se há novidades ainda não vistas desta versão
+  useEffect(() => {
+    let timerId: number | null = null;
+    try {
+      const lastSeen = window.localStorage.getItem(
+        LAST_SEEN_VERSION_STORAGE_KEY,
+      );
+      if (shouldShowWhatsNew(lastSeen, CURRENT_APP_VERSION)) {
+        timerId = window.setTimeout(() => {
+          setShowWhatsNew(true);
+        }, 250);
+      }
+    } catch {
+      // ignora erro de storage
+    }
+
+    const handleOpenManual = () => setShowWhatsNew(true);
+    window.addEventListener(OPEN_WHATS_NEW_EVENT, handleOpenManual);
+    return () => {
+      if (timerId !== null) window.clearTimeout(timerId);
+      window.removeEventListener(OPEN_WHATS_NEW_EVENT, handleOpenManual);
+    };
+  }, []);
+
+  // Fecha o modal de novidades com Esc
+  useEffect(() => {
+    if (!showWhatsNew) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        dismissWhatsNew();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showWhatsNew, dismissWhatsNew]);
+
+  // 2) No app Android (Capacitor), verifica automaticamente se existe um APK mais novo
+  useEffect(() => {
+    let cancelled = false;
+
+    async function checkNativeAndroidUpdate() {
+      if (typeof window === "undefined" || !Capacitor.isNativePlatform()) {
+        return;
+      }
+      if (Capacitor.getPlatform() !== "android") return;
+
+      try {
+        const info = await App.getInfo();
+        const installedBuild = Number(info.build);
+        if (!Number.isFinite(installedBuild) || installedBuild <= 0) return;
+
+        const res = await fetch("/api/app-version");
+        if (!res.ok) return;
+        const data = (await res.json()) as AppVersionApiResponse;
+
+        if (cancelled || !data.android) return;
+        if (!hasNewerAndroidVersion(installedBuild, data.android.versionCode)) {
+          return;
+        }
+
+        try {
+          const dismissedBuild = Number(
+            window.localStorage.getItem(DISMISSED_ANDROID_BUILD_STORAGE_KEY) ??
+              "0",
+          );
+          if (dismissedBuild === data.android.versionCode) {
+            return;
+          }
+        } catch {
+          // segue mostrando
+        }
+
+        setAndroidUpdate({
+          installedVersion: info.version,
+          installedBuild,
+          remote: data.android,
+        });
+      } catch {
+        // falha silenciosa quando offline
+      }
+    }
+
+    void checkNativeAndroidUpdate();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  return (
+    <>
+      {/* NOTIFICAÇÃO AUTOMÁTICA DE NOVA VERSÃO DO APK ANDROID */}
+      {androidUpdate && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed inset-x-3 top-3 z-50 mx-auto max-w-xl rounded-2xl border border-[var(--accent)]/50 bg-[var(--surface)]/95 p-4 shadow-xl backdrop-blur-md lg:left-64 lg:right-4"
+        >
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent)]/15 text-[var(--accent)]">
+              <Download className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-[var(--accent)]">
+                    Nova atualização disponível
+                  </p>
+                  <h2 className="mt-0.5 text-sm font-bold text-[var(--fg)]">
+                    Meu Bolso v{androidUpdate.remote.versionName} pronta para
+                    instalar
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    dismissAndroidBanner(androidUpdate.remote.versionCode)
+                  }
+                  aria-label="Dispensar aviso de atualização"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+
+              <p className="mt-1 text-xs text-[var(--fg-muted)]">
+                Você está na v{androidUpdate.installedVersion} (build{" "}
+                {androidUpdate.installedBuild}). Baixe para instalar por cima
+                sem perder seus dados.
+              </p>
+
+              {androidUpdate.remote.notes.length > 0 && (
+                <ul className="mt-2 space-y-1 text-xs text-[var(--fg)]">
+                  {androidUpdate.remote.notes.slice(0, 3).map((note, idx) => (
+                    <li key={idx} className="flex items-start gap-1.5">
+                      <CheckCircle2
+                        className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--success)]"
+                        aria-hidden="true"
+                      />
+                      <span>{note}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  onClick={() =>
+                    void openExternalDownload(androidUpdate.remote.downloadUrl)
+                  }
+                  className="min-h-9 px-3.5 text-xs"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  Baixar e atualizar
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    dismissAndroidBanner(androidUpdate.remote.versionCode)
+                  }
+                  className="min-h-9 px-3 text-xs"
+                >
+                  Depois
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL AUTOMÁTICO "O QUE MUDOU NA ATUALIZAÇÃO" */}
+      {showWhatsNew && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="whats-new-title"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 backdrop-blur-xs sm:items-center sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) dismissWhatsNew();
+          }}
+        >
+          <div className="w-full max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-2xl sm:p-6">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent)]/15 text-[var(--accent)]">
+                  <Sparkles className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded-full bg-[var(--accent)]/15 px-2.5 py-0.5 text-[11px] font-bold text-[var(--accent)]">
+                      Atualização v{latestRelease.version}
+                    </span>
+                    <span className="text-[11px] text-[var(--fg-muted)]">
+                      {formatIsoDateBr(latestRelease.date)}
+                    </span>
+                  </div>
+                  <h2
+                    id="whats-new-title"
+                    className="mt-1 text-base font-bold text-[var(--fg)] sm:text-lg"
+                  >
+                    O que mudou no Meu Bolso
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[var(--fg-muted)]">
+                    {latestRelease.title}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={dismissWhatsNew}
+                aria-label="Fechar novidades"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <ul className="mt-4 max-h-72 space-y-2.5 overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-xs text-[var(--fg)] sm:text-sm">
+              {latestRelease.highlights.map((item, idx) => (
+                <li key={idx} className="flex items-start gap-2.5 leading-relaxed">
+                  <CheckCircle2
+                    className="mt-0.5 h-4 w-4 shrink-0 text-[var(--success)]"
+                    aria-hidden="true"
+                  />
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+
+            <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <Button
+                type="button"
+                onClick={dismissWhatsNew}
+                fullWidth
+                className="sm:w-auto"
+              >
+                Entendi, continuar
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

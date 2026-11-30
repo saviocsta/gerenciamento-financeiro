@@ -7,6 +7,7 @@ import {
 } from "@/components/layout/app-navigation";
 import { PageTransition } from "@/components/motion/page-transition";
 import { ThemeApplier } from "@/components/theme/theme-applier";
+import { AppUpdateManager } from "@/components/updates/app-update-manager";
 import type { CustomShortcutMap } from "@/lib/keyboard/shortcuts";
 import { getSupabasePublicConfig } from "@/lib/supabase/env";
 import { getUserPlansContext } from "@/lib/supabase/plans-queries";
@@ -71,6 +72,7 @@ export default async function AuthenticatedAppLayout({
         </div>
       </main>
 
+      <AppUpdateManager />
       <MobileBottomNav />
     </div>
   );
