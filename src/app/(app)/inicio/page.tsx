@@ -3,12 +3,10 @@ import {
   ArrowRight,
   BarChart3,
   CalendarClock,
-  CreditCard,
+  ChevronRight,
+  FolderKanban,
   FolderPlus,
-  ListChecks,
-  Sparkles,
   Tag,
-  TrendingUp,
 } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -145,93 +143,40 @@ export default async function InicioPage({
 
   const initialOrder = normalizeDashboardOrder(profile?.dashboard_layout);
 
+  const showRemainingSeparately =
+    cycleSummary.remainingCents !== cycleSummary.availablePerDayCents;
+
   const cycleBlock = (
-    <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xs">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex items-start gap-3.5">
+    <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xs">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
           <PlanBadge
             icon={activePlan.icon}
             color={activePlan.color}
-            size="lg"
+            size="md"
           />
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
-              Visão entre pagamentos · Olá, {firstName}
-            </p>
-            <h1 className="mt-0.5 text-2xl font-bold tracking-tight text-[var(--fg)]">
+          <div className="min-w-0">
+            <h1 className="truncate text-lg font-bold tracking-tight text-[var(--fg)] sm:text-xl">
               {activePlan.name}
             </h1>
-            <p className="mt-0.5 text-xs tabular-nums text-[var(--fg-muted)]">
-              Ciclo atual: {formatIsoDateBr(cycleSummary.cycleStartDate)} até{" "}
-              {formatIsoDateBr(cycleSummary.cycleEndDate)} (
-              {cycleSummary.remainingDays} dia
-              {cycleSummary.remainingDays === 1 ? "" : "s"} até o próximo
-              pagamento em {formatIsoDateBr(cycleSummary.nextPayDate)})
+            <p className="inline-flex items-center gap-1 text-xs tabular-nums text-[var(--fg-muted)]">
+              <CalendarClock className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+              Próx. pagamento: {formatIsoDateBr(cycleSummary.nextPayDate)} (
+              {cycleSummary.remainingDays}{" "}
+              {cycleSummary.remainingDays === 1 ? "dia" : "dias"})
             </p>
           </div>
         </div>
-
-        <div className="flex flex-wrap gap-2">
-          <Link
-            href="/pagamentos"
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-fg)] shadow-xs hover:opacity-95"
-          >
-            <CalendarClock className="h-4 w-4" aria-hidden="true" />
-            Salário e Renda
-          </Link>
-          <Link
-            href="/lancamentos"
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-xs font-semibold text-[var(--fg)] hover:bg-[var(--surface-muted)]"
-          >
-            <ListChecks className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-            Gastos e Entradas
-          </Link>
-        </div>
       </div>
 
-      <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        <article className="rounded-xl bg-[var(--bg)] p-4">
-          <p className="text-xs font-medium text-[var(--fg-muted)]">
-            Saldo inicial
-          </p>
-          <p className="mt-1 text-lg font-bold tabular-nums text-[var(--fg)]">
-            {formatCentsToBrl(cycleSummary.openingBalanceCents)}
-          </p>
-        </article>
-        <article className="rounded-xl bg-[var(--bg)] p-4">
-          <p className="text-xs font-medium text-[var(--fg-muted)]">
-            Entradas no ciclo
-          </p>
-          <p className="mt-1 text-lg font-bold tabular-nums text-[var(--success)]">
-            +{formatCentsToBrl(cycleSummary.totalInflowsCents)}
-          </p>
-        </article>
-        <article className="rounded-xl bg-[var(--bg)] p-4">
-          <p className="text-xs font-medium text-[var(--fg-muted)]">
-            Saídas no ciclo
-          </p>
-          <p className="mt-1 text-lg font-bold tabular-nums text-[var(--danger)]">
-            -{formatCentsToBrl(cycleSummary.totalOutflowsCents)}
-          </p>
-        </article>
-        <article className="rounded-xl bg-[var(--bg)] p-4">
-          <p className="text-xs font-medium text-[var(--fg-muted)]">Sobra</p>
-          <p
-            className={`mt-1 text-lg font-bold tabular-nums ${
-              cycleSummary.remainingCents < 0
-                ? "text-[var(--danger)]"
-                : "text-[var(--fg)]"
-            }`}
-          >
-            {formatCentsToBrl(cycleSummary.remainingCents)}
-          </p>
-        </article>
-        <article className="rounded-xl border border-[var(--accent)]/40 bg-[var(--accent)]/10 p-4">
+      {/* Destaque único: Disponível por dia (+ Sobra apenas quando diferente) */}
+      <div className="mt-4 flex flex-wrap items-end justify-between gap-3 rounded-xl border border-[var(--accent)]/30 bg-[var(--accent)]/10 px-4 py-3.5">
+        <div>
           <p className="text-xs font-semibold text-[var(--accent)]">
             Disponível por dia
           </p>
           <p
-            className={`mt-1 text-xl font-extrabold tabular-nums ${
+            className={`mt-0.5 text-2xl font-extrabold tracking-tight tabular-nums sm:text-3xl ${
               cycleSummary.availablePerDayCents < 0
                 ? "text-[var(--danger)]"
                 : "text-[var(--fg)]"
@@ -239,7 +184,52 @@ export default async function InicioPage({
           >
             {formatCentsToBrl(cycleSummary.availablePerDayCents)}
           </p>
-        </article>
+        </div>
+
+        {showRemainingSeparately && (
+          <div className="text-right">
+            <p className="text-[11px] font-medium text-[var(--fg-muted)]">
+              Sobra no ciclo
+            </p>
+            <p
+              className={`mt-0.5 text-base font-bold tabular-nums ${
+                cycleSummary.remainingCents < 0
+                  ? "text-[var(--danger)]"
+                  : "text-[var(--fg)]"
+              }`}
+            >
+              {formatCentsToBrl(cycleSummary.remainingCents)}
+            </p>
+          </div>
+        )}
+      </div>
+
+      {/* Linha compacta com Saldo inicial, Entradas e Saídas */}
+      <div className="mt-4 grid grid-cols-3 gap-2 border-t border-[var(--border)] pt-3.5 sm:gap-4">
+        <div>
+          <p className="text-[11px] font-medium text-[var(--fg-muted)]">
+            Saldo inicial
+          </p>
+          <p className="mt-0.5 text-sm font-bold tabular-nums text-[var(--fg)] sm:text-base">
+            {formatCentsToBrl(cycleSummary.openingBalanceCents)}
+          </p>
+        </div>
+        <div className="border-l border-[var(--border)] pl-2.5 sm:pl-4">
+          <p className="text-[11px] font-medium text-[var(--fg-muted)]">
+            Entradas
+          </p>
+          <p className="mt-0.5 text-sm font-bold tabular-nums text-[var(--success)] sm:text-base">
+            +{formatCentsToBrl(cycleSummary.totalInflowsCents)}
+          </p>
+        </div>
+        <div className="border-l border-[var(--border)] pl-2.5 sm:pl-4">
+          <p className="text-[11px] font-medium text-[var(--fg-muted)]">
+            Saídas
+          </p>
+          <p className="mt-0.5 text-sm font-bold tabular-nums text-[var(--danger)] sm:text-base">
+            -{formatCentsToBrl(cycleSummary.totalOutflowsCents)}
+          </p>
+        </div>
       </div>
     </section>
   );
@@ -265,102 +255,83 @@ export default async function InicioPage({
           </Alert>
         ))
       ) : (
-        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-5 py-3.5 text-xs text-[var(--fg-muted)]">
-          Nenhum limite de categoria acima de 80% neste mês. Defina limites em{" "}
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-xs text-[var(--fg-muted)]">
+          Nenhum limite de categoria acima de 80% neste mês.{" "}
           <Link
             href="/categorias"
             className="font-semibold text-[var(--accent)] hover:underline"
           >
-            Categorias
-          </Link>{" "}
-          para receber alertas automáticos aqui.
+            Definir limites
+          </Link>
         </div>
       )}
     </section>
   );
 
   const shortcutsBlock = (
-    <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      <Link
-        href="/lancamentos"
-        className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 transition-colors hover:border-[var(--accent)]"
-      >
-        <ListChecks className="h-5 w-5 text-[var(--accent)]" aria-hidden="true" />
-        <h2 className="mt-3 text-base font-bold text-[var(--fg)]">
-          {data.transactions.length} lançamento
-          {data.transactions.length === 1 ? "" : "s"}
-        </h2>
-        <p className="mt-1 text-xs text-[var(--fg-muted)]">
-          Únicos, recorrentes, parcelas, filtros, desfazer/refazer e lixeira.
-        </p>
-      </Link>
-
-      <Link
-        href="/planejar"
-        className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 transition-colors hover:border-[var(--accent)]"
-      >
-        <TrendingUp className="h-5 w-5 text-[var(--accent)]" aria-hidden="true" />
-        <h2 className="mt-3 text-base font-bold text-[var(--fg)]">
-          Previsão, Metas e Calendário
-        </h2>
-        <p className="mt-1 text-xs text-[var(--fg-muted)]">
-          Rolagem de saldo, simulador &ldquo;e se?&rdquo;, tabela editável e metas.
-        </p>
-      </Link>
-
+    <section
+      aria-label="Mais ferramentas"
+      className="divide-y divide-[var(--border)] overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]"
+    >
       <Link
         href="/relatorios"
-        className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 transition-colors hover:border-[var(--accent)]"
+        className="flex items-center justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-[var(--bg)]/60"
       >
-        <BarChart3 className="h-5 w-5 text-[var(--accent)]" aria-hidden="true" />
-        <h2 className="mt-3 text-base font-bold text-[var(--fg)]">
-          Relatórios, Importar e Exportar
-        </h2>
-        <p className="mt-1 text-xs text-[var(--fg-muted)]">
-          Gráficos e importação/exportação em XLSX, CSV, OFX, PDF e JSON.
-        </p>
-      </Link>
-
-      <Link
-        href="/ia"
-        className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 transition-colors hover:border-[var(--accent)]"
-      >
-        <Sparkles className="h-5 w-5 text-[var(--accent)]" aria-hidden="true" />
-        <h2 className="mt-3 text-base font-bold text-[var(--fg)]">
-          Assistente IA do Planejamento
-        </h2>
-        <p className="mt-1 text-xs text-[var(--fg-muted)]">
-          Sugestões concretas de economia em R$ e categorização inteligente.
-        </p>
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent)]/12 text-[var(--accent)]">
+            <BarChart3 className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h2 className="text-sm font-bold text-[var(--fg)]">
+              Relatórios, Importar e Exportar
+            </h2>
+            <p className="truncate text-xs text-[var(--fg-muted)]">
+              Gráficos, XLSX, CSV, OFX, PDF e backup JSON
+            </p>
+          </div>
+        </div>
+        <ChevronRight className="h-4 w-4 shrink-0 text-[var(--fg-muted)]" aria-hidden="true" />
       </Link>
 
       <Link
         href="/categorias"
-        className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 transition-colors hover:border-[var(--accent)]"
+        className="flex items-center justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-[var(--bg)]/60"
       >
-        <Tag className="h-5 w-5 text-[var(--accent)]" aria-hidden="true" />
-        <h2 className="mt-3 text-base font-bold text-[var(--fg)]">
-          {data.categories.length} categorias · {data.creditCards.length}{" "}
-          {data.creditCards.length === 1 ? "cartão" : "cartões"}
-        </h2>
-        <p className="mt-1 text-xs text-[var(--fg-muted)]">
-          Limites mensais com alerta em 80%, mesclagem e faturas de cartões.
-        </p>
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent)]/12 text-[var(--accent)]">
+            <Tag className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h2 className="text-sm font-bold text-[var(--fg)]">
+              Categorias e Cartões
+            </h2>
+            <p className="truncate text-xs text-[var(--fg-muted)]">
+              {data.categories.length} categorias · {data.creditCards.length}{" "}
+              {data.creditCards.length === 1 ? "cartão" : "cartões"}
+            </p>
+          </div>
+        </div>
+        <ChevronRight className="h-4 w-4 shrink-0 text-[var(--fg-muted)]" aria-hidden="true" />
       </Link>
 
       <Link
-        href="/pagamentos"
-        className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 transition-colors hover:border-[var(--accent)]"
+        href="/planejamentos"
+        className="flex items-center justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-[var(--bg)]/60"
       >
-        <CreditCard className="h-5 w-5 text-[var(--accent)]" aria-hidden="true" />
-        <h2 className="mt-3 text-base font-bold text-[var(--fg)]">
-          Salário e Renda ({data.paySchedules.length}{" "}
-          {data.paySchedules.length === 1 ? "regra" : "regras"})
-        </h2>
-        <p className="mt-1 text-xs text-[var(--fg-muted)]">
-          Cadastre quanto você ganha por mês, dia útil de pagamento, 13º, férias
-          e renda extra.
-        </p>
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent)]/12 text-[var(--accent)]">
+            <FolderKanban className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h2 className="text-sm font-bold text-[var(--fg)]">
+              Planejamentos
+            </h2>
+            <p className="truncate text-xs text-[var(--fg-muted)]">
+              Trocar, duplicar ou comparar planejamentos lado a lado
+            </p>
+          </div>
+        </div>
+        <ChevronRight className="h-4 w-4 shrink-0 text-[var(--fg-muted)]" aria-hidden="true" />
       </Link>
     </section>
   );

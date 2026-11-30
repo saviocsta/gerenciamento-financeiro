@@ -50,14 +50,14 @@ export const APP_CHANGELOG: readonly AppReleaseEntry[] = [
   {
     version: "1.4.0",
     date: "2026-11-30",
-    title: "Tela de Gastos mais limpa, direta e sem poluição visual",
+    title: "Visual totalmente renovado em todas as telas + correções importantes",
     highlights: [
-      "Card de resumo unificado: saldo em destaque no topo (com rótulo dinâmico como \"Saldo dos pagos\" ou \"Saldo dos pendentes\") e Entradas, Saídas e Guardado numa única linha abaixo.",
-      "Filtros recolhidos em painel de baixo para cima: busca e botão \"Filtros (N)\" na mesma linha, com chips removíveis para os filtros ativos.",
-      "Seletor de mês simplificado: tocar no mês abre \"Mês atual\", \"Todos os meses\" e a opção \"Somar mês anterior\".",
-      "Menos repetições: os detalhes de Salário, 13º e renda automática agora abrem ao tocar em \"Entradas ›\".",
-      "Lixeira movida para um ícone discreto com contador no topo, liberando ainda mais espaço para ver seus lançamentos logo ao abrir a tela.",
-      "Correções nos múltiplos empréstimos CLT: evita duplicação do salário ao salvar um 2º empréstimo, preserva valores ao alternar entre mensal e quinzenal e exibe avisos de validação direto junto ao botão Salvar.",
+      "Tela de Gastos mais limpa: card único de saldo com rótulo dinâmico (\"Saldo dos pagos\"), filtros recolhidos em painel de baixo para cima, mês simplificado, detalhes de salário ao tocar em \"Entradas ›\" e lixeira no topo.",
+      "Salário e Renda em 3 abas (Resumo, Rendas e Eventos), cadastro de renda em 3 etapas com opções avançadas recolhidas e Feriados movidos para Configurações.",
+      "Previsão redesenhada: alerta compacto de saldo negativo, gráfico com rótulos \"jun/27\" sem cortes, simulador recolhido no botão \"Simular\" e lista de meses expansível.",
+      "Assistente IA em tela cheia sem rolagem dupla, 1 sugestão em destaque com \"Ver todas\", aviso de segurança no ícone ⓘ e categorização movida para Configurações.",
+      "Início mais direto: 1 card único destacando \"Disponível por dia\", lista compacta de ferramentas e setas de reordenação escondidas atrás de \"Editar tela\".",
+      "Correções: números da Previsão 100% alinhados com o chat da IA, sugestões da IA agora ignoram parcelas fixas assumidas (como parcela de moto) e correções em múltiplos empréstimos CLT.",
     ],
   },
   {

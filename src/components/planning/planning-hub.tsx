@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   Calendar,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Layers,
@@ -13,6 +14,7 @@ import {
   Target,
   Trash2,
   TrendingUp,
+  X,
 } from "lucide-react";
 import { useActionState, useMemo, useState, useTransition } from "react";
 import {
@@ -80,6 +82,39 @@ interface PlanningHubProps {
 
 type HorizonMode = "6m" | "12m" | "24m" | "last_installment" | "custom";
 
+const SHORT_MONTHS_PT = [
+  "jan",
+  "fev",
+  "mar",
+  "abr",
+  "mai",
+  "jun",
+  "jul",
+  "ago",
+  "set",
+  "out",
+  "nov",
+  "dez",
+] as const;
+
+function formatYmShortPt(ym: string): string {
+  if (!/^\d{4}-\d{2}$/.test(ym)) return ym;
+  const year2 = ym.slice(2, 4);
+  const monthIdx = Number(ym.slice(5, 7)) - 1;
+  const label = SHORT_MONTHS_PT[monthIdx] ?? ym.slice(5, 7);
+  return `${label}/${year2}`;
+}
+
+function formatAxisBrl(value: number): string {
+  const abs = Math.abs(value);
+  const sign = value < 0 ? "-" : "";
+  if (abs >= 1000) {
+    const k = (abs / 1000).toFixed(abs >= 10000 ? 0 : 1).replace(".", ",");
+    return `${sign}R$${k}k`;
+  }
+  return `${sign}R$${Math.round(abs)}`;
+}
+
 function safeParseBrl(raw: string): number {
   if (!raw.trim()) return 0;
   try {
@@ -115,7 +150,11 @@ export function PlanningHub({
     addYearMonths(currentMonth, 12),
   );
 
-  // Simulador "e se?"
+  // Simulador "e se?" (recolhido atrás do botão "Simular")
+  const [showSimulator, setShowSimulator] = useState(false);
+  const [expandedForecastMonths, setExpandedForecastMonths] = useState<
+    Record<string, boolean>
+  >({});
   const [simIncomeDelta, setSimIncomeDelta] = useState("");
   const [simExpenseCutPct, setSimExpenseCutPct] = useState("0");
   const [simOneTimeAmount, setSimOneTimeAmount] = useState("");
@@ -239,6 +278,7 @@ export function PlanningHub({
         amountCents: t.amount_cents,
         date: t.date,
         status: t.status,
+        isCltPayrollLoan: t.is_clt_payroll_loan,
         installmentTotal: t.installment_total,
       })),
     [transactions],
@@ -322,6 +362,7 @@ export function PlanningHub({
   const chartData = useMemo(() => {
     return baselineForecast.months.map((point, idx) => ({
       month: point.month,
+      monthLabel: formatYmShortPt(point.month),
       baseReais: Number((point.closingBalanceCents / 100).toFixed(2)),
       simReais: simulatedForecast
         ? Number(
@@ -407,19 +448,29 @@ export function PlanningHub({
     });
   }
 
+  const firstNeg = baselineForecast.negativeMonths[0] ?? null;
+  const lastNeg =
+    baselineForecast.negativeMonths[
+      baselineForecast.negativeMonths.length - 1
+    ] ?? null;
+
   return (
-    <div className="space-y-6">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
-          Previsão, metas e visões
-        </p>
-        <h1 className="mt-1 text-2xl font-bold tracking-tight text-[var(--fg)]">
-          Planejar · {plan.name}
+    <div className="space-y-4 sm:space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-xl font-bold tracking-tight text-[var(--fg)] sm:text-2xl">
+          Previsão · {plan.name}
         </h1>
-        <p className="mt-1 text-sm text-[var(--fg-muted)]">
-          Rolagem automática de saldo mês a mês, previsão até a última parcela,
-          simulador &ldquo;e se?&rdquo;, calendário, tabela editável e metas.
-        </p>
+        {tab === "forecast" && (
+          <Button
+            type="button"
+            variant={hasSimulation ? "primary" : "outline"}
+            onClick={() => setShowSimulator(true)}
+            className="min-h-9 px-3 text-xs"
+          >
+            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            {hasSimulation ? "Simulação ativa" : "Simular"}
+          </Button>
+        )}
       </div>
 
       {feedback && <Alert variant={feedback.variant}>{feedback.text}</Alert>}
@@ -432,9 +483,9 @@ export function PlanningHub({
       >
         {(
           [
-            { id: "forecast", label: 'Previsão e "e se?"', icon: TrendingUp },
+            { id: "forecast", label: "Previsão", icon: TrendingUp },
             { id: "calendar", label: "Calendário", icon: Calendar },
-            { id: "table", label: "Tabela editável", icon: Table2 },
+            { id: "table", label: "Tabela", icon: Table2 },
             { id: "goals", label: "Metas e Parcelas", icon: Target },
           ] as const
         ).map((item) => {
@@ -446,7 +497,7 @@ export function PlanningHub({
               role="tab"
               aria-selected={tab === item.id}
               onClick={() => setTab(item.id)}
-              className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors sm:text-sm ${
+              className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors sm:text-sm ${
                 tab === item.id
                   ? "bg-[var(--accent)] text-[var(--accent-fg)]"
                   : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
@@ -459,13 +510,10 @@ export function PlanningHub({
         })}
       </div>
 
-      {/* ABA 1: PREVISÃO + SIMULADOR "E SE?" */}
+      {/* ABA 1: PREVISÃO */}
       {tab === "forecast" && (
-        <div className="space-y-6">
-          <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
-            <span className="text-xs font-semibold text-[var(--fg-muted)]">
-              Prever até:
-            </span>
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-1.5">
             {(
               [
                 { id: "6m", label: "6 meses" },
@@ -474,20 +522,20 @@ export function PlanningHub({
                 {
                   id: "last_installment",
                   label: lastInstallmentMonth
-                    ? `Última parcela (${lastInstallmentMonth})`
-                    : "Última parcela",
+                    ? `Últ. parcela (${formatYmShortPt(lastInstallmentMonth)})`
+                    : "Últ. parcela",
                 },
-                { id: "custom", label: "Data escolhida" },
+                { id: "custom", label: "Escolher" },
               ] as const
             ).map((opt) => (
               <button
                 key={opt.id}
                 type="button"
                 onClick={() => setHorizon(opt.id)}
-                className={`min-h-9 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
+                className={`min-h-8 rounded-xl px-2.5 py-1 text-xs font-semibold transition-colors ${
                   horizon === opt.id
                     ? "bg-[var(--accent)] text-[var(--accent-fg)]"
-                    : "border border-[var(--border)] bg-[var(--bg)] text-[var(--fg)]"
+                    : "border border-[var(--border)] bg-[var(--surface)] text-[var(--fg)]"
                 }`}
               >
                 {opt.label}
@@ -506,72 +554,141 @@ export function PlanningHub({
                     setCustomEndMonth(val);
                   }
                 }}
-                className="w-48"
+                className="w-44"
               />
             )}
           </div>
 
-          {/* ALERTA DE SALDO NEGATIVO */}
-          {baselineForecast.negativeMonths.length > 0 && (
-            <Alert
-              variant="error"
-              title={`Alerta de saldo negativo em ${baselineForecast.negativeMonths.length} mês(es)`}
+          {/* ALERTA LIMPO DE SALDO NEGATIVO */}
+          {firstNeg && lastNeg && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-[var(--fg)]"
             >
-              <span className="inline-flex items-center gap-1.5">
-                <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-                Primeiro mês no vermelho:{" "}
-                <strong>{baselineForecast.negativeMonths[0]?.month}</strong> (
-                {formatCentsToBrl(
-                  baselineForecast.negativeMonths[0]?.closingBalanceCents ?? 0,
-                )}
-                ). Use o simulador &ldquo;e se?&rdquo; abaixo para testar ajustes.
-              </span>
-            </Alert>
-          )}
-
-          {/* GRÁFICO DE EVOLUÇÃO DO SALDO (RECHARTS) */}
-          <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xs">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-base font-bold text-[var(--fg)]">
-                  Evolução do saldo projetado ({baselineForecast.startMonth} →{" "}
-                  {baselineForecast.endMonth})
-                </h2>
-                <p className="text-xs text-[var(--fg-muted)]">
-                  Saldo final previsto:{" "}
-                  <strong
-                    className={`tabular-nums ${
-                      baselineForecast.finalBalanceCents < 0
-                        ? "text-[var(--danger)]"
-                        : "text-[var(--success)]"
-                    }`}
-                  >
-                    {formatCentsToBrl(baselineForecast.finalBalanceCents)}
-                  </strong>
-                  {simulatedForecast && (
+              <div className="flex items-start gap-2">
+                <AlertTriangle
+                  className="mt-0.5 h-4 w-4 shrink-0 text-[var(--danger)]"
+                  aria-hidden="true"
+                />
+                <p className="leading-relaxed">
+                  {baselineForecast.negativeMonths.length === 1 ? (
                     <>
-                      {" "}
-                      · Com simulação:{" "}
-                      <strong className="tabular-nums text-[var(--accent)]">
-                        {formatCentsToBrl(simulatedForecast.finalBalanceCents)}
-                      </strong>
+                      <strong>
+                        Negativo em {formatYmShortPt(firstNeg.month)}:
+                      </strong>{" "}
+                      <span className="font-bold tabular-nums text-[var(--danger)]">
+                        {formatCentsToBrl(firstNeg.closingBalanceCents)}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <strong>
+                        Negativo de {formatYmShortPt(firstNeg.month)} a{" "}
+                        {formatYmShortPt(lastNeg.month)}.
+                      </strong>{" "}
+                      Primeiro:{" "}
+                      <span className="font-bold tabular-nums text-[var(--danger)]">
+                        {formatCentsToBrl(firstNeg.closingBalanceCents)}
+                      </span>
                     </>
                   )}
                 </p>
               </div>
+              <button
+                type="button"
+                onClick={() => setShowSimulator(true)}
+                className="rounded-lg border border-rose-500/40 bg-[var(--surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--fg)] hover:border-[var(--accent)]"
+              >
+                Simular ajuste
+              </button>
+            </div>
+          )}
+
+          {/* BANNER COMPACTO SE HOUVER SIMULAÇÃO ATIVA */}
+          {simulatedForecast && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-4 py-2.5 text-xs">
+              <p className="tabular-nums text-[var(--fg)]">
+                <strong>Simulação ativa:</strong> impacto{" "}
+                <strong className="text-[var(--accent)]">
+                  {simulatedForecast.finalBalanceCents -
+                    baselineForecast.finalBalanceCents >=
+                  0
+                    ? "+"
+                    : ""}
+                  {formatCentsToBrl(
+                    simulatedForecast.finalBalanceCents -
+                      baselineForecast.finalBalanceCents,
+                  )}
+                </strong>{" "}
+                · meses negativos:{" "}
+                <strong>
+                  {baselineForecast.negativeMonths.length} →{" "}
+                  {simulatedForecast.negativeMonths.length}
+                </strong>
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowSimulator(true)}
+                  className="font-semibold text-[var(--accent)] hover:underline"
+                >
+                  Editar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSimIncomeDelta("");
+                    setSimExpenseCutPct("0");
+                    setSimOneTimeAmount("");
+                    setSimInstAmount("");
+                  }}
+                  className="font-semibold text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                >
+                  Limpar
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* GRÁFICO DE EVOLUÇÃO DO SALDO (RÓTULOS COMPACTOS SEM CORTE) */}
+          <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-xs sm:p-5">
+            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="text-sm font-bold text-[var(--fg)] sm:text-base">
+                Saldo projetado ({formatYmShortPt(baselineForecast.startMonth)} a{" "}
+                {formatYmShortPt(baselineForecast.endMonth)})
+              </h2>
+              <p className="text-xs text-[var(--fg-muted)]">
+                Final:{" "}
+                <strong
+                  className={`tabular-nums ${
+                    baselineForecast.finalBalanceCents < 0
+                      ? "text-[var(--danger)]"
+                      : "text-[var(--success)]"
+                  }`}
+                >
+                  {formatCentsToBrl(baselineForecast.finalBalanceCents)}
+                </strong>
+              </p>
             </div>
 
-            <div className="h-64 w-full">
+            <div className="h-56 w-full sm:h-64">
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={chartData}>
+                <AreaChart
+                  data={chartData}
+                  margin={{ top: 8, right: 12, left: 0, bottom: 4 }}
+                >
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                   <XAxis
-                    dataKey="month"
+                    dataKey="monthLabel"
                     tick={{ fill: "var(--fg-muted)", fontSize: 11 }}
+                    tickMargin={8}
+                    minTickGap={24}
+                    interval="preserveStartEnd"
                   />
                   <YAxis
-                    tick={{ fill: "var(--fg-muted)", fontSize: 11 }}
-                    tickFormatter={(v) => `R$ ${v}`}
+                    width={58}
+                    tick={{ fill: "var(--fg-muted)", fontSize: 10 }}
+                    tickFormatter={(v) => formatAxisBrl(Number(v))}
                   />
                   <Tooltip
                     formatter={(value) => [
@@ -581,13 +698,14 @@ export function PlanningHub({
                       backgroundColor: "var(--surface)",
                       borderColor: "var(--border)",
                       borderRadius: "12px",
+                      fontSize: "12px",
                     }}
                   />
                   <ReferenceLine y={0} stroke="#dc2626" strokeDasharray="4 4" />
                   <Area
                     type="monotone"
                     dataKey="baseReais"
-                    name="Saldo atual previsto"
+                    name="Saldo previsto"
                     stroke="#0f766e"
                     fill="#0f766e"
                     fillOpacity={0.18}
@@ -597,7 +715,7 @@ export function PlanningHub({
                     <Area
                       type="monotone"
                       dataKey="simReais"
-                      name='Simulação "e se?"'
+                      name="Simulação"
                       stroke="#2563eb"
                       fill="#2563eb"
                       fillOpacity={0.12}
@@ -610,164 +728,229 @@ export function PlanningHub({
             </div>
           </section>
 
-          {/* SIMULADOR "E SE?" */}
-          <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xs">
-            <div className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-              <h2 className="text-base font-bold text-[var(--fg)]">
-                Simulador &ldquo;e se?&rdquo; (sem alterar seus dados reais)
-              </h2>
+          {/* LISTA COMPACTA MÊS A MÊS (TOCAR ABRE OS DETALHES) */}
+          <section className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
+            <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--bg)] px-4 py-2.5 text-xs font-semibold text-[var(--fg-muted)]">
+              <span>Mês</span>
+              <span>Saldo final (toque para detalhes)</span>
             </div>
-            <p className="mt-1 text-xs text-[var(--fg-muted)]">
-              Teste o impacto de uma renda extra, corte de gastos ou nova compra
-              parcelada na sua previsão.
-            </p>
+            <ul className="divide-y divide-[var(--border)] tabular-nums">
+              {baselineForecast.months.map((m, idx) => {
+                const isOpen = Boolean(expandedForecastMonths[m.month]);
+                const simMonth = simulatedForecast?.months[idx];
+                return (
+                  <li
+                    key={m.month}
+                    className={m.isNegative ? "bg-rose-500/5" : ""}
+                  >
+                    <button
+                      type="button"
+                      aria-expanded={isOpen}
+                      onClick={() =>
+                        setExpandedForecastMonths((prev) => ({
+                          ...prev,
+                          [m.month]: !prev[m.month],
+                        }))
+                      }
+                      className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--bg)]/60"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-bold text-[var(--fg)]">
+                          {formatYmShortPt(m.month)}
+                        </span>
+                        {m.isNegative && (
+                          <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-[10px] font-semibold text-[var(--danger)]">
+                            Negativo
+                          </span>
+                        )}
+                      </div>
 
-            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <Input
-                name="simIncomeDelta"
-                label="Renda extra por mês (R$)"
-                placeholder="500,00"
-                value={simIncomeDelta}
-                onChange={(e) => setSimIncomeDelta(e.target.value)}
-              />
-              <Input
-                name="simExpenseCutPct"
-                type="number"
-                min={0}
-                max={90}
-                label="Reduzir saídas em (%)"
-                value={simExpenseCutPct}
-                onChange={(e) => setSimExpenseCutPct(e.target.value)}
-              />
-              <Input
-                name="simOneTimeAmount"
-                label="Gasto pontual (R$)"
-                placeholder="1.500,00"
-                value={simOneTimeAmount}
-                onChange={(e) => setSimOneTimeAmount(e.target.value)}
-              />
-              <MonthPicker
-                name="simOneTimeMonth"
-                label="Mês do gasto pontual"
-                allowClear={false}
-                referenceTodayYm={currentMonth}
-                value={simOneTimeMonth}
-                onChange={setSimOneTimeMonth}
-              />
-              <Input
-                name="simInstAmount"
-                label="Nova parcela mensal (R$)"
-                placeholder="250,00"
-                value={simInstAmount}
-                onChange={(e) => setSimInstAmount(e.target.value)}
-              />
-              <Input
-                name="simInstCount"
-                type="number"
-                min={1}
-                max={420}
-                label="Qtd. de parcelas (até 420)"
-                value={simInstCount}
-                onChange={(e) => setSimInstCount(e.target.value)}
-              />
-            </div>
+                      <div className="flex items-center gap-2">
+                        <div className="text-right">
+                          <span
+                            className={`block text-sm font-extrabold ${
+                              m.isNegative
+                                ? "text-[var(--danger)]"
+                                : "text-[var(--fg)]"
+                            }`}
+                          >
+                            {formatCentsToBrl(m.closingBalanceCents)}
+                          </span>
+                          {simMonth && (
+                            <span className="block text-[11px] font-semibold text-[var(--accent)]">
+                              Sim: {formatCentsToBrl(simMonth.closingBalanceCents)}
+                            </span>
+                          )}
+                        </div>
+                        <ChevronDown
+                          className={`h-4 w-4 text-[var(--fg-muted)] transition-transform ${
+                            isOpen ? "rotate-180" : ""
+                          }`}
+                          aria-hidden="true"
+                        />
+                      </div>
+                    </button>
 
-            {simulatedForecast && (
-              <div className="mt-4 grid gap-3 rounded-xl bg-[var(--bg)] p-4 sm:grid-cols-3">
-                <div>
-                  <p className="text-xs text-[var(--fg-muted)]">
-                    Impacto no saldo final
-                  </p>
-                  <p className="mt-0.5 text-lg font-extrabold tabular-nums text-[var(--accent)]">
-                    {simulatedForecast.finalBalanceCents -
-                      baselineForecast.finalBalanceCents >=
-                    0
-                      ? "+"
-                      : ""}
-                    {formatCentsToBrl(
-                      simulatedForecast.finalBalanceCents -
-                        baselineForecast.finalBalanceCents,
+                    {isOpen && (
+                      <div className="grid grid-cols-2 gap-2.5 border-t border-[var(--border)] bg-[var(--bg)]/50 px-4 py-3 text-xs sm:grid-cols-4">
+                        <div>
+                          <span className="block text-[11px] text-[var(--fg-muted)]">
+                            Saldo inicial
+                          </span>
+                          <span className="font-semibold text-[var(--fg)]">
+                            {formatCentsToBrl(m.openingBalanceCents)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="block text-[11px] text-[var(--fg-muted)]">
+                            Entradas
+                          </span>
+                          <span className="font-semibold text-[var(--success)]">
+                            +{formatCentsToBrl(m.totalInflowsCents)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="block text-[11px] text-[var(--fg-muted)]">
+                            Saídas
+                          </span>
+                          <span className="font-semibold text-[var(--danger)]">
+                            -{formatCentsToBrl(m.totalExpensesCents)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="block text-[11px] text-[var(--fg-muted)]">
+                            Guardado
+                          </span>
+                          <span className="font-semibold text-[var(--accent)]">
+                            {formatCentsToBrl(m.totalSavingsCents)}
+                          </span>
+                        </div>
+                      </div>
                     )}
-                  </p>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+
+          {/* PAINEL DO SIMULADOR "E SE?" (ABRE AO TOCAR EM "SIMULAR") */}
+          {showSimulator && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="sim-modal-title"
+              className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setShowSimulator(false);
+              }}
+            >
+              <div className="max-h-[88dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-2xl sm:rounded-2xl sm:p-6">
+                <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[var(--border)] sm:hidden" />
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Sparkles
+                      className="h-4 w-4 text-[var(--accent)]"
+                      aria-hidden="true"
+                    />
+                    <h2
+                      id="sim-modal-title"
+                      className="text-base font-bold text-[var(--fg)]"
+                    >
+                      Simulador &ldquo;e se?&rdquo;
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Fechar simulador"
+                    onClick={() => setShowSimulator(false)}
+                    className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
+                  >
+                    <X className="h-5 w-5" aria-hidden="true" />
+                  </button>
                 </div>
-                <div>
-                  <p className="text-xs text-[var(--fg-muted)]">
-                    Meses negativos (antes → depois)
-                  </p>
-                  <p className="mt-0.5 text-lg font-extrabold tabular-nums text-[var(--fg)]">
-                    {baselineForecast.negativeMonths.length} →{" "}
-                    {simulatedForecast.negativeMonths.length}
-                  </p>
+                <p className="mt-1 text-xs text-[var(--fg-muted)]">
+                  Teste ajustes sem alterar seus dados reais.
+                </p>
+
+                <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                  <Input
+                    name="simIncomeDelta"
+                    label="Renda extra por mês (R$)"
+                    inputMode="decimal"
+                    placeholder="500,00"
+                    value={simIncomeDelta}
+                    onChange={(e) => setSimIncomeDelta(e.target.value)}
+                  />
+                  <Input
+                    name="simExpenseCutPct"
+                    type="number"
+                    min={0}
+                    max={90}
+                    label="Reduzir saídas em (%)"
+                    value={simExpenseCutPct}
+                    onChange={(e) => setSimExpenseCutPct(e.target.value)}
+                  />
+                  <Input
+                    name="simOneTimeAmount"
+                    label="Gasto pontual (R$)"
+                    inputMode="decimal"
+                    placeholder="1.500,00"
+                    value={simOneTimeAmount}
+                    onChange={(e) => setSimOneTimeAmount(e.target.value)}
+                  />
+                  <MonthPicker
+                    name="simOneTimeMonth"
+                    label="Mês do gasto pontual"
+                    allowClear={false}
+                    referenceTodayYm={currentMonth}
+                    value={simOneTimeMonth}
+                    onChange={setSimOneTimeMonth}
+                  />
+                  <Input
+                    name="simInstAmount"
+                    label="Nova parcela mensal (R$)"
+                    inputMode="decimal"
+                    placeholder="250,00"
+                    value={simInstAmount}
+                    onChange={(e) => setSimInstAmount(e.target.value)}
+                  />
+                  <Input
+                    name="simInstCount"
+                    type="number"
+                    min={1}
+                    max={420}
+                    label="Qtd. de parcelas (até 420)"
+                    value={simInstCount}
+                    onChange={(e) => setSimInstCount(e.target.value)}
+                  />
                 </div>
-                <div className="flex items-center justify-end">
+
+                <div className="mt-5 flex items-center gap-2 border-t border-[var(--border)] pt-4">
                   <Button
                     type="button"
                     variant="outline"
+                    disabled={!hasSimulation}
                     onClick={() => {
                       setSimIncomeDelta("");
                       setSimExpenseCutPct("0");
                       setSimOneTimeAmount("");
                       setSimInstAmount("");
                     }}
+                    className="flex-1 text-xs"
                   >
-                    Limpar simulação
+                    Limpar
+                  </Button>
+                  <Button
+                    type="button"
+                    onClick={() => setShowSimulator(false)}
+                    className="flex-1 text-xs"
+                  >
+                    Aplicar no gráfico
                   </Button>
                 </div>
               </div>
-            )}
-          </section>
-
-          {/* TABELA DE ROLAGEM MÊS A MÊS */}
-          <section className="overflow-x-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
-            <table className="w-full min-w-[600px] text-left text-xs">
-              <thead className="border-b border-[var(--border)] bg-[var(--bg)] text-[var(--fg-muted)]">
-                <tr>
-                  <th className="px-4 py-3 font-semibold">Mês</th>
-                  <th className="px-4 py-3 font-semibold">Saldo inicial</th>
-                  <th className="px-4 py-3 font-semibold">Entradas</th>
-                  <th className="px-4 py-3 font-semibold">Saídas</th>
-                  <th className="px-4 py-3 font-semibold">Guardado</th>
-                  <th className="px-4 py-3 font-semibold">Saldo final (rola)</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border)] tabular-nums">
-                {baselineForecast.months.map((m) => (
-                  <tr
-                    key={m.month}
-                    className={
-                      m.isNegative ? "bg-red-500/5" : "hover:bg-[var(--bg)]/50"
-                    }
-                  >
-                    <td className="px-4 py-2.5 font-bold text-[var(--fg)]">
-                      {m.month}
-                    </td>
-                    <td className="px-4 py-2.5 text-[var(--fg-muted)]">
-                      {formatCentsToBrl(m.openingBalanceCents)}
-                    </td>
-                    <td className="px-4 py-2.5 text-[var(--success)]">
-                      +{formatCentsToBrl(m.totalInflowsCents)}
-                    </td>
-                    <td className="px-4 py-2.5 text-[var(--danger)]">
-                      -{formatCentsToBrl(m.totalExpensesCents)}
-                    </td>
-                    <td className="px-4 py-2.5 text-[var(--accent)]">
-                      {formatCentsToBrl(m.totalSavingsCents)}
-                    </td>
-                    <td
-                      className={`px-4 py-2.5 font-extrabold ${
-                        m.isNegative
-                          ? "text-[var(--danger)]"
-                          : "text-[var(--fg)]"
-                      }`}
-                    >
-                      {formatCentsToBrl(m.closingBalanceCents)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
+            </div>
+          )}
         </div>
       )}
 
