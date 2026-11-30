@@ -49,6 +49,30 @@ const optionalNonNegativeBrlCents = z
     }
   });
 
+const optionalNonNegativeAmountCents = z
+  .string()
+  .trim()
+  .transform((raw, ctx) => {
+    if (!raw) return null;
+    try {
+      const cents = parseBrlToCents(raw);
+      if (cents < 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Informe um valor maior ou igual a zero.",
+        });
+        return z.NEVER;
+      }
+      return cents;
+    } catch {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Valor inválido. Exemplo: 750,00.",
+      });
+      return z.NEVER;
+    }
+  });
+
 const isoDate = z
   .string()
   .trim()
@@ -108,7 +132,9 @@ export const payScheduleSchema = z.object({
     .trim()
     .optional()
     .transform((v) => (v && /^\d{4}-\d{2}$/.test(v) ? v : null)),
+  q1AdvanceMode: z.enum(["percent", "fixed"]).optional().default("percent"),
   q1AdvancePct: z.coerce.number().int().min(10).max(90).optional().default(40),
+  q1AdvanceFixedCents: optionalNonNegativeAmountCents.optional().default(null),
   effectiveFrom: isoDate,
 });
 
