@@ -55,17 +55,58 @@ jobs:
       - name: Sincronizar Capacitor Android
         run: npx cap sync android
 
+      - name: Preparar keystore fixa de assinatura (Secrets)
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ]; then
+            KEYSTORE_FILE="$RUNNER_TEMP/meubolso-release.p12"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$KEYSTORE_FILE"
+            keytool -list -storetype PKCS12 -keystore "$KEYSTORE_FILE" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "keystore_path=$KEYSTORE_FILE" >> "$GITHUB_OUTPUT"
+            echo "Keystore fixa validada com sucesso (alias: $ANDROID_KEY_ALIAS)."
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "Secrets de assinatura ausentes; usando build debug de fallback."
+          fi
+
       - name: Compilar APK instalável
         working-directory: android
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_VERSION_NAME: 1.2.${{ github.run_number }}
         run: |
+          export ANDROID_VERSION_CODE=$((10 + GITHUB_RUN_NUMBER))
+          echo "Compilando versão $ANDROID_VERSION_NAME (versionCode=$ANDROID_VERSION_CODE)"
           sed -i 's/\r$//' gradlew
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
+            ./gradlew assembleRelease --no-daemon
+          else
+            ./gradlew assembleDebug --no-daemon
+          fi
 
-      - name: Preparar arquivo MeuBolso-Android.apk
+      - name: Validar assinatura e preparar MeuBolso-Android.apk
         run: |
           mkdir -p dist-apk
-          cp android/app/build/outputs/apk/debug/app-debug.apk dist-apk/MeuBolso-Android.apk
+          if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
+            APK_SRC="android/app/build/outputs/apk/release/app-release.apk"
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$APK_SRC"
+          else
+            APK_SRC="android/app/build/outputs/apk/debug/app-debug.apk"
+          fi
+          cp "$APK_SRC" dist-apk/MeuBolso-Android.apk
+
+      - name: Limpar keystore temporária
+        if: always()
+        run: rm -f "$RUNNER_TEMP/meubolso-release.p12"
 
       - name: Publicar artefato do APK
         uses: actions/upload-artifact@v4
@@ -80,7 +121,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="android-latest"
-          NOTES="APK oficial do Meu Bolso para Android (conectado automaticamente a https://meu-bolso-sigma-five.vercel.app). Para instalar: baixe o arquivo MeuBolso-Android.apk no celular, toque nele e permita a instalação de apps desconhecidos."
+          NOTES="APK oficial assinado do Meu Bolso para Android (versão 1.2.${{ github.run_number }}, conectado automaticamente a https://meu-bolso-sigma-five.vercel.app). Assinado com chave fixa para permitir atualizações por cima sem perder dados."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist-apk/MeuBolso-Android.apk --clobber
             gh release edit "$TAG" --title "Meu Bolso Android (APK)" --notes "$NOTES"

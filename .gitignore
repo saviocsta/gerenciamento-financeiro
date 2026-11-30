@@ -23,6 +23,10 @@
 .env.production.local
 *.pem
 *.key
+*.jks
+*.keystore
+*.p12
+*.pfx
 
 # Planilhas e arquivos pessoais de teste
 *.xlsx
