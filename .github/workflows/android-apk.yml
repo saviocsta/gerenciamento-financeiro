@@ -1,0 +1,85 @@
+name: Android APK (Meu Bolso)
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - "android/**"
+      - "mobile-shell/**"
+      - "capacitor.config.ts"
+      - ".github/workflows/android-apk.yml"
+  push:
+    branches: [main]
+    paths:
+      - "android/**"
+      - "mobile-shell/**"
+      - "capacitor.config.ts"
+      - ".github/workflows/android-apk.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    name: Compilar APK Android
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout código
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Configurar Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Configurar Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Instalar dependências Node
+        run: npm ci
+
+      - name: Sincronizar Capacitor Android
+        run: npx cap sync android
+
+      - name: Compilar APK instalável
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Preparar arquivo MeuBolso-Android.apk
+        run: |
+          mkdir -p dist-apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk dist-apk/MeuBolso-Android.apk
+
+      - name: Publicar artefato do APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MeuBolso-Android-APK
+          path: dist-apk/MeuBolso-Android.apk
+          retention-days: 30
+
+      - name: Publicar Release com link direto do APK (main)
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="android-latest"
+          NOTES="APK oficial do Meu Bolso para Android (conectado automaticamente a https://meu-bolso-sigma-five.vercel.app). Para instalar: baixe o arquivo MeuBolso-Android.apk no celular, toque nele e permita a instalação de apps desconhecidos."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist-apk/MeuBolso-Android.apk --clobber
+            gh release edit "$TAG" --title "Meu Bolso Android (APK)" --notes "$NOTES"
+          else
+            gh release create "$TAG" dist-apk/MeuBolso-Android.apk \
+              --title "Meu Bolso Android (APK)" \
+              --notes "$NOTES" \
+              --latest
+          fi
