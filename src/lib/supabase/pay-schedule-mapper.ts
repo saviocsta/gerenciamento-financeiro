@@ -19,6 +19,33 @@ export function mapPayScheduleRowToResolved(
 
   const salaryAdjustments = parseSalaryAdjustmentsJson(s.salary_adjustments);
 
+  let netBeforeLoansCents: number | null = null;
+  if (s.gross_amount_cents !== null && s.gross_amount_cents >= 0) {
+    let companyDiscountsTotal = 0;
+    if (Array.isArray(s.company_discounts)) {
+      for (const item of s.company_discounts) {
+        if (
+          item &&
+          typeof item === "object" &&
+          typeof (item as Record<string, unknown>).amountCents === "number" &&
+          Number.isSafeInteger((item as Record<string, unknown>).amountCents)
+        ) {
+          companyDiscountsTotal += Math.max(
+            0,
+            (item as Record<string, unknown>).amountCents as number,
+          );
+        }
+      }
+    }
+    netBeforeLoansCents = Math.max(
+      0,
+      s.gross_amount_cents -
+        Math.max(0, s.inss_cents ?? 0) -
+        Math.max(0, s.irrf_cents ?? 0) -
+        companyDiscountsTotal,
+    );
+  }
+
   return {
     id: s.id,
     name: s.name,
@@ -31,6 +58,7 @@ export function mapPayScheduleRowToResolved(
     anticipateNonBusinessDay: s.anticipate_non_business_day,
     postponeIfSaturday: s.postpone_if_saturday,
     defaultAmountCents: s.default_amount_cents,
+    netBeforeLoansCents,
     q1NetCents: s.q1_net_cents,
     q2NetCents: s.q2_net_cents,
     cltLoanEndMonth: s.clt_loan_end_month,

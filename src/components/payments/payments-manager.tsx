@@ -25,6 +25,7 @@ import {
   deletePayScheduleAction,
   togglePayEventStatusAction,
   togglePayScheduleAction,
+  type PayScheduleActionResult,
 } from "@/app/actions/payments";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -495,6 +496,30 @@ export function PaymentsManager({
     scheduleFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
+  function handleFrequencyChange(nextFreq: PayScheduleRow["frequency"]) {
+    setCltLoanDrafts((prev) =>
+      prev.map((draft) => {
+        if (nextFreq === "biweekly") {
+          const q1 = safeParseCents(draft.q1Input);
+          const q2 = safeParseCents(draft.q2Input);
+          const total = safeParseCents(draft.totalInput);
+          if (q1 === 0 && q2 === 0 && total > 0) {
+            return { ...draft, q2Input: centsToInputStr(total) };
+          }
+          return draft;
+        }
+        const total = safeParseCents(draft.totalInput);
+        const biweeklySum =
+          safeParseCents(draft.q1Input) + safeParseCents(draft.q2Input);
+        if (total === 0 && biweeklySum > 0) {
+          return { ...draft, totalInput: centsToInputStr(biweeklySum) };
+        }
+        return draft;
+      }),
+    );
+    setFrequency(nextFreq);
+  }
+
   function addLoanDraft() {
     setHasCltLoan(true);
     setCltLoanDrafts((prev) => [...prev, makeEmptyLoanDraft(prev.length + 1)]);
@@ -552,15 +577,20 @@ export function PaymentsManager({
   const [isMutating, startMutation] = useTransition();
 
   const [scheduleState, scheduleAction, isSavingSchedule] = useActionState<
-    ActionResult | null,
+    PayScheduleActionResult | null,
     FormData
   >(async (prev, fd) => {
     const res = await createPayScheduleAction(prev, fd);
     if (res.message) {
       setNotice({ variant: res.ok ? "success" : "error", text: res.message });
     }
-    if (res.ok && editingScheduleId) {
-      resetScheduleForm();
+    if (res.ok) {
+      if (editingScheduleId) {
+        resetScheduleForm();
+      } else if (res.scheduleId) {
+        // Evita duplicar o salário se o usuário continuar ajustando (ex.: adicionando um 2º empréstimo) e salvar novamente
+        setEditingScheduleId(res.scheduleId);
+      }
     }
     return res;
   }, null);
@@ -1024,6 +1054,7 @@ export function PaymentsManager({
                           </div>
 
                           <Input
+                            id={`loan-${loan.id}-label`}
                             label="Nome do empréstimo"
                             value={loan.label}
                             onChange={(e) =>
@@ -1046,7 +1077,9 @@ export function PaymentsManager({
                               </p>
                               <div className="grid gap-2.5 sm:grid-cols-2">
                                 <Input
+                                  id={`loan-${loan.id}-q1`}
                                   label="Desconto na 1ª quinzena (R$)"
+                                  inputMode="decimal"
                                   value={loan.q1Input}
                                   onChange={(e) =>
                                     updateLoanDraft(loan.id, {
@@ -1056,7 +1089,9 @@ export function PaymentsManager({
                                   placeholder="0,00"
                                 />
                                 <Input
+                                  id={`loan-${loan.id}-q2`}
                                   label="Desconto na 2ª quinzena (R$)"
+                                  inputMode="decimal"
                                   value={loan.q2Input}
                                   onChange={(e) =>
                                     updateLoanDraft(loan.id, {
@@ -1069,7 +1104,9 @@ export function PaymentsManager({
                             </div>
                           ) : (
                             <Input
+                              id={`loan-${loan.id}-total`}
                               label="Valor descontado por mês no salário (R$)"
+                              inputMode="decimal"
                               value={loan.totalInput}
                               onChange={(e) =>
                                 updateLoanDraft(loan.id, {
@@ -1095,7 +1132,7 @@ export function PaymentsManager({
                                   loan.installmentsHelper &&
                                   Number.isInteger(n) &&
                                   n >= 1 &&
-                                  n <= 120
+                                  n <= 420
                                 ) {
                                   patch.endMonth = addYearMonths(
                                     nextStart || currentMonthYm,
@@ -1123,19 +1160,19 @@ export function PaymentsManager({
                           </div>
 
                           <Input
-                            type="number"
-                            min={1}
-                            max={120}
+                            id={`loan-${loan.id}-installments`}
+                            type="text"
+                            inputMode="numeric"
                             label="Ou informe quantas parcelas tem (calcula o mês final)"
                             value={loan.installmentsHelper}
                             placeholder="Ex.: 12 (calcula a partir do mês de início)"
                             onChange={(e) => {
-                              const raw = e.target.value;
+                              const raw = e.target.value.replace(/\D/g, "").slice(0, 3);
                               const n = Number(raw);
                               const patch: Partial<CltLoanDraft> = {
                                 installmentsHelper: raw,
                               };
-                              if (Number.isInteger(n) && n >= 1 && n <= 120) {
+                              if (raw && Number.isInteger(n) && n >= 1 && n <= 420) {
                                 patch.endMonth = addYearMonths(
                                   loan.startMonth || currentMonthYm,
                                   n - 1,
@@ -1441,7 +1478,7 @@ export function PaymentsManager({
                 label="Como você recebe?"
                 value={frequency}
                 onChange={(val) =>
-                  setFrequency(val as PayScheduleRow["frequency"])
+                  handleFrequencyChange(val as PayScheduleRow["frequency"])
                 }
                 options={[
                   { value: "monthly", label: "Mensal (1x por mês)" },
@@ -1706,6 +1743,12 @@ export function PaymentsManager({
                 <span>Adiar para o próximo dia útil se cair no sábado</span>
               </label>
             </div>
+
+            {scheduleState?.message && (
+              <Alert variant={scheduleState.ok ? "success" : "error"}>
+                {scheduleState.message}
+              </Alert>
+            )}
 
             <div className="flex flex-col gap-2 sm:flex-row">
               {editingScheduleId && (

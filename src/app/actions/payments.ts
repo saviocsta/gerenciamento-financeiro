@@ -28,10 +28,14 @@ function revalidatePaymentRoutes() {
   revalidatePath("/relatorios");
 }
 
+export interface PayScheduleActionResult extends ActionResult {
+  scheduleId?: string;
+}
+
 export async function createPayScheduleAction(
-  _prevState: ActionResult | null,
+  _prevState: PayScheduleActionResult | null,
   formData: FormData,
-): Promise<ActionResult> {
+): Promise<PayScheduleActionResult> {
   const parsed = payScheduleSchema.safeParse({
     planId: formData.get("planId"),
     scheduleId: formData.get("scheduleId") ?? "",
@@ -296,16 +300,21 @@ export async function createPayScheduleAction(
       revalidatePaymentRoutes();
       return {
         ok: true,
+        scheduleId: parsed.data.scheduleId,
         message: `Salário "${parsed.data.name}" atualizado com sucesso.`,
       };
     }
 
-    const { error } = await supabase.from("pay_schedules").insert({
-      user_id: user.id,
-      plan_id: parsed.data.planId,
-      ...payload,
-      is_active: true,
-    });
+    const { data: inserted, error } = await supabase
+      .from("pay_schedules")
+      .insert({
+        user_id: user.id,
+        plan_id: parsed.data.planId,
+        ...payload,
+        is_active: true,
+      })
+      .select("id")
+      .single();
 
     if (error) {
       return { ok: false, message: "Não foi possível salvar a regra de salário." };
@@ -314,6 +323,7 @@ export async function createPayScheduleAction(
     revalidatePaymentRoutes();
     return {
       ok: true,
+      scheduleId: inserted?.id,
       message: `Salário "${parsed.data.name}" salvo com valor líquido calculado.`,
     };
   } catch (error) {

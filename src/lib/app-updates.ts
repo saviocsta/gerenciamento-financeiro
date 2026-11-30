@@ -57,6 +57,7 @@ export const APP_CHANGELOG: readonly AppReleaseEntry[] = [
       "Seletor de mês simplificado: tocar no mês abre \"Mês atual\", \"Todos os meses\" e a opção \"Somar mês anterior\".",
       "Menos repetições: os detalhes de Salário, 13º e renda automática agora abrem ao tocar em \"Entradas ›\".",
       "Lixeira movida para um ícone discreto com contador no topo, liberando ainda mais espaço para ver seus lançamentos logo ao abrir a tela.",
+      "Correções nos múltiplos empréstimos CLT: evita duplicação do salário ao salvar um 2º empréstimo, preserva valores ao alternar entre mensal e quinzenal e exibe avisos de validação direto junto ao botão Salvar.",
     ],
   },
   {
