@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <title>Meu Bolso</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: #0b1120;
+        color: #f8fafc;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      }
+      .card {
+        width: 100%;
+        max-width: 360px;
+        padding: 28px 24px;
+        border-radius: 28px;
+        border: 1px solid rgba(148, 163, 184, 0.25);
+        background: #111827;
+        text-align: center;
+        box-shadow: 0 20px 45px rgba(0, 0, 0, 0.4);
+      }
+      .badge {
+        width: 64px;
+        height: 64px;
+        margin: 0 auto 16px;
+        border-radius: 20px;
+        background: linear-gradient(135deg, #0f766e, #14b8a6);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 28px;
+        font-weight: 800;
+        color: #ffffff;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 20px;
+      }
+      p {
+        margin: 0 0 22px;
+        font-size: 14px;
+        line-height: 1.5;
+        color: #94a3b8;
+      }
+      button {
+        width: 100%;
+        min-height: 46px;
+        border: 0;
+        border-radius: 999px;
+        background: #14b8a6;
+        color: #042f2e;
+        font-size: 14px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="badge" aria-hidden="true">MB</div>
+      <h1>Meu Bolso</h1>
+      <p>
+        Conectando ao servidor... Se estiver sem internet agora, verifique sua
+        conexão e toque abaixo.
+      </p>
+      <button
+        type="button"
+        onclick="window.location.href = 'https://meu-bolso-sigma-five.vercel.app'"
+      >
+        Tentar novamente
+      </button>
+    </main>
+  </body>
+</html>
