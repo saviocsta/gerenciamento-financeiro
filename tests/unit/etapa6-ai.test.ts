@@ -4,6 +4,7 @@ import {
   containsInvestmentAdviceRequest,
   detectProposedActionFromPrompt,
   INVESTMENT_REFUSAL_MESSAGE,
+  isFixedInstallmentExpense,
 } from "@/lib/ai/analyzer";
 import {
   extractPatternFromDescription,
@@ -283,5 +284,63 @@ describe("Etapa 6 — Inteligência Artificial determinística, segurança e cat
     expect(replyUntilMarch.content).toContain("mar/2027");
     expect(replyUntilMarch.content).toContain("Parcela da moto");
     expect(replyUntilMarch.content).toContain("pic pay");
+  });
+
+  it("ignora parcelas fixas assumidas (ex.: parcela da moto) nas sugestões de corte de gastos", () => {
+    expect(
+      isFixedInstallmentExpense({
+        description: "Parcela da moto",
+        installment_total: 36,
+        installment_number: 5,
+      }),
+    ).toBe(true);
+    expect(
+      isFixedInstallmentExpense({
+        description: "iFood Delivery",
+        installment_total: null,
+        installment_number: null,
+      }),
+    ).toBe(false);
+
+    const onlyFixedMoto: TransactionRow[] = [
+      {
+        ...mockTransactions[0]!,
+        id: "tx-moto-1",
+        category_id: "cat-leisure",
+        description: "Parcela da moto (5/36)",
+        amount_cents: 78000,
+        date: "2026-11-11",
+        is_mandatory: false,
+        installment_number: 5,
+        installment_total: 36,
+      },
+      {
+        ...mockTransactions[0]!,
+        id: "tx-moto-2",
+        category_id: "cat-leisure",
+        description: "Parcela da moto (6/36)",
+        amount_cents: 78000,
+        date: "2026-12-11",
+        is_mandatory: false,
+        installment_number: 6,
+        installment_total: 36,
+      },
+    ];
+
+    const digest = buildPlanFinancialDigest({
+      plan: mockPlan,
+      todayIso: "2026-11-15",
+      schedules: [],
+      payEvents: [],
+      holidays: [],
+      categories: mockCategories,
+      transactions: onlyFixedMoto,
+      goals: [],
+    });
+
+    const hasMotoCutSuggestion = digest.savingsSuggestions.some((s) =>
+      s.title.toLowerCase().includes("moto"),
+    );
+    expect(hasMotoCutSuggestion).toBe(false);
   });
 });

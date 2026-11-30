@@ -9,6 +9,10 @@ import {
   parseAndroidVersionManifest,
   shouldShowWhatsNew,
 } from "@/lib/app-updates";
+import {
+  countActiveTransactionFilters,
+  getPeriodBalanceLabel,
+} from "@/lib/transactions/filter-helpers";
 
 describe("Atualizações do aplicativo e novidades (O que mudou)", () => {
   it("mantém a versão atual sincronizada com a primeira entrada do changelog", () => {
@@ -19,10 +23,10 @@ describe("Atualizações do aplicativo e novidades (O que mudou)", () => {
   });
 
   it("decide corretamente quando exibir o modal de novidades após atualizar", () => {
-    expect(shouldShowWhatsNew(null, "1.3.0")).toBe(true);
-    expect(shouldShowWhatsNew("1.2.0", "1.3.0")).toBe(true);
-    expect(shouldShowWhatsNew("1.3.0", "1.3.0")).toBe(false);
-    expect(shouldShowWhatsNew(" 1.3.0 ", "1.3.0")).toBe(false);
+    expect(shouldShowWhatsNew(null, "1.4.0")).toBe(true);
+    expect(shouldShowWhatsNew("1.3.0", "1.4.0")).toBe(true);
+    expect(shouldShowWhatsNew("1.4.0", "1.4.0")).toBe(false);
+    expect(shouldShowWhatsNew(" 1.4.0 ", "1.4.0")).toBe(false);
   });
 
   it("compara versionCode instalado com a versão remota do APK Android", () => {
@@ -55,5 +59,57 @@ describe("Atualizações do aplicativo e novidades (O que mudou)", () => {
 
     expect(parseAndroidVersionManifest({ versionCode: -1 })).toBeNull();
     expect(parseAndroidVersionManifest(null)).toBeNull();
+  });
+
+  it("conta filtros ativos e ajusta o rótulo do saldo conforme o status selecionado", () => {
+    expect(
+      countActiveTransactionFilters({
+        typeFilter: "all",
+        statusFilter: "all",
+        categoryFilter: "all",
+        mandatoryOnly: false,
+      }),
+    ).toBe(0);
+
+    expect(
+      countActiveTransactionFilters({
+        typeFilter: "expense",
+        statusFilter: "paid",
+        categoryFilter: "cat-1",
+        mandatoryOnly: true,
+      }),
+    ).toBe(4);
+
+    expect(
+      getPeriodBalanceLabel({
+        statusFilter: "paid",
+        includePreviousBalance: false,
+        monthFilter: "2026-12",
+      }),
+    ).toBe("Saldo dos pagos");
+
+    expect(
+      getPeriodBalanceLabel({
+        statusFilter: "pending",
+        includePreviousBalance: false,
+        monthFilter: "2026-12",
+      }),
+    ).toBe("Saldo dos pendentes");
+
+    expect(
+      getPeriodBalanceLabel({
+        statusFilter: "all",
+        includePreviousBalance: false,
+        monthFilter: "2026-12",
+      }),
+    ).toBe("Saldo do mês");
+
+    expect(
+      getPeriodBalanceLabel({
+        statusFilter: "paid",
+        includePreviousBalance: true,
+        monthFilter: "2026-12",
+      }),
+    ).toBe("Saldo acumulado dos pagos");
   });
 });

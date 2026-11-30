@@ -33,7 +33,7 @@ export interface AppVersionApiResponse {
   checkedAt: string;
 }
 
-export const CURRENT_APP_VERSION = "1.3.0";
+export const CURRENT_APP_VERSION = "1.4.0";
 
 export const ANDROID_RELEASE_TAG = "android-latest";
 export const ANDROID_REPO_SLUG = "saviocsta/gerenciamento-financeiro";
@@ -47,6 +47,19 @@ export const DISMISSED_ANDROID_BUILD_STORAGE_KEY =
 export const OPEN_WHATS_NEW_EVENT = "meubolso:open-whats-new";
 
 export const APP_CHANGELOG: readonly AppReleaseEntry[] = [
+  {
+    version: "1.4.0",
+    date: "2026-11-30",
+    title: "Visual totalmente renovado em todas as telas + correções importantes",
+    highlights: [
+      "Tela de Gastos mais limpa: card único de saldo com rótulo dinâmico (\"Saldo dos pagos\"), filtros recolhidos em painel de baixo para cima, mês simplificado, detalhes de salário ao tocar em \"Entradas ›\" e lixeira no topo.",
+      "Salário e Renda em 3 abas (Resumo, Rendas e Eventos), cadastro de renda em 3 etapas com opções avançadas recolhidas e Feriados movidos para Configurações.",
+      "Previsão redesenhada: alerta compacto de saldo negativo, gráfico com rótulos \"jun/27\" sem cortes, simulador recolhido no botão \"Simular\" e lista de meses expansível.",
+      "Assistente IA em tela cheia sem rolagem dupla, 1 sugestão em destaque com \"Ver todas\", aviso de segurança no ícone ⓘ e categorização movida para Configurações.",
+      "Início mais direto: 1 card único destacando \"Disponível por dia\", lista compacta de ferramentas e setas de reordenação escondidas atrás de \"Editar tela\".",
+      "Correções: números da Previsão 100% alinhados com o chat da IA, sugestões da IA agora ignoram parcelas fixas assumidas (como parcela de moto) e correções em múltiplos empréstimos CLT.",
+    ],
+  },
   {
     version: "1.3.0",
     date: "2026-11-30",

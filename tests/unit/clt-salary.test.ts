@@ -492,4 +492,69 @@ describe("Calculadora CLT (Salário Bruto -> Descontos -> Líquido)", () => {
     });
     expect(bad.success).toBe(false);
   });
+
+  it("não distorce o salário base futuro quando 2 empréstimos CLT somados ultrapassam o líquido mensal", () => {
+    const loans = [
+      {
+        id: "loan-1",
+        label: "Empréstimo 1",
+        totalCents: 100000,
+        q1Cents: 50000,
+        q2Cents: 50000,
+        startMonth: null,
+        endMonth: "2026-12",
+      },
+      {
+        id: "loan-2",
+        label: "Empréstimo 2",
+        totalCents: 100000,
+        q1Cents: 50000,
+        q2Cents: 50000,
+        startMonth: null,
+        endMonth: "2027-02",
+      },
+    ];
+
+    // Bruto 1896,93 - descontos 156,40 = 1740,53 antes de empréstimos
+    // Em 12/2026: 2 empréstimos somam R$ 2.000,00 (> R$ 1.740,53) -> líquido clampado em 0
+    const events = buildEffectivePayEvents(
+      [
+        {
+          id: "sched-2loans",
+          name: "Salário",
+          frequency: "monthly",
+          ruleType: "fixed_day",
+          dayValue: 5,
+          secondDayValue: null,
+          customDays: [],
+          countSaturday: false,
+          anticipateNonBusinessDay: false,
+          postponeIfSaturday: false,
+          defaultAmountCents: 0,
+          netBeforeLoansCents: 174053,
+          cltLoanTotalCents: 200000,
+          cltLoans: loans,
+          isActive: true,
+          effectiveFrom: "2026-01-01",
+          effectiveTo: null,
+        },
+      ],
+      [],
+      [
+        { year: 2026, month: 12 },
+        { year: 2027, month: 1 },
+        { year: 2027, month: 3 },
+      ],
+    );
+
+    const byMonth = (ym: string) =>
+      events.find((e) => e.referenceMonth === ym)?.amountCents;
+
+    // Dez/2026: ambos ativos -> 0
+    expect(byMonth("2026-12")).toBe(0);
+    // Jan/2027: só Empréstimo 2 ativo -> 174053 - 100000 = 74053 (não 100000!)
+    expect(byMonth("2027-01")).toBe(74053);
+    // Mar/2027: ambos terminaram -> exatamente 174053 (não 200000!)
+    expect(byMonth("2027-03")).toBe(174053);
+  });
 });

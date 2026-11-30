@@ -63,6 +63,8 @@ export interface ResolvedPayScheduleInput extends PayScheduleRule {
   id: string;
   name: string;
   defaultAmountCents: Cents;
+  /** Líquido mensal exato antes de descontar empréstimos CLT (evita distorção se empréstimos zerarem o líquido) */
+  netBeforeLoansCents?: Cents | null;
   q1NetCents?: Cents | null;
   q2NetCents?: Cents | null;
   cltLoanEndMonth?: string | null;
@@ -84,6 +86,7 @@ export function resolveScheduleAmountsForMonth(
     | "id"
     | "frequency"
     | "defaultAmountCents"
+    | "netBeforeLoansCents"
     | "q1NetCents"
     | "q2NetCents"
     | "cltLoanEndMonth"
@@ -145,7 +148,9 @@ export function resolveScheduleAmountsForMonth(
 
   const baseMonthlyBeforeLoans = activeAdjustment
     ? assertSafeCents(activeAdjustment.netBeforeLoansCents)
-    : assertSafeCents(Math.max(0, schedule.defaultAmountCents + savedLoanTotal));
+    : schedule.netBeforeLoansCents != null
+      ? assertSafeCents(Math.max(0, schedule.netBeforeLoansCents))
+      : assertSafeCents(Math.max(0, schedule.defaultAmountCents + savedLoanTotal));
 
   const active =
     normalizedLoans.length > 0

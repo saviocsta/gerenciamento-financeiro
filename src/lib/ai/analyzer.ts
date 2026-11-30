@@ -83,6 +83,7 @@ export interface DigestRecurringExpenseSummary {
   description: string;
   categoryName: string;
   isMandatory: boolean;
+  isInstallment: boolean;
   totalCents: Cents;
   monthlyAvgCents: Cents;
   occurrences: number;
@@ -211,6 +212,32 @@ function formatYmBr(ym: string): string {
   return `${m}/${y}`;
 }
 
+/**
+ * Identifica se um lançamento corresponde a parcela fixa / financiamento já assumido
+ * (não faz sentido sugerir "cortar 20%" de uma parcela de moto/financiamento em andamento).
+ */
+export function isFixedInstallmentExpense(tx: {
+  description: string;
+  installment_total?: number | null;
+  installment_number?: number | null;
+}): boolean {
+  if ((tx.installment_total ?? 0) > 1 || (tx.installment_number ?? 0) > 0) {
+    return true;
+  }
+  const norm = stripAccents(tx.description);
+  if (/\b\d{1,3}\s*\/\s*\d{1,3}\b/.test(norm)) return true;
+  if (
+    norm.includes("parcela") ||
+    norm.includes("financiamento") ||
+    norm.includes("consorcio") ||
+    norm.includes("emprestimo") ||
+    norm.includes("consignado")
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export function buildPlanFinancialDigest(params: {
   plan: PlanRow;
   todayIso: string;
@@ -337,7 +364,7 @@ export function buildPlanFinancialDigest(params: {
       tx.category_id,
       (spentByCat.get(tx.category_id) ?? 0) + tx.amount_cents,
     );
-    if (!tx.is_mandatory) {
+    if (!tx.is_mandatory && !isFixedInstallmentExpense(tx)) {
       discretionaryByCat.set(
         tx.category_id,
         (discretionaryByCat.get(tx.category_id) ?? 0) + tx.amount_cents,
@@ -427,6 +454,7 @@ export function buildPlanFinancialDigest(params: {
       description: string;
       categoryName: string;
       isMandatory: boolean;
+      isInstallment: boolean;
       totalCents: Cents;
       occurrences: number;
       months: Set<string>;
@@ -442,16 +470,19 @@ export function buildPlanFinancialDigest(params: {
     const catName =
       (tx.category_id ? categoryNameById.get(tx.category_id) : null) ??
       "Sem categoria";
+    const txIsInstallment = isFixedInstallmentExpense(tx);
     if (existing) {
       existing.totalCents += tx.amount_cents;
       existing.occurrences += 1;
       existing.months.add(ym);
       if (!tx.is_mandatory) existing.isMandatory = false;
+      if (txIsInstallment) existing.isInstallment = true;
     } else {
       groupedHorizon.set(key, {
         description: tx.description.replace(/\s*\(\d+\/\d+\)\s*$/g, "").trim(),
         categoryName: catName,
         isMandatory: tx.is_mandatory,
+        isInstallment: txIsInstallment,
         totalCents: tx.amount_cents,
         occurrences: 1,
         months: new Set([ym]),
@@ -468,6 +499,7 @@ export function buildPlanFinancialDigest(params: {
         description: item.description,
         categoryName: item.categoryName,
         isMandatory: item.isMandatory,
+        isInstallment: item.isInstallment,
         totalCents: item.totalCents,
         monthlyAvgCents: Math.round(
           item.totalCents / Math.max(1, monthsArr.length),
@@ -518,16 +550,17 @@ export function buildPlanFinancialDigest(params: {
     });
   }
 
-  // Se o usuário marcou quase tudo como obrigatório, sugere foco nas maiores contas variáveis/cartões do horizonte
+  // Se o usuário marcou quase tudo como obrigatório, sugere foco nas maiores contas variáveis do horizonte
+  // (ignorando sempre parcelas fixas / financiamentos já assumidos)
   if (savingsSuggestions.length < 2 && topExpensesInHorizon.length > 0) {
     const cardOrVariable = topExpensesInHorizon.filter((item) => {
+      if (item.isInstallment) return false;
       const catNorm = stripAccents(item.categoryName);
       return (
         !item.isMandatory ||
-        catNorm.includes("cartao") ||
         catNorm.includes("lazer") ||
         catNorm.includes("alimenta") ||
-        catNorm.includes("outros")
+        catNorm.includes("compras")
       );
     });
     for (const item of cardOrVariable.slice(0, 2)) {

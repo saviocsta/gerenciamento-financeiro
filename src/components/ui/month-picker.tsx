@@ -1,7 +1,7 @@
 "use client";
 
 import { Calendar, ChevronLeft, ChevronRight, X } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 
 const MONTHS_SHORT = [
@@ -45,6 +45,10 @@ export interface MonthPickerProps {
   hint?: string;
   error?: string;
   allowClear?: boolean;
+  hideTriggerClear?: boolean;
+  todayLabel?: string;
+  clearLabel?: string;
+  footerExtra?: ReactNode;
   referenceTodayYm?: string; // YYYY-MM opcional para botão "Este mês"
   size?: "sm" | "md";
   className?: string;
@@ -69,6 +73,10 @@ export function MonthPicker({
   hint,
   error,
   allowClear = true,
+  hideTriggerClear = false,
+  todayLabel = "Este mês",
+  clearLabel = "Limpar",
+  footerExtra,
   referenceTodayYm,
   size = "md",
   className,
@@ -158,7 +166,7 @@ export function MonthPicker({
             size === "sm"
               ? "min-h-10 px-3 py-1.5 text-xs font-medium"
               : "min-h-11 px-3.5 py-2.5 text-sm font-medium",
-            allowClear && value ? "pr-9" : "",
+            allowClear && !hideTriggerClear && value ? "pr-9" : "",
             open
               ? "border-[var(--accent)] ring-2 ring-[var(--accent)]/20"
               : error
@@ -185,7 +193,7 @@ export function MonthPicker({
           </span>
         </button>
 
-        {allowClear && value && (
+        {allowClear && !hideTriggerClear && value && (
           <button
             type="button"
             aria-label="Limpar mês selecionado"
@@ -267,7 +275,7 @@ export function MonthPicker({
               }}
               className="rounded-lg px-2 py-1 text-[11px] font-semibold text-[var(--accent)] hover:bg-[var(--accent)]/10"
             >
-              Este mês
+              {todayLabel}
             </button>
             {allowClear && (
               <button
@@ -278,10 +286,16 @@ export function MonthPicker({
                 }}
                 className="rounded-lg px-2 py-1 text-[11px] font-medium text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
               >
-                Limpar
+                {clearLabel}
               </button>
             )}
           </div>
+
+          {footerExtra && (
+            <div className="mt-2 border-t border-[var(--border)] pt-2">
+              {footerExtra}
+            </div>
+          )}
         </div>
       )}
 
