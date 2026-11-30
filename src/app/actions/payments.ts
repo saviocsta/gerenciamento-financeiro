@@ -57,7 +57,9 @@ export async function createPayScheduleAction(
     cltLoanQ2Cents: formData.get("cltLoanQ2") ?? "0",
     cltLoanEndMonth: formData.get("cltLoanEndMonth") ?? "",
     referenceMonth: formData.get("referenceMonth") ?? "",
+    q1AdvanceMode: formData.get("q1AdvanceMode") ?? "percent",
     q1AdvancePct: formData.get("q1AdvancePct") ?? "40",
+    q1AdvanceFixedCents: formData.get("q1AdvanceFixed") ?? "",
     effectiveFrom: formData.get("effectiveFrom"),
   });
 
@@ -140,11 +142,30 @@ export async function createPayScheduleAction(
 
   const hasAnyLoan = cltLoans.length > 0;
 
+  const isFixedQ1Mode =
+    parsed.data.frequency === "biweekly" &&
+    parsed.data.q1AdvanceMode === "fixed";
+
+  if (isFixedQ1Mode && parsed.data.q1AdvanceFixedCents === null) {
+    return {
+      ok: false,
+      fieldErrors: {
+        q1AdvanceFixedCents: "Informe o valor exato da 1ª quinzena.",
+      },
+      message: "Informe o valor exato do adiantamento na 1ª quinzena.",
+    };
+  }
+
+  const effectiveQ1AdvanceFixedCents = isFixedQ1Mode
+    ? parsed.data.q1AdvanceFixedCents
+    : null;
+
   const useCltCalc =
     parsed.data.isClt ||
     companyDiscounts.length > 0 ||
     hasAnyLoan ||
-    parsed.data.grossAmountCents !== null;
+    parsed.data.grossAmountCents !== null ||
+    parsed.data.frequency === "biweekly";
 
   const breakdown = useCltCalc
     ? calculateCltNetSalary({
@@ -157,6 +178,7 @@ export async function createPayScheduleAction(
         referenceMonth: effectiveRefMonth,
         frequency: parsed.data.frequency,
         q1AdvancePct: parsed.data.q1AdvancePct,
+        q1AdvanceFixedCents: effectiveQ1AdvanceFixedCents,
       })
     : null;
 
@@ -211,6 +233,7 @@ export async function createPayScheduleAction(
             companyDiscounts,
             frequency: parsed.data.frequency,
             q1AdvancePct: parsed.data.q1AdvancePct,
+            q1AdvanceFixedCents: effectiveQ1AdvanceFixedCents,
           }),
         );
       }

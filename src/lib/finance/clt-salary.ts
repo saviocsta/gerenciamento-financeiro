@@ -61,6 +61,8 @@ export interface CltSalaryInput {
   cltLoanQ2Cents?: Cents;
   /** Porcentagem de adiantamento na 1ª quinzena (padrão CLT: 40% do bruto, ou 50% se preferir) */
   q1AdvancePct?: number;
+  /** Valor exato (em centavos) do adiantamento base na 1ª quinzena; quando definido, tem prioridade sobre q1AdvancePct */
+  q1AdvanceFixedCents?: Cents | null;
 }
 
 export interface CltSalaryBreakdown {
@@ -312,6 +314,7 @@ export function computeSalaryAdjustmentItem(params: {
   companyDiscounts?: readonly CompanyDiscountItem[];
   frequency?: "monthly" | "biweekly" | "weekly" | "custom";
   q1AdvancePct?: number;
+  q1AdvanceFixedCents?: Cents | null;
 }): SalaryAdjustmentItem {
   const calc = calculateCltNetSalary({
     grossSalaryCents: params.grossSalaryCents,
@@ -321,6 +324,7 @@ export function computeSalaryAdjustmentItem(params: {
     hasCltLoan: false,
     frequency: params.frequency ?? "monthly",
     q1AdvancePct: params.q1AdvancePct,
+    q1AdvanceFixedCents: params.q1AdvanceFixedCents,
   });
 
   return {
@@ -509,16 +513,27 @@ export function calculateCltNetSalary(input: CltSalaryInput): CltSalaryBreakdown
   let q2NetCents: Cents | null = null;
 
   if (isBiweekly) {
-    // Na prática CLT brasileira, o adiantamento da 1ª quinzena costuma ser 40% do bruto
-    // (ou outro percentual definido), descontando apenas eventual parcela de empréstimo na 1ª quinzena,
-    // e o restante líquido (após INSS, IRRF, descontos da empresa e parcela Q2) cai na 2ª quinzena.
+    // Na prática CLT brasileira, o adiantamento da 1ª quinzena costuma ser um percentual
+    // do bruto (ex.: 40%) ou um valor exato acordado com a empresa, descontando eventual
+    // parcela de empréstimo na 1ª quinzena; o restante líquido cai na 2ª quinzena.
+    const hasFixedQ1 =
+      input.q1AdvanceFixedCents !== undefined &&
+      input.q1AdvanceFixedCents !== null &&
+      Number.isSafeInteger(input.q1AdvanceFixedCents) &&
+      input.q1AdvanceFixedCents >= 0;
+
     const pct =
       input.q1AdvancePct !== undefined &&
       input.q1AdvancePct >= 10 &&
       input.q1AdvancePct <= 90
         ? input.q1AdvancePct
         : 40;
-    const rawQ1 = Math.round((gross * pct) / 100) - cltLoanQ1Cents;
+
+    const baseQ1 = hasFixedQ1
+      ? assertSafeCents(input.q1AdvanceFixedCents!)
+      : Math.round((gross * pct) / 100);
+
+    const rawQ1 = baseQ1 - cltLoanQ1Cents;
     q1NetCents = assertSafeCents(Math.max(0, Math.min(netMonthlyCents, rawQ1)));
     q2NetCents = assertSafeCents(Math.max(0, netMonthlyCents - q1NetCents));
   }

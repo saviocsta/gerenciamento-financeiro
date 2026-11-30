@@ -191,7 +191,11 @@ export function PaymentsManager({
   const [salaryAdjustmentDrafts, setSalaryAdjustmentDrafts] = useState<
     SalaryAdjustmentDraft[]
   >([]);
+  const [q1AdvanceMode, setQ1AdvanceMode] = useState<"percent" | "fixed">(
+    "percent",
+  );
   const [q1AdvancePct, setQ1AdvancePct] = useState(40);
+  const [q1AdvanceFixedInput, setQ1AdvanceFixedInput] = useState("");
 
   const safeParseCents = (raw: string): number => {
     if (!raw.trim()) return 0;
@@ -201,6 +205,16 @@ export function PaymentsManager({
       return 0;
     }
   };
+
+  const effectiveQ1AdvanceFixedCents = useMemo<number | null>(() => {
+    if (frequency !== "biweekly" || q1AdvanceMode !== "fixed") return null;
+    if (!q1AdvanceFixedInput.trim()) return null;
+    try {
+      return Math.max(0, parseBrlToCents(q1AdvanceFixedInput));
+    } catch {
+      return null;
+    }
+  }, [frequency, q1AdvanceMode, q1AdvanceFixedInput]);
 
   const normalizedCltLoans = useMemo<CltLoanItem[]>(() => {
     if (!hasCltLoan) return [];
@@ -246,6 +260,7 @@ export function PaymentsManager({
           companyDiscounts,
           frequency,
           q1AdvancePct,
+          q1AdvanceFixedCents: effectiveQ1AdvanceFixedCents,
         }),
       );
     }
@@ -259,6 +274,7 @@ export function PaymentsManager({
     companyDiscounts,
     frequency,
     q1AdvancePct,
+    effectiveQ1AdvanceFixedCents,
   ]);
 
   const cltPreview = useMemo(() => {
@@ -273,6 +289,7 @@ export function PaymentsManager({
       referenceMonth: currentMonthYm,
       frequency,
       q1AdvancePct,
+      q1AdvanceFixedCents: effectiveQ1AdvanceFixedCents,
     });
   }, [
     grossInput,
@@ -284,6 +301,7 @@ export function PaymentsManager({
     currentMonthYm,
     frequency,
     q1AdvancePct,
+    effectiveQ1AdvanceFixedCents,
   ]);
 
   const futureLoanMilestones = useMemo(() => {
@@ -307,6 +325,7 @@ export function PaymentsManager({
         referenceMonth: ym,
         frequency,
         q1AdvancePct,
+        q1AdvanceFixedCents: effectiveQ1AdvanceFixedCents,
       });
       const startingLoans = normalizedCltLoans.filter((l) => l.startMonth === ym);
       return {
@@ -326,6 +345,7 @@ export function PaymentsManager({
     companyDiscounts,
     frequency,
     q1AdvancePct,
+    effectiveQ1AdvanceFixedCents,
   ]);
 
   const allLoansEndMonth = useMemo(() => {
@@ -353,7 +373,9 @@ export function PaymentsManager({
     setSalaryAdjustmentDrafts([]);
     setFrequency("monthly");
     setRuleType("nth_business_day");
+    setQ1AdvanceMode("percent");
     setQ1AdvancePct(40);
+    setQ1AdvanceFixedInput("");
     setDayValue("5");
     setSecondDayValue("20");
     setCustomDaysRaw("");
@@ -440,19 +462,34 @@ export function PaymentsManager({
     setAnticipateNonBusinessDay(Boolean(sched.anticipate_non_business_day));
     setPostponeIfSaturday(Boolean(sched.postpone_if_saturday));
 
-    if (
-      sched.frequency === "biweekly" &&
-      sched.gross_amount_cents &&
-      sched.gross_amount_cents > 0 &&
-      sched.q1_net_cents !== null
-    ) {
-      const approxBaseQ1 = sched.q1_net_cents + (sched.clt_loan_q1_cents ?? 0);
-      const pct = Math.round((approxBaseQ1 / sched.gross_amount_cents) * 100);
-      if (pct >= 45) setQ1AdvancePct(50);
-      else if (pct <= 34) setQ1AdvancePct(30);
-      else setQ1AdvancePct(40);
+    if (sched.frequency === "biweekly" && sched.q1_net_cents !== null) {
+      const approxBaseQ1 = Math.max(
+        0,
+        sched.q1_net_cents + (sched.clt_loan_q1_cents ?? 0),
+      );
+      const grossRef = sched.gross_amount_cents ?? sched.default_amount_cents;
+      const matchedPct =
+        grossRef > 0
+          ? ([40, 50, 30] as const).find(
+              (p) => Math.abs(Math.round((grossRef * p) / 100) - approxBaseQ1) <= 1,
+            )
+          : undefined;
+
+      if (matchedPct !== undefined) {
+        setQ1AdvanceMode("percent");
+        setQ1AdvancePct(matchedPct);
+        setQ1AdvanceFixedInput(centsToInputStr(approxBaseQ1));
+      } else {
+        setQ1AdvanceMode("fixed");
+        setQ1AdvancePct(40);
+        setQ1AdvanceFixedInput(
+          approxBaseQ1 === 0 ? "0,00" : centsToInputStr(approxBaseQ1),
+        );
+      }
     } else {
+      setQ1AdvanceMode("percent");
       setQ1AdvancePct(40);
+      setQ1AdvanceFixedInput("");
     }
 
     scheduleFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1181,6 +1218,7 @@ export function PaymentsManager({
                               companyDiscounts,
                               frequency,
                               q1AdvancePct,
+                              q1AdvanceFixedCents: effectiveQ1AdvanceFixedCents,
                             })
                           : null;
 
@@ -1430,18 +1468,153 @@ export function PaymentsManager({
             </div>
 
             {frequency === "biweekly" && (
-              <CustomSelect
-                id="q1-advance-pct"
-                name="q1AdvancePct"
-                label="Percentual do adiantamento na 1ª quinzena (padrão CLT: 40%)"
-                value={String(q1AdvancePct)}
-                onChange={(val) => setQ1AdvancePct(Number(val))}
-                options={[
-                  { value: "40", label: "40% na 1ª quinzena / restante na 2ª" },
-                  { value: "50", label: "50% na 1ª quinzena / restante na 2ª" },
-                  { value: "30", label: "30% na 1ª quinzena / restante na 2ª" },
-                ]}
-              />
+              <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5">
+                <input
+                  type="hidden"
+                  name="q1AdvanceMode"
+                  value={q1AdvanceMode}
+                />
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <span className="text-xs font-semibold text-[var(--fg)]">
+                    Adiantamento na 1ª quinzena
+                  </span>
+                  <div
+                    role="group"
+                    aria-label="Tipo de cálculo da 1ª quinzena"
+                    className="grid grid-cols-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1 text-xs"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setQ1AdvanceMode("percent")}
+                      aria-pressed={q1AdvanceMode === "percent"}
+                      className={`min-h-8 rounded-lg px-2.5 font-semibold transition-colors ${
+                        q1AdvanceMode === "percent"
+                          ? "bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs"
+                          : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                      }`}
+                    >
+                      Porcentagem (%)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQ1AdvanceMode("fixed");
+                        if (!q1AdvanceFixedInput.trim()) {
+                          const grossCents = safeParseCents(grossInput);
+                          const currentBaseQ1 = Math.round(
+                            (grossCents * q1AdvancePct) / 100,
+                          );
+                          if (currentBaseQ1 > 0) {
+                            setQ1AdvanceFixedInput(
+                              centsToInputStr(currentBaseQ1),
+                            );
+                          }
+                        }
+                      }}
+                      aria-pressed={q1AdvanceMode === "fixed"}
+                      className={`min-h-8 rounded-lg px-2.5 font-semibold transition-colors ${
+                        q1AdvanceMode === "fixed"
+                          ? "bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs"
+                          : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                      }`}
+                    >
+                      Valor exato (R$)
+                    </button>
+                  </div>
+                </div>
+
+                {q1AdvanceMode === "percent" ? (
+                  <CustomSelect
+                    id="q1-advance-pct"
+                    name="q1AdvancePct"
+                    label="Percentual do adiantamento (padrão CLT: 40%)"
+                    value={String(q1AdvancePct)}
+                    onChange={(val) => setQ1AdvancePct(Number(val))}
+                    options={[
+                      {
+                        value: "40",
+                        label: "40% na 1ª quinzena / restante na 2ª",
+                      },
+                      {
+                        value: "50",
+                        label: "50% na 1ª quinzena / restante na 2ª",
+                      },
+                      {
+                        value: "30",
+                        label: "30% na 1ª quinzena / restante na 2ª",
+                      },
+                    ]}
+                  />
+                ) : (
+                  <div className="space-y-1.5">
+                    <input
+                      type="hidden"
+                      name="q1AdvancePct"
+                      value={String(q1AdvancePct)}
+                    />
+                    <Input
+                      id="q1-advance-fixed"
+                      name="q1AdvanceFixed"
+                      label="Valor exato da 1ª quinzena (R$)"
+                      value={q1AdvanceFixedInput}
+                      onChange={(e) => setQ1AdvanceFixedInput(e.target.value)}
+                      placeholder="Ex.: 700,00"
+                      inputMode="decimal"
+                      required
+                      error={scheduleState?.fieldErrors?.q1AdvanceFixedCents}
+                    />
+                    {effectiveQ1AdvanceFixedCents !== null &&
+                      cltPreview.q1NetCents !== null &&
+                      cltPreview.q2NetCents !== null && (
+                        <p className="text-[11px] tabular-nums text-[var(--fg-muted)]">
+                          {cltPreview.cltLoanQ1Cents > 0 ? (
+                            <>
+                              Base de{" "}
+                              <strong className="text-[var(--fg)]">
+                                {formatCentsToBrl(effectiveQ1AdvanceFixedCents)}
+                              </strong>{" "}
+                              menos{" "}
+                              <strong className="text-[var(--danger)]">
+                                {formatCentsToBrl(cltPreview.cltLoanQ1Cents)}
+                              </strong>{" "}
+                              de empréstimo na 1ª quinzena →{" "}
+                              <strong className="text-[var(--success)]">
+                                {formatCentsToBrl(cltPreview.q1NetCents)}
+                              </strong>{" "}
+                              na 1ª e{" "}
+                              <strong className="text-[var(--success)]">
+                                {formatCentsToBrl(cltPreview.q2NetCents)}
+                              </strong>{" "}
+                              na 2ª.
+                            </>
+                          ) : (
+                            <>
+                              1ª quinzena:{" "}
+                              <strong className="text-[var(--success)]">
+                                {formatCentsToBrl(cltPreview.q1NetCents)}
+                              </strong>{" "}
+                              · 2ª quinzena (restante):{" "}
+                              <strong className="text-[var(--success)]">
+                                {formatCentsToBrl(cltPreview.q2NetCents)}
+                              </strong>
+                              .
+                            </>
+                          )}
+                        </p>
+                      )}
+                    {effectiveQ1AdvanceFixedCents !== null &&
+                      effectiveQ1AdvanceFixedCents - cltPreview.cltLoanQ1Cents >
+                        cltPreview.netMonthlyCents && (
+                        <p className="text-[11px] font-medium text-amber-600 dark:text-amber-300">
+                          Valor acima do líquido mensal (
+                          {formatCentsToBrl(cltPreview.netMonthlyCents)}); a 1ª
+                          quinzena será limitada ao líquido total e a 2ª ficará
+                          em R$ 0,00.
+                        </p>
+                      )}
+                  </div>
+                )}
+              </div>
             )}
 
             <div className="grid gap-3 sm:grid-cols-2">

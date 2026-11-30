@@ -6,6 +6,7 @@ import {
   computeSalaryAdjustmentItem,
 } from "@/lib/finance/clt-salary";
 import { buildEffectivePayEvents } from "@/lib/finance/pay-cycles";
+import { payScheduleSchema } from "@/lib/validators/etapa3";
 
 describe("Calculadora CLT (Salário Bruto -> Descontos -> Líquido)", () => {
   it("calcula INSS progressivo CLT corretamente e respeita o teto", () => {
@@ -396,5 +397,99 @@ describe("Calculadora CLT (Salário Bruto -> Descontos -> Líquido)", () => {
     expect(monthTotal("2027-01")).toBe(0);
     // Fev/2027: salário normal volta automaticamente
     expect(monthTotal("2027-02")).toBe(280000);
+  });
+
+  it("permite informar valor exato (em centavos) na 1ª quinzena e joga o restante na 2ª", () => {
+    const breakdown = calculateCltNetSalary({
+      grossSalaryCents: 189693, // R$ 1.896,93
+      isClt: false,
+      companyDiscounts: [{ label: "Desconto empresa", amountCents: 15640 }],
+      hasCltLoan: true,
+      frequency: "biweekly",
+      cltLoanQ1Cents: 17297,
+      cltLoanQ2Cents: 0,
+      q1AdvancePct: 40,
+      q1AdvanceFixedCents: 70000, // R$ 700,00 exatos base na 1ª quinzena
+    });
+
+    // Líquido mensal = 189693 - 15640 - 17297 = 156756 (R$ 1.567,56)
+    expect(breakdown.netMonthlyCents).toBe(156756);
+    // 1ª quinzena líquida = 70000 - 17297 = 52703 (R$ 527,03)
+    expect(breakdown.q1NetCents).toBe(52703);
+    // 2ª quinzena líquida = 156756 - 52703 = 104053 (R$ 1.040,53)
+    expect(breakdown.q2NetCents).toBe(104053);
+    expect((breakdown.q1NetCents ?? 0) + (breakdown.q2NetCents ?? 0)).toBe(
+      breakdown.netMonthlyCents,
+    );
+
+    // Sem empréstimo na Q1: 1ª quinzena recebe exatamente os R$ 700,00 informados
+    const semEmprestimo = calculateCltNetSalary({
+      grossSalaryCents: 189693,
+      isClt: false,
+      companyDiscounts: [{ label: "Desconto empresa", amountCents: 15640 }],
+      frequency: "biweekly",
+      q1AdvanceFixedCents: 70000,
+    });
+    expect(semEmprestimo.q1NetCents).toBe(70000);
+    expect(semEmprestimo.q2NetCents).toBe(189693 - 15640 - 70000);
+  });
+
+  it("limita o valor exato da 1ª quinzena ao líquido mensal e preserva em aumentos salariais", () => {
+    const capped = calculateCltNetSalary({
+      grossSalaryCents: 200000,
+      isClt: false,
+      frequency: "biweekly",
+      q1AdvanceFixedCents: 250000, // acima do líquido
+    });
+    expect(capped.q1NetCents).toBe(200000);
+    expect(capped.q2NetCents).toBe(0);
+
+    const adj = computeSalaryAdjustmentItem({
+      id: "adj-fixed-q1",
+      label: "Reajuste",
+      effectiveMonth: "2027-02",
+      grossSalaryCents: 300000,
+      isClt: false,
+      frequency: "biweekly",
+      q1AdvanceFixedCents: 95000,
+    });
+    expect(adj.q1NetBeforeLoansCents).toBe(95000);
+    expect(adj.q2NetBeforeLoansCents).toBe(205000);
+  });
+
+  it("valida q1AdvanceMode e q1AdvanceFixedCents no schema de pagamento", () => {
+    const ok = payScheduleSchema.safeParse({
+      planId: "00000000-0000-4000-8000-000000000001",
+      name: "Salário CLT",
+      frequency: "biweekly",
+      ruleType: "nth_business_day",
+      dayValue: "5",
+      secondDayValue: "20",
+      defaultAmountCents: "1.567,56",
+      grossAmountCents: "1.896,93",
+      q1AdvanceMode: "fixed",
+      q1AdvanceFixedCents: "750,50",
+      effectiveFrom: "2026-11-29",
+    });
+    expect(ok.success).toBe(true);
+    if (ok.success) {
+      expect(ok.data.q1AdvanceMode).toBe("fixed");
+      expect(ok.data.q1AdvanceFixedCents).toBe(75050);
+    }
+
+    const bad = payScheduleSchema.safeParse({
+      planId: "00000000-0000-4000-8000-000000000001",
+      name: "Salário CLT",
+      frequency: "biweekly",
+      ruleType: "nth_business_day",
+      dayValue: "5",
+      secondDayValue: "20",
+      defaultAmountCents: "1.567,56",
+      grossAmountCents: "1.896,93",
+      q1AdvanceMode: "fixed",
+      q1AdvanceFixedCents: "-50,00",
+      effectiveFrom: "2026-11-29",
+    });
+    expect(bad.success).toBe(false);
   });
 });
