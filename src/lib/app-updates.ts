@@ -33,7 +33,7 @@ export interface AppVersionApiResponse {
   checkedAt: string;
 }
 
-export const CURRENT_APP_VERSION = "1.3.0";
+export const CURRENT_APP_VERSION = "1.4.0";
 
 export const ANDROID_RELEASE_TAG = "android-latest";
 export const ANDROID_REPO_SLUG = "saviocsta/gerenciamento-financeiro";
@@ -47,6 +47,18 @@ export const DISMISSED_ANDROID_BUILD_STORAGE_KEY =
 export const OPEN_WHATS_NEW_EVENT = "meubolso:open-whats-new";
 
 export const APP_CHANGELOG: readonly AppReleaseEntry[] = [
+  {
+    version: "1.4.0",
+    date: "2026-11-30",
+    title: "Tela de Gastos mais limpa, direta e sem poluição visual",
+    highlights: [
+      "Card de resumo unificado: saldo em destaque no topo (com rótulo dinâmico como \"Saldo dos pagos\" ou \"Saldo dos pendentes\") e Entradas, Saídas e Guardado numa única linha abaixo.",
+      "Filtros recolhidos em painel de baixo para cima: busca e botão \"Filtros (N)\" na mesma linha, com chips removíveis para os filtros ativos.",
+      "Seletor de mês simplificado: tocar no mês abre \"Mês atual\", \"Todos os meses\" e a opção \"Somar mês anterior\".",
+      "Menos repetições: os detalhes de Salário, 13º e renda automática agora abrem ao tocar em \"Entradas ›\".",
+      "Lixeira movida para um ícone discreto com contador no topo, liberando ainda mais espaço para ver seus lançamentos logo ao abrir a tela.",
+    ],
+  },
   {
     version: "1.3.0",
     date: "2026-11-30",
