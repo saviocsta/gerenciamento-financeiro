@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { AppUpdatesCard } from "@/components/account/app-updates-card";
 import { KeyboardShortcutsEditor } from "@/components/account/keyboard-shortcuts-editor";
 import { ProfileForm } from "@/components/account/profile-form";
 import { SecurityActions } from "@/components/account/security-actions";
@@ -67,6 +68,13 @@ export default async function ContaPage() {
               : {}
           }
         />
+      </section>
+
+      <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xs">
+        <h2 className="mb-4 text-base font-bold text-[var(--fg)]">
+          Atualizações e novidades do aplicativo
+        </h2>
+        <AppUpdatesCard />
       </section>
 
       <section aria-label="Segurança e dados">
