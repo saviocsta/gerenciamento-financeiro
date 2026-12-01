@@ -36,8 +36,17 @@ import {
   saveGoalAction,
 } from "@/app/actions/planning";
 import { PageHeader } from "@/components/layout/page-header";
-import { usePrivacy } from "@/components/privacy/privacy-provider";
-import { Alert } from "@/components/ui/alert";
+import { useAppReducedMotion } from "@/components/motion/motion-provider";
+import {
+  AnimatedProgressBar,
+  AnimatedTabBar,
+  CollapsibleSection,
+  DirectionalSlide,
+  FloatingToast,
+  MotionSheet,
+  StaggerCard,
+} from "@/components/motion/primitives";
+import { MoneyValue, usePrivacy } from "@/components/privacy/privacy-provider";
 import { Button } from "@/components/ui/button";
 import { CustomSelect } from "@/components/ui/custom-select";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -145,10 +154,20 @@ export function PlanningHub({
   goals,
 }: PlanningHubProps) {
   const { formatMoney, hideValues } = usePrivacy();
+  const reducedMotion = useAppReducedMotion();
   const currentMonth = todayIso.slice(0, 7);
   const [tab, setTab] = useState<"forecast" | "calendar" | "table" | "goals">(
     "forecast",
   );
+  const [tabDir, setTabDir] = useState<1 | -1 | 0>(0);
+  const PLAN_TABS = ["forecast", "calendar", "table", "goals"] as const;
+  function selectTab(next: "forecast" | "calendar" | "table" | "goals") {
+    const prevIdx = PLAN_TABS.indexOf(tab);
+    const nextIdx = PLAN_TABS.indexOf(next);
+    setTabDir(nextIdx > prevIdx ? 1 : nextIdx < prevIdx ? -1 : 0);
+    setTab(next);
+  }
+  const [viewMonthDir, setViewMonthDir] = useState<1 | -1 | 0>(0);
   const [horizon, setHorizon] = useState<HorizonMode>("12m");
   const [customEndMonth, setCustomEndMonth] = useState(
     addYearMonths(currentMonth, 12),
@@ -503,43 +522,44 @@ export function PlanningHub({
         }
       />
 
-      {feedback && <Alert variant={feedback.variant}>{feedback.text}</Alert>}
+      <FloatingToast
+        message={feedback?.text ?? null}
+        variant={feedback?.variant ?? "success"}
+        onDismiss={() => setFeedback(null)}
+      />
 
-      {/* ABAS PRINCIPAIS EM LINHA DESLIZÁVEL */}
-      <div
-        role="tablist"
-        aria-label="Visões de planejamento"
-        className="scrollbar-none flex flex-nowrap gap-1 overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1"
-      >
-        {(
-          [
-            { id: "forecast", label: "Previsão", icon: TrendingUp },
-            { id: "calendar", label: "Calendário", icon: Calendar },
-            { id: "table", label: "Tabela", icon: Table2 },
-            { id: "goals", label: "Metas e Parcelas", icon: Target },
-          ] as const
-        ).map((item) => {
-          const Icon = item.icon;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={tab === item.id}
-              onClick={() => setTab(item.id)}
-              className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors sm:text-sm ${
-                tab === item.id
-                  ? "bg-[var(--accent)] text-[var(--accent-fg)]"
-                  : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
-              }`}
-            >
-              <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-              {item.label}
-            </button>
-          );
-        })}
-      </div>
+      {/* ABAS PRINCIPAIS COM INDICADOR DESLIZANTE */}
+      <AnimatedTabBar
+        layoutId="planning-hub-tabs"
+        ariaLabel="Visões de planejamento"
+        scrollable
+        activeId={tab}
+        onSelect={selectTab}
+        items={[
+          {
+            id: "forecast",
+            label: "Previsão",
+            icon: <TrendingUp className="h-4 w-4 shrink-0" aria-hidden="true" />,
+          },
+          {
+            id: "calendar",
+            label: "Calendário",
+            icon: <Calendar className="h-4 w-4 shrink-0" aria-hidden="true" />,
+          },
+          {
+            id: "table",
+            label: "Tabela",
+            icon: <Table2 className="h-4 w-4 shrink-0" aria-hidden="true" />,
+          },
+          {
+            id: "goals",
+            label: "Metas e Parcelas",
+            icon: <Target className="h-4 w-4 shrink-0" aria-hidden="true" />,
+          },
+        ]}
+      />
 
+      <DirectionalSlide slideKey={tab} direction={tabDir}>
       {/* ABA 1: PREVISÃO */}
       {tab === "forecast" && (
         <div className="space-y-4">
@@ -667,7 +687,7 @@ export function PlanningHub({
                       : "text-[var(--success)]"
                   }`}
                 >
-                  {formatMoney(baselineForecast.finalBalanceCents)}
+                  <MoneyValue cents={baselineForecast.finalBalanceCents} />
                 </strong>
               </p>
             </div>
@@ -716,6 +736,9 @@ export function PlanningHub({
                     fill="#0f766e"
                     fillOpacity={0.18}
                     strokeWidth={2}
+                    isAnimationActive={!reducedMotion}
+                    animationDuration={550}
+                    animationEasing="ease-out"
                   />
                   {simulatedForecast && (
                     <Area
@@ -727,6 +750,9 @@ export function PlanningHub({
                       fillOpacity={0.12}
                       strokeWidth={2}
                       strokeDasharray="5 5"
+                      isAnimationActive={!reducedMotion}
+                      animationDuration={550}
+                      animationEasing="ease-out"
                     />
                   )}
                 </AreaChart>
@@ -797,7 +823,7 @@ export function PlanningHub({
                       </div>
                     </button>
 
-                    {isOpen && (
+                    <CollapsibleSection open={isOpen}>
                       <div className="grid grid-cols-2 gap-2.5 border-t border-[var(--border)] bg-[var(--bg)]/50 px-4 py-3 text-xs sm:grid-cols-4">
                         <div>
                           <span className="block text-[11px] text-[var(--fg-muted)]">
@@ -832,7 +858,7 @@ export function PlanningHub({
                           </span>
                         </div>
                       </div>
-                    )}
+                    </CollapsibleSection>
                   </li>
                 );
               })}
@@ -840,45 +866,39 @@ export function PlanningHub({
           </section>
 
           {/* PAINEL DO SIMULADOR "E SE?" (ABRE AO TOCAR EM "SIMULAR") */}
-          {showSimulator && (
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="sim-modal-title"
-              className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-end justify-center p-0 sm:items-center sm:p-4"
-              onClick={(e) => {
-                if (e.target === e.currentTarget) setShowSimulator(false);
-              }}
-            >
-              <div className="glass-panel anim-sheet flex w-full max-w-lg flex-col overflow-hidden rounded-t-3xl shadow-2xl sm:rounded-2xl">
-                <div className="shrink-0 border-b border-[var(--border)] px-5 pb-3.5 pt-3 sm:px-6 sm:pt-5">
-                  <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[var(--border)] sm:hidden" />
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <Sparkles
-                        className="h-4 w-4 text-[var(--accent)]"
-                        aria-hidden="true"
-                      />
-                      <h2
-                        id="sim-modal-title"
-                        className="text-base font-bold text-[var(--fg)]"
-                      >
-                        Simulador &ldquo;e se?&rdquo;
-                      </h2>
-                    </div>
-                    <button
-                      type="button"
-                      aria-label="Fechar simulador"
-                      onClick={() => setShowSimulator(false)}
-                      className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
-                    >
-                      <X className="h-5 w-5" aria-hidden="true" />
-                    </button>
-                  </div>
-                  <p className="mt-1 text-xs text-[var(--fg-muted)]">
-                    Teste ajustes sem alterar seus dados reais.
-                  </p>
+          <MotionSheet
+            open={showSimulator}
+            onClose={() => setShowSimulator(false)}
+            ariaLabelledBy="sim-modal-title"
+            maxWidthClass="max-w-lg"
+          >
+            <div className="shrink-0 border-b border-[var(--border)] px-5 pb-3.5 pt-3 sm:px-6 sm:pt-5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Sparkles
+                    className="h-4 w-4 text-[var(--accent)]"
+                    aria-hidden="true"
+                  />
+                  <h2
+                    id="sim-modal-title"
+                    className="text-base font-bold text-[var(--fg)]"
+                  >
+                    Simulador &ldquo;e se?&rdquo;
+                  </h2>
                 </div>
+                <button
+                  type="button"
+                  aria-label="Fechar simulador"
+                  onClick={() => setShowSimulator(false)}
+                  className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
+                >
+                  <X className="h-5 w-5" aria-hidden="true" />
+                </button>
+              </div>
+              <p className="mt-1 text-xs text-[var(--fg-muted)]">
+                Teste ajustes sem alterar seus dados reais.
+              </p>
+            </div>
 
                 <div className="panel-scroll-body px-5 py-4 sm:px-6">
                   <div className="grid gap-3 sm:grid-cols-2">
@@ -958,9 +978,7 @@ export function PlanningHub({
                     Aplicar no gráfico
                   </Button>
                 </div>
-              </div>
-            </div>
-          )}
+          </MotionSheet>
         </div>
       )}
 
@@ -972,7 +990,10 @@ export function PlanningHub({
               type="button"
               variant="outline"
               aria-label="Mês anterior"
-              onClick={() => setViewMonth(addYearMonths(viewMonth, -1))}
+              onClick={() => {
+                setViewMonthDir(-1);
+                setViewMonth(addYearMonths(viewMonth, -1));
+              }}
               className="min-h-9 px-3"
             >
               <ChevronLeft className="h-4 w-4" />
@@ -984,13 +1005,22 @@ export function PlanningHub({
               type="button"
               variant="outline"
               aria-label="Próximo mês"
-              onClick={() => setViewMonth(addYearMonths(viewMonth, 1))}
+              onClick={() => {
+                setViewMonthDir(1);
+                setViewMonth(addYearMonths(viewMonth, 1));
+              }}
               className="min-h-9 px-3"
             >
               <ChevronRight className="h-4 w-4" />
             </Button>
           </div>
 
+          <DirectionalSlide
+            slideKey={`cal-${viewMonth}`}
+            direction={viewMonthDir}
+            distance={18}
+            className="space-y-4"
+          >
           <div className="grid grid-cols-7 gap-1.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 text-center text-xs">
             {["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].map((d) => (
               <div
@@ -1086,6 +1116,7 @@ export function PlanningHub({
               </ul>
             )}
           </section>
+          </DirectionalSlide>
         </div>
       )}
 
@@ -1105,12 +1136,19 @@ export function PlanningHub({
               value={viewMonth}
               onChange={(val) => {
                 if (/^\d{4}-\d{2}$/.test(val)) {
+                  setViewMonthDir(val > viewMonth ? 1 : val < viewMonth ? -1 : 0);
                   setViewMonth(val);
                 }
               }}
               className="w-48"
             />
           </div>
+
+          <DirectionalSlide
+            slideKey={`tbl-${viewMonth}`}
+            direction={viewMonthDir}
+            distance={18}
+          >
 
           {monthTransactions.length === 0 ? (
             <p className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-8 text-center text-sm text-[var(--fg-muted)]">
@@ -1235,6 +1273,7 @@ export function PlanningHub({
               </table>
             </div>
           )}
+          </DirectionalSlide>
         </div>
       )}
 
@@ -1408,7 +1447,7 @@ export function PlanningHub({
 
             {goals.length > 0 && (
               <ul className="space-y-3 border-t border-[var(--border)] pt-4">
-                {goals.map((goal) => {
+                {goals.map((goal, goalIdx) => {
                   const prog = calculateGoalProgress({
                     targetCents: goal.target_cents,
                     currentCents: goal.current_cents,
@@ -1418,102 +1457,105 @@ export function PlanningHub({
                   });
 
                   return (
-                    <li
-                      key={goal.id}
-                      className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <h3 className="text-sm font-bold text-[var(--fg)]">
-                            {goal.name}
-                          </h3>
-                          <p className="text-xs tabular-nums text-[var(--fg-muted)]">
-                            {formatMoney(goal.current_cents)} de{" "}
-                            {formatMoney(goal.target_cents)} (
-                            {prog.progressPct}%)
-                          </p>
-                          {prog.estimatedCompletionMonth && (
-                            <p className="text-[11px] text-[var(--accent)]">
-                              Previsão de conclusão:{" "}
-                              {formatYmShortPt(prog.estimatedCompletionMonth)}
+                    <li key={goal.id}>
+                      <StaggerCard
+                        index={goalIdx}
+                        onceKey={`plan-goal:${goal.id}`}
+                        className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <h3 className="text-sm font-bold text-[var(--fg)]">
+                              {goal.name}
+                            </h3>
+                            <p className="text-xs tabular-nums text-[var(--fg-muted)]">
+                              {formatMoney(goal.current_cents)} de{" "}
+                              {formatMoney(goal.target_cents)} (
+                              {prog.progressPct}%)
                             </p>
-                          )}
+                            {prog.estimatedCompletionMonth && (
+                              <p className="text-[11px] text-[var(--accent)]">
+                                Previsão de conclusão:{" "}
+                                {formatYmShortPt(prog.estimatedCompletionMonth)}
+                              </p>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            disabled={isMutating}
+                            aria-label={`Excluir meta ${goal.name}`}
+                            onClick={() =>
+                              startMutation(async () => {
+                                const res = await deleteGoalAction(
+                                  plan.id,
+                                  goal.id,
+                                );
+                                if (res.message) {
+                                  setFeedback({
+                                    variant: res.ok ? "success" : "error",
+                                    text: res.message,
+                                  });
+                                }
+                              })
+                            }
+                            className="text-[var(--danger)] hover:opacity-80"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          disabled={isMutating}
-                          aria-label={`Excluir meta ${goal.name}`}
-                          onClick={() =>
-                            startMutation(async () => {
-                              const res = await deleteGoalAction(
-                                plan.id,
-                                goal.id,
-                              );
-                              if (res.message) {
-                                setFeedback({
-                                  variant: res.ok ? "success" : "error",
-                                  text: res.message,
-                                });
-                              }
-                            })
-                          }
-                          className="text-[var(--danger)] hover:opacity-80"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
 
-                      <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[var(--surface-muted)]">
-                        <div
-                          className="h-full rounded-full bg-[var(--accent)]"
-                          style={{ width: `${prog.progressPct}%` }}
-                        />
-                      </div>
+                        <div className="mt-2">
+                          <AnimatedProgressBar
+                            percent={prog.progressPct}
+                            ariaLabel={`Progresso da meta ${goal.name}`}
+                          />
+                        </div>
 
-                      <div className="mt-3 flex items-center gap-2">
-                        <input
-                          type="text"
-                          aria-label={`Valor do aporte para ${goal.name}`}
-                          placeholder="Aporte (ex.: 200,00)"
-                          value={contribInputs[goal.id] ?? ""}
-                          onChange={(e) =>
-                            setContribInputs((prev) => ({
-                              ...prev,
-                              [goal.id]: e.target.value,
-                            }))
-                          }
-                          className="min-h-8 flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs text-[var(--fg)]"
-                        />
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          disabled={isMutating || !contribInputs[goal.id]}
-                          onClick={() =>
-                            startMutation(async () => {
-                              const res = await addGoalContributionAction(
-                                plan.id,
-                                goal.id,
-                                contribInputs[goal.id] ?? "",
-                              );
-                              if (res.ok) {
-                                setContribInputs((p) => ({
-                                  ...p,
-                                  [goal.id]: "",
-                                }));
-                              }
-                              if (res.message) {
-                                setFeedback({
-                                  variant: res.ok ? "success" : "error",
-                                  text: res.message,
-                                });
-                              }
-                            })
-                          }
-                          className="min-h-8 px-3 py-1 text-xs"
-                        >
-                          + Aporte
-                        </Button>
-                      </div>
+                        <div className="mt-3 flex items-center gap-2">
+                          <input
+                            type="text"
+                            aria-label={`Valor do aporte para ${goal.name}`}
+                            placeholder="Aporte (ex.: 200,00)"
+                            value={contribInputs[goal.id] ?? ""}
+                            onChange={(e) =>
+                              setContribInputs((prev) => ({
+                                ...prev,
+                                [goal.id]: e.target.value,
+                              }))
+                            }
+                            className="min-h-8 flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs text-[var(--fg)]"
+                          />
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            disabled={isMutating || !contribInputs[goal.id]}
+                            onClick={() =>
+                              startMutation(async () => {
+                                const res = await addGoalContributionAction(
+                                  plan.id,
+                                  goal.id,
+                                  contribInputs[goal.id] ?? "",
+                                );
+                                if (res.ok) {
+                                  setContribInputs((p) => ({
+                                    ...p,
+                                    [goal.id]: "",
+                                  }));
+                                }
+                                if (res.message) {
+                                  setFeedback({
+                                    variant: res.ok ? "success" : "error",
+                                    text: res.message,
+                                  });
+                                }
+                              })
+                            }
+                            className="min-h-8 px-3 py-1 text-xs"
+                          >
+                            + Aporte
+                          </Button>
+                        </div>
+                      </StaggerCard>
                     </li>
                   );
                 })}
@@ -1522,6 +1564,7 @@ export function PlanningHub({
           </section>
         </div>
       )}
+      </DirectionalSlide>
     </div>
   );
 }

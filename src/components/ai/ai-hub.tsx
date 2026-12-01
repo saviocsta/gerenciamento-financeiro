@@ -1,5 +1,6 @@
 "use client";
 
+import { AnimatePresence, motion } from "framer-motion";
 import {
   Check,
   ChevronDown,
@@ -20,11 +21,17 @@ import {
   rejectAiProposedAction,
 } from "@/app/actions/ai";
 import { PageHeader } from "@/components/layout/page-header";
+import { useAppReducedMotion } from "@/components/motion/motion-provider";
+import {
+  CollapsibleSection,
+  FloatingToast,
+  MotionSheet,
+} from "@/components/motion/primitives";
 import { usePrivacy } from "@/components/privacy/privacy-provider";
-import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import type { PlanFinancialDigest, ProposedAiAction } from "@/lib/ai/analyzer";
 import type { AiExecutionMode } from "@/lib/ai/provider";
+import { DURATION, EASE_ENTER } from "@/lib/motion";
 import type {
   AiCategorizationRuleRow,
   AiMessageRow,
@@ -202,11 +209,11 @@ function FormattedChatContent({
               aria-hidden="true"
             />
           </button>
-          {showDetails && (
-            <div className="anim-fade mt-2.5 rounded-xl bg-[var(--surface)]/70 p-3">
+          <CollapsibleSection open={showDetails}>
+            <div className="mt-2.5 rounded-xl bg-[var(--surface)]/70 p-3">
               {renderMarkdownBlocks(detailsPart)}
             </div>
-          )}
+          </CollapsibleSection>
         </div>
       )}
     </div>
@@ -235,7 +242,9 @@ export function AiHub({
 }: AiHubProps) {
   const router = useRouter();
   const { formatMoney } = usePrivacy();
+  const reducedMotion = useAppReducedMotion();
   const [messages, setMessages] = useState<AiMessageRow[]>(initialMessages);
+  const [initialMessageCount] = useState(initialMessages.length);
   const [activeMode, setActiveMode] = useState<AiExecutionMode>(mode);
   const [usage, setUsage] = useState(initialUsage);
   const [input, setInput] = useState("");
@@ -395,11 +404,11 @@ export function AiHub({
         }
       />
 
-      {feedback && (
-        <Alert variant={feedback.type === "success" ? "success" : "error"}>
-          {feedback.text}
-        </Alert>
-      )}
+      <FloatingToast
+        message={feedback?.text ?? null}
+        variant={feedback?.type === "error" ? "error" : "success"}
+        onDismiss={() => setFeedback(null)}
+      />
 
       {/* 1 SUGESTÃO EM DESTAQUE + BOTÃO "VER TODAS" */}
       {digest.savingsSuggestions.length > 0 && (
@@ -450,10 +459,10 @@ export function AiHub({
 
       {/* CHAT EM TELA CHEIA (SEM ROLAGEM DENTRO DE ROLAGEM) */}
       <section className="flex flex-1 flex-col space-y-3">
-        {messages.length === 0 ? (
-          <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-5 py-8 text-center">
+        {messages.length === 0 && !isSending ? (
+          <div className="anim-rise rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-5 py-8 text-center">
             <Sparkles
-              className="mx-auto h-7 w-7 text-[var(--accent)]"
+              className="anim-float mx-auto h-7 w-7 text-[var(--accent)]"
               aria-hidden="true"
             />
             <p className="mt-2.5 text-sm font-bold text-[var(--fg)]">
@@ -480,12 +489,25 @@ export function AiHub({
           </div>
         ) : (
           <div className="space-y-3">
-            {messages.map((msg) => {
+            <AnimatePresence initial={false}>
+            {messages.map((msg, idx) => {
               const proposed =
                 msg.proposed_action as unknown as ProposedAiAction | null;
+              const isNew = idx >= initialMessageCount;
               return (
-                <div
+                <motion.div
                   key={msg.id}
+                  initial={
+                    reducedMotion || !isNew
+                      ? false
+                      : {
+                          opacity: 0,
+                          y: 10,
+                          x: msg.role === "user" ? 10 : -10,
+                        }
+                  }
+                  animate={{ opacity: 1, y: 0, x: 0 }}
+                  transition={{ duration: DURATION.base, ease: EASE_ENTER }}
                   className={`flex flex-col ${
                     msg.role === "user" ? "items-end" : "items-start"
                   }`}
@@ -544,21 +566,34 @@ export function AiHub({
                       </div>
                     )}
                   </div>
-                </div>
+                </motion.div>
               );
             })}
 
             {isSending && (
-              <div className="flex items-start">
-                <div className="inline-flex items-center gap-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 text-xs text-[var(--fg-muted)]">
+              <motion.div
+                key="ai-typing-bubble"
+                initial={reducedMotion ? false : { opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, transition: { duration: DURATION.exit } }}
+                transition={{ duration: DURATION.base, ease: EASE_ENTER }}
+                className="flex items-start"
+              >
+                <div className="inline-flex items-center gap-2.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-xs text-[var(--fg-muted)]">
                   <Sparkles
-                    className="h-3.5 w-3.5 animate-pulse text-[var(--accent)]"
+                    className="h-3.5 w-3.5 text-[var(--accent)]"
                     aria-hidden="true"
                   />
-                  Analisando suas contas e projeções...
+                  <span>Analisando suas contas</span>
+                  <span className="inline-flex items-center gap-1" aria-hidden="true">
+                    <span className="mb-typing-dot h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
+                    <span className="mb-typing-dot h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
+                    <span className="mb-typing-dot h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
+                  </span>
                 </div>
-              </div>
+              </motion.div>
             )}
+            </AnimatePresence>
           </div>
         )}
 
@@ -593,81 +628,74 @@ export function AiHub({
       </section>
 
       {/* MODAL DE SEGURANÇA E TRANSPARÊNCIA (ÍCONE ⓘ) */}
-      {showInfoModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="ai-info-title"
-          className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-end justify-center p-0 sm:items-center sm:p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowInfoModal(false);
-          }}
-        >
-          <div className="glass-panel anim-sheet flex w-full max-w-md flex-col overflow-hidden rounded-t-3xl shadow-2xl sm:rounded-2xl">
-            <div className="shrink-0 flex items-start justify-between gap-2 border-b border-[var(--border)] px-5 pb-3.5 pt-4">
-              <div className="flex items-center gap-2">
-                <ShieldAlert
-                  className="h-5 w-5 text-[var(--accent)]"
-                  aria-hidden="true"
-                />
-                <h2
-                  id="ai-info-title"
-                  className="text-base font-bold text-[var(--fg)]"
-                >
-                  Transparência e segurança
-                </h2>
-              </div>
-              <button
-                type="button"
-                aria-label="Fechar"
-                onClick={() => setShowInfoModal(false)}
-                className="rounded-lg p-1 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
-
-            <div className="panel-scroll-body space-y-2.5 px-5 py-4 text-xs leading-relaxed text-[var(--fg-muted)]">
-              <p>
-                Este assistente analisa apenas o planejamento{" "}
-                <strong className="text-[var(--fg)]">{plan.name}</strong>. Todos
-                os números vêm do motor financeiro determinístico em centavos.
-              </p>
-              <p>
-                Não faz recomendações de investimentos e nunca altera seus dados
-                sem a sua confirmação explícita.
-              </p>
-              <div className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs">
-                <span>Uso mensal</span>
-                <strong className="tabular-nums text-[var(--fg)]">
-                  {usage.used}/{usage.limit}
-                </strong>
-              </div>
-              <p>
-                Quer treinar regras de categorização automática?{" "}
-                <Link
-                  href="/conta#categorizacao"
-                  onClick={() => setShowInfoModal(false)}
-                  className="font-semibold text-[var(--accent)] underline"
-                >
-                  Abrir em Configurações
-                </Link>
-              </p>
-            </div>
-
-            <div className="shrink-0 border-t border-[var(--border)] px-5 py-3.5">
-              <Button
-                type="button"
-                fullWidth
-                onClick={() => setShowInfoModal(false)}
-                className="text-xs"
-              >
-                Entendi
-              </Button>
-            </div>
+      <MotionSheet
+        open={showInfoModal}
+        onClose={() => setShowInfoModal(false)}
+        ariaLabelledBy="ai-info-title"
+        maxWidthClass="max-w-md"
+      >
+        <div className="shrink-0 flex items-start justify-between gap-2 border-b border-[var(--border)] px-5 pb-3.5 pt-4">
+          <div className="flex items-center gap-2">
+            <ShieldAlert
+              className="h-5 w-5 text-[var(--accent)]"
+              aria-hidden="true"
+            />
+            <h2
+              id="ai-info-title"
+              className="text-base font-bold text-[var(--fg)]"
+            >
+              Transparência e segurança
+            </h2>
           </div>
+          <button
+            type="button"
+            aria-label="Fechar"
+            onClick={() => setShowInfoModal(false)}
+            className="rounded-lg p-1 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
         </div>
-      )}
+
+        <div className="panel-scroll-body space-y-2.5 px-5 py-4 text-xs leading-relaxed text-[var(--fg-muted)]">
+          <p>
+            Este assistente analisa apenas o planejamento{" "}
+            <strong className="text-[var(--fg)]">{plan.name}</strong>. Todos
+            os números vêm do motor financeiro determinístico em centavos.
+          </p>
+          <p>
+            Não faz recomendações de investimentos e nunca altera seus dados
+            sem a sua confirmação explícita.
+          </p>
+          <div className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs">
+            <span>Uso mensal</span>
+            <strong className="tabular-nums text-[var(--fg)]">
+              {usage.used}/{usage.limit}
+            </strong>
+          </div>
+          <p>
+            Quer treinar regras de categorização automática?{" "}
+            <Link
+              href="/conta#categorizacao"
+              onClick={() => setShowInfoModal(false)}
+              className="font-semibold text-[var(--accent)] underline"
+            >
+              Abrir em Configurações
+            </Link>
+          </p>
+        </div>
+
+        <div className="shrink-0 border-t border-[var(--border)] px-5 py-3.5">
+          <Button
+            type="button"
+            fullWidth
+            onClick={() => setShowInfoModal(false)}
+            className="text-xs"
+          >
+            Entendi
+          </Button>
+        </div>
+      </MotionSheet>
     </div>
   );
 }

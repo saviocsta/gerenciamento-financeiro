@@ -20,8 +20,14 @@ import {
   toggleArchivePlanAction,
 } from "@/app/actions/plans";
 import { PageHeader } from "@/components/layout/page-header";
+import {
+  AnimatedTabBar,
+  DirectionalSlide,
+  FloatingToast,
+  MotionSheet,
+  StaggerCard,
+} from "@/components/motion/primitives";
 import { usePrivacy } from "@/components/privacy/privacy-provider";
-import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatIsoDateBr } from "@/lib/finance/dates";
@@ -46,11 +52,13 @@ export function PlansManager({
 }: PlansManagerProps) {
   const { formatMoney } = usePrivacy();
   const [tab, setTab] = useState<"active" | "archived">("active");
+  const [tabDir, setTabDir] = useState<1 | -1 | 0>(0);
   const [modalMode, setModalMode] = useState<"create" | "edit" | null>(
     openCreateInitially ? "create" : null,
   );
   const [editingPlan, setEditingPlan] = useState<PlanRow | null>(null);
   const [deletingPlan, setDeletingPlan] = useState<PlanRow | null>(null);
+  const [lastDeletingPlan, setLastDeletingPlan] = useState<PlanRow | null>(null);
   const [deleteConfirmName, setDeleteConfirmName] = useState("");
   const [feedback, setFeedback] = useState<{
     variant: "success" | "error";
@@ -130,48 +138,33 @@ export function PlansManager({
         }
       />
 
-      {feedback && (
-        <Alert variant={feedback.variant}>{feedback.text}</Alert>
-      )}
+      <FloatingToast
+        message={feedback?.text ?? null}
+        variant={feedback?.variant ?? "success"}
+        onDismiss={() => setFeedback(null)}
+      />
 
       {/* Abas Ativos / Arquivados */}
-      <div
-        role="tablist"
-        aria-label="Filtrar planejamentos por status"
-        className="inline-flex rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "active"}
-          onClick={() => setTab("active")}
-          className={`min-h-9 rounded-lg px-4 py-1.5 text-sm font-semibold transition-colors ${
-            tab === "active"
-              ? "bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs"
-              : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
-          }`}
-        >
-          Ativos ({activePlans.length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "archived"}
-          onClick={() => setTab("archived")}
-          className={`min-h-9 rounded-lg px-4 py-1.5 text-sm font-semibold transition-colors ${
-            tab === "archived"
-              ? "bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs"
-              : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
-          }`}
-        >
-          Arquivados ({archivedPlans.length})
-        </button>
-      </div>
+      <AnimatedTabBar
+        layoutId="plans-status-tabs"
+        ariaLabel="Filtrar planejamentos por status"
+        activeId={tab}
+        onSelect={(next) => {
+          setTabDir(next === "archived" ? 1 : -1);
+          setTab(next);
+        }}
+        className="w-full sm:inline-flex sm:w-auto"
+        items={[
+          { id: "active", label: `Ativos (${activePlans.length})` },
+          { id: "archived", label: `Arquivados (${archivedPlans.length})` },
+        ]}
+      />
 
+      <DirectionalSlide slideKey={tab} direction={tabDir}>
       {/* Lista / Estado vazio */}
       {visiblePlans.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] px-6 py-12 text-center">
-          <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--surface-muted)] text-[var(--accent)]">
+        <div className="anim-rise flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] px-6 py-12 text-center">
+          <div className="anim-float inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--surface-muted)] text-[var(--accent)]">
             <FolderPlus className="h-6 w-6" aria-hidden="true" />
           </div>
           <h2 className="mt-4 text-base font-bold text-[var(--fg)]">
@@ -200,13 +193,15 @@ export function PlansManager({
         </div>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
-          {visiblePlans.map((plan) => {
+          {visiblePlans.map((plan, planIdx) => {
             const isCurrent = plan.id === activePlanId && !plan.is_archived;
             const balancePositive = plan.initial_balance_cents >= 0;
 
             return (
-              <article
+              <StaggerCard
                 key={plan.id}
+                index={planIdx}
+                onceKey={`plan-card:${plan.id}`}
                 className={`flex flex-col justify-between rounded-2xl border bg-[var(--surface)] p-5 shadow-xs transition-colors ${
                   isCurrent
                     ? "border-[var(--accent)] ring-1 ring-[var(--accent)]/30"
@@ -338,6 +333,7 @@ export function PlansManager({
                     variant="ghost"
                     disabled={isMutating}
                     onClick={() => {
+                      setLastDeletingPlan(plan);
                       setDeletingPlan(plan);
                       setDeleteConfirmName("");
                     }}
@@ -348,101 +344,104 @@ export function PlansManager({
                     Excluir
                   </Button>
                 </div>
-              </article>
+              </StaggerCard>
             );
           })}
         </div>
       )}
+      </DirectionalSlide>
 
       {/* Modal Criar / Editar */}
-      {modalMode && (
-        <PlanFormModal
-          mode={modalMode}
-          plan={editingPlan}
-          defaultDate={todayIso}
-          onClose={() => {
-            setModalMode(null);
-            setEditingPlan(null);
-          }}
-          onSuccess={handleModalSuccess}
-        />
-      )}
+      <PlanFormModal
+        key={editingPlan?.id ?? (modalMode ? "create-open" : "create-closed")}
+        open={Boolean(modalMode)}
+        mode={modalMode ?? "create"}
+        plan={editingPlan}
+        defaultDate={todayIso}
+        onClose={() => {
+          setModalMode(null);
+          setEditingPlan(null);
+        }}
+        onSuccess={handleModalSuccess}
+      />
 
       {/* Modal Confirmar Exclusão */}
-      {deletingPlan && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="delete-plan-title"
-          className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-center justify-center p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              setDeletingPlan(null);
-              setDeleteConfirmName("");
-            }
-          }}
-        >
-          <div className="glass-panel anim-sheet flex w-full max-w-md flex-col overflow-hidden rounded-2xl border-red-300 shadow-2xl dark:border-red-900/60">
-            <div className="shrink-0 border-b border-[var(--border)] px-6 pb-3.5 pt-5">
-              <h2
-                id="delete-plan-title"
-                className="text-lg font-bold text-[var(--fg)]"
+      <MotionSheet
+        open={Boolean(deletingPlan)}
+        onClose={() => {
+          setDeletingPlan(null);
+          setDeleteConfirmName("");
+        }}
+        ariaLabelledBy="delete-plan-title"
+        align="center"
+        maxWidthClass="max-w-md"
+        panelClassName="border-red-300 dark:border-red-900/60"
+      >
+        {(deletingPlan ?? lastDeletingPlan) && (() => {
+          const activeDel = (deletingPlan ?? lastDeletingPlan)!;
+          return (
+            <>
+              <div className="shrink-0 border-b border-[var(--border)] px-6 pb-3.5 pt-5">
+                <h2
+                  id="delete-plan-title"
+                  className="text-lg font-bold text-[var(--fg)]"
+                >
+                  Excluir planejamento permanentemente
+                </h2>
+              </div>
+
+              <form
+                onSubmit={handleConfirmDelete}
+                className="flex min-h-0 flex-1 flex-col overflow-hidden"
               >
-                Excluir planejamento permanentemente
-              </h2>
-            </div>
+                <div className="panel-scroll-body space-y-4 px-6 py-4">
+                  <p className="text-sm text-[var(--fg-muted)]">
+                    Esta ação apaga definitivamente{" "}
+                    <strong className="text-[var(--fg)]">
+                      {activeDel.name}
+                    </strong>{" "}
+                    e não poderá ser desfeita. Se quiser apenas escondê-lo, use{" "}
+                    <strong>Arquivar</strong>.
+                  </p>
 
-            <form
-              onSubmit={handleConfirmDelete}
-              className="flex min-h-0 flex-1 flex-col overflow-hidden"
-            >
-              <div className="panel-scroll-body space-y-4 px-6 py-4">
-                <p className="text-sm text-[var(--fg-muted)]">
-                  Esta ação apaga definitivamente{" "}
-                  <strong className="text-[var(--fg)]">
-                    {deletingPlan.name}
-                  </strong>{" "}
-                  e não poderá ser desfeita. Se quiser apenas escondê-lo, use{" "}
-                  <strong>Arquivar</strong>.
-                </p>
+                  <Input
+                    name="confirmDeleteName"
+                    label={`Digite "${activeDel.name}" para confirmar`}
+                    value={deleteConfirmName}
+                    onChange={(event) => setDeleteConfirmName(event.target.value)}
+                    placeholder={activeDel.name}
+                    autoComplete="off"
+                    required
+                  />
+                </div>
 
-                <Input
-                  name="confirmDeleteName"
-                  label={`Digite "${deletingPlan.name}" para confirmar`}
-                  value={deleteConfirmName}
-                  onChange={(event) => setDeleteConfirmName(event.target.value)}
-                  placeholder={deletingPlan.name}
-                  autoComplete="off"
-                  required
-                />
-              </div>
-
-              <div className="shrink-0 flex flex-col-reverse gap-2 border-t border-[var(--border)] px-6 py-3.5 sm:flex-row sm:justify-end">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => {
-                    setDeletingPlan(null);
-                    setDeleteConfirmName("");
-                  }}
-                >
-                  Cancelar
-                </Button>
-                <Button
-                  type="submit"
-                  variant="danger"
-                  loading={isMutating}
-                  disabled={
-                    deleteConfirmName.trim() !== deletingPlan.name.trim()
-                  }
-                >
-                  Excluir definitivamente
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+                <div className="shrink-0 flex flex-col-reverse gap-2 border-t border-[var(--border)] px-6 py-3.5 sm:flex-row sm:justify-end">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setDeletingPlan(null);
+                      setDeleteConfirmName("");
+                    }}
+                  >
+                    Cancelar
+                  </Button>
+                  <Button
+                    type="submit"
+                    variant="danger"
+                    loading={isMutating}
+                    disabled={
+                      deleteConfirmName.trim() !== activeDel.name.trim()
+                    }
+                  >
+                    Excluir definitivamente
+                  </Button>
+                </div>
+              </form>
+            </>
+          );
+        })()}
+      </MotionSheet>
     </div>
   );
 }

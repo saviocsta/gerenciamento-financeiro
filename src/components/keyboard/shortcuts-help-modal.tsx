@@ -2,6 +2,7 @@
 
 import { Keyboard, X } from "lucide-react";
 import Link from "next/link";
+import { MotionSheet } from "@/components/motion/primitives";
 import {
   DEFAULT_SHORTCUTS,
   formatShortcutDisplay,
@@ -22,22 +23,17 @@ export function ShortcutsHelpModal({
   overrides,
   enabled,
 }: ShortcutsHelpModalProps) {
-  if (!open) return null;
-
   const groups = ["Navegação", "Lançamentos e listas", "Ações rápidas"] as const;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Atalhos de teclado"
-      className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-center justify-center p-4"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <MotionSheet
+      open={open}
+      onClose={onClose}
+      ariaLabel="Atalhos de teclado"
+      align="center"
+      maxWidthClass="max-w-2xl"
     >
-      <div className="glass-panel anim-sheet flex w-full max-w-2xl flex-col overflow-hidden rounded-2xl shadow-2xl">
-        <div className="shrink-0 flex items-start justify-between gap-4 border-b border-[var(--border)] px-6 pb-4 pt-5">
+      <div className="shrink-0 flex items-start justify-between gap-4 border-b border-[var(--border)] px-6 pb-4 pt-5">
           <div className="flex items-center gap-2.5">
             <Keyboard className="h-5 w-5 text-[var(--accent)]" aria-hidden="true" />
             <div>
@@ -94,7 +90,6 @@ export function ShortcutsHelpModal({
             Personalizar em Conta →
           </Link>
         </div>
-      </div>
-    </div>
+    </MotionSheet>
   );
 }

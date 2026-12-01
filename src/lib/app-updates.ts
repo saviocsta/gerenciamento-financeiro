@@ -33,7 +33,7 @@ export interface AppVersionApiResponse {
   checkedAt: string;
 }
 
-export const CURRENT_APP_VERSION = "1.6.0";
+export const CURRENT_APP_VERSION = "1.7.0";
 
 export const ANDROID_RELEASE_TAG = "android-latest";
 export const ANDROID_REPO_SLUG = "saviocsta/gerenciamento-financeiro";
@@ -47,6 +47,20 @@ export const DISMISSED_ANDROID_BUILD_STORAGE_KEY =
 export const OPEN_WHATS_NEW_EVENT = "meubolso:open-whats-new";
 
 export const APP_CHANGELOG: readonly AppReleaseEntry[] = [
+  {
+    version: "1.7.0",
+    date: "2026-12-01",
+    title: "Animações fluidas em 60fps no Android, PC e site",
+    highlights: [
+      "Sistema único de curvas e tempos (toque 120ms, telas e painéis 240–280ms, valores e gráficos até 550ms), sempre respeitando \"Reduzir animações\".",
+      "Navegação direcional entre telas seguindo a ordem do menu, destaque deslizante no menu inferior e abas internas com indicador deslizante.",
+      "Toque responsivo (0,97) em todos os botões e cards, botão \"+\" com rotação suave, botão Salvar com carregamento/check/tremor de erro e olho de privacidade sem revelar números.",
+      "Painéis com subida em mola, blur gradual e fechamento pela alça; pop-ups, calendários e seletores com escala suave; chaves e campos condicionais animados.",
+      "Listas com entrada escalonada sem repetir ao atualizar, detalhes expansíveis, ações coloridas ao deslizar lançamentos e check desenhado ao marcar como pago.",
+      "Valores com contagem animada apenas quando mudam, barras de limite/ciclo progressivas, carrossel de cartões com destaque central, deslizamento ao trocar de mês e gráficos animados com destaque de fatia.",
+      "Splash com logo animado sem atrasar a abertura, skeleton com brilho suave, indicador de digitação na IA, avisos flutuantes que não empurram a tela e transições no primeiro uso.",
+    ],
+  },
   {
     version: "1.6.0",
     date: "2026-12-01",

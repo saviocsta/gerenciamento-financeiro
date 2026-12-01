@@ -93,20 +93,32 @@ export default async function HomePage() {
       <main className="flex-1">
         <section className="mx-auto max-w-6xl px-4 pb-14 pt-12 sm:px-6 sm:pt-20">
           <div className="mx-auto max-w-3xl text-center">
-            <span className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1 text-xs font-semibold text-[var(--accent)] shadow-xs">
+            <span
+              style={{ ["--i" as string]: 0 }}
+              className="anim-rise inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1 text-xs font-semibold text-[var(--accent)] shadow-xs"
+            >
               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
               Planejamento financeiro feito para a rotina brasileira
             </span>
-            <h1 className="mt-5 text-3xl font-extrabold tracking-tight text-[var(--fg)] sm:text-5xl sm:leading-tight">
+            <h1
+              style={{ ["--i" as string]: 1 }}
+              className="anim-rise mt-5 text-3xl font-extrabold tracking-tight text-[var(--fg)] sm:text-5xl sm:leading-tight"
+            >
               Saiba exatamente quanto sobra até o próximo pagamento.
             </h1>
-            <p className="mt-4 text-base leading-relaxed text-[var(--fg-muted)] sm:text-lg">
+            <p
+              style={{ ["--i" as string]: 2 }}
+              className="anim-rise mt-4 text-base leading-relaxed text-[var(--fg-muted)] sm:text-lg"
+            >
               O <strong>Meu Bolso</strong> organiza entradas, saídas, parcelas,
               cartões e previsões em centavos exatos — sem planilhas quebradas e
               sem compartilhar seus dados bancários.
             </p>
 
-            <div className="mt-8 flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center">
+            <div
+              style={{ ["--i" as string]: 3 }}
+              className="anim-rise mt-8 flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center"
+            >
               <Link
                 href={isAuthenticated ? "/inicio" : "/cadastro"}
                 className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-6 py-3 text-sm font-semibold text-[var(--accent-fg)] shadow-sm transition-opacity hover:opacity-95"
@@ -126,12 +138,13 @@ export default async function HomePage() {
           </div>
 
           <div className="mt-14 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {highlights.map((item) => {
+            {highlights.map((item, idx) => {
               const Icon = item.icon;
               return (
                 <article
                   key={item.title}
-                  className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xs"
+                  style={{ ["--i" as string]: idx + 2 }}
+                  className="anim-rise rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xs transition-transform duration-200 hover:-translate-y-0.5"
                 >
                   <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--surface-muted)] text-[var(--accent)]">
                     <Icon className="h-5 w-5" aria-hidden="true" />
@@ -150,7 +163,10 @@ export default async function HomePage() {
 
         <section className="border-t border-[var(--border)] bg-[var(--surface)]">
           <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
-            <div className="flex flex-col gap-6 rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8">
+            <div
+              style={{ ["--i" as string]: 6 }}
+              className="anim-rise flex flex-col gap-6 rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8"
+            >
               <div className="space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
                   Versão completa · Organização financeira de ponta a ponta

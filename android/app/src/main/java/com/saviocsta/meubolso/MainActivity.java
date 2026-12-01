@@ -3,26 +3,42 @@ package com.saviocsta.meubolso;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
 import android.webkit.WebBackForwardList;
 import android.webkit.WebHistoryItem;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.biometric.BiometricManager;
 import androidx.biometric.BiometricPrompt;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.WebViewListener;
 import java.util.concurrent.Executor;
 
 public class MainActivity extends BridgeActivity {
     private static final String APP_BASE_URL = "https://meu-bolso-sigma-five.vercel.app";
     private boolean biometricUnlockedThisSession = false;
     private boolean biometricPromptInFlight = false;
+    private View splashOverlay = null;
+    private boolean splashDismissed = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -38,6 +54,27 @@ public class MainActivity extends BridgeActivity {
             }
         }
 
+        attachAnimatedSplashOverlay();
+
+        if (getBridge() != null) {
+            getBridge().addWebViewListener(new WebViewListener() {
+                @Override
+                public void onPageCommitVisible(WebView view, String url) {
+                    dismissSplashOverlay();
+                }
+
+                @Override
+                public void onPageLoaded(WebView webView) {
+                    dismissSplashOverlay();
+                }
+
+                @Override
+                public void onReceivedError(WebView webView) {
+                    dismissSplashOverlay();
+                }
+            });
+        }
+
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
@@ -51,6 +88,143 @@ public class MainActivity extends BridgeActivity {
         });
 
         handleIncomingDeepLink(getIntent());
+    }
+
+    private float dpToPx(float dp) {
+        return TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            dp,
+            getResources().getDisplayMetrics()
+        );
+    }
+
+    private boolean isSystemReduceMotionEnabled() {
+        try {
+            float scale = Settings.Global.getFloat(
+                getContentResolver(),
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1.0f
+            );
+            return scale == 0f;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private void attachAnimatedSplashOverlay() {
+        try {
+            ViewGroup root = findViewById(android.R.id.content);
+            if (root == null) return;
+
+            FrameLayout overlay = new FrameLayout(this);
+            overlay.setBackgroundColor(Color.parseColor("#0B1120"));
+            overlay.setClickable(false);
+            overlay.setFocusable(false);
+
+            LinearLayout container = new LinearLayout(this);
+            container.setOrientation(LinearLayout.VERTICAL);
+            container.setGravity(Gravity.CENTER);
+
+            TextView badge = new TextView(this);
+            badge.setText("MB");
+            badge.setTextColor(Color.WHITE);
+            badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
+            badge.setTypeface(Typeface.DEFAULT_BOLD);
+            badge.setGravity(Gravity.CENTER);
+
+            GradientDrawable bg = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[] { Color.parseColor("#0F766E"), Color.parseColor("#14B8A6") }
+            );
+            bg.setCornerRadius(dpToPx(20));
+            badge.setBackground(bg);
+
+            int badgeSize = Math.round(dpToPx(68));
+            LinearLayout.LayoutParams badgeParams = new LinearLayout.LayoutParams(badgeSize, badgeSize);
+            container.addView(badge, badgeParams);
+
+            TextView title = new TextView(this);
+            title.setText("Meu Bolso");
+            title.setTextColor(Color.parseColor("#F8FAFC"));
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+            title.setTypeface(Typeface.DEFAULT_BOLD);
+            title.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            titleParams.topMargin = Math.round(dpToPx(14));
+            container.addView(title, titleParams);
+
+            FrameLayout.LayoutParams centerParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            );
+            overlay.addView(container, centerParams);
+
+            root.addView(
+                overlay,
+                new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            );
+            splashOverlay = overlay;
+
+            if (!isSystemReduceMotionEnabled()) {
+                badge.setScaleX(0.84f);
+                badge.setScaleY(0.84f);
+                badge.setAlpha(0f);
+                title.setAlpha(0f);
+                title.setTranslationY(dpToPx(8));
+
+                DecelerateInterpolator ease = new DecelerateInterpolator(2.0f);
+                badge.animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .alpha(1f)
+                    .setDuration(240)
+                    .setInterpolator(ease)
+                    .start();
+                title.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setStartDelay(60)
+                    .setDuration(220)
+                    .setInterpolator(ease)
+                    .start();
+            }
+
+            // Garantia de nunca bloquear a tela mesmo em rede lenta
+            new Handler(Looper.getMainLooper()).postDelayed(this::dismissSplashOverlay, 2800);
+        } catch (Exception ignored) {
+            splashOverlay = null;
+        }
+    }
+
+    private void dismissSplashOverlay() {
+        if (splashDismissed) return;
+        splashDismissed = true;
+        final View overlay = splashOverlay;
+        splashOverlay = null;
+        if (overlay == null) return;
+
+        runOnUiThread(() -> {
+            if (isSystemReduceMotionEnabled()) {
+                ViewGroup parent = (ViewGroup) overlay.getParent();
+                if (parent != null) parent.removeView(overlay);
+                return;
+            }
+            overlay.animate()
+                .alpha(0f)
+                .setDuration(180)
+                .withEndAction(() -> {
+                    ViewGroup parent = (ViewGroup) overlay.getParent();
+                    if (parent != null) parent.removeView(overlay);
+                })
+                .start();
+        });
     }
 
     @Override
@@ -92,6 +266,7 @@ public class MainActivity extends BridgeActivity {
         }
 
         setWebViewVisible(false);
+        dismissSplashOverlay();
         biometricPromptInFlight = true;
 
         try {

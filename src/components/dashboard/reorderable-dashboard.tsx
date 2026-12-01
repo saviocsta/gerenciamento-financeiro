@@ -17,6 +17,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { motion } from "framer-motion";
 import {
   ArrowDown,
   ArrowUp,
@@ -26,7 +27,10 @@ import {
 } from "lucide-react";
 import { useState, useTransition, type ReactNode } from "react";
 import { saveDashboardLayoutAction } from "@/app/actions/profile";
+import { useAppReducedMotion } from "@/components/motion/motion-provider";
+import { StaggerCard } from "@/components/motion/primitives";
 import type { DashboardBlockId } from "@/lib/keyboard/shortcuts";
+import { SPRING_SOFT } from "@/lib/motion";
 
 interface DashboardBlockItem {
   id: DashboardBlockId;
@@ -49,6 +53,7 @@ function SortableBlock({
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: item.id, disabled: !isEditing });
+  const reducedMotion = useAppReducedMotion();
 
   const style = {
     transform: CSS.Transform.toString(transform),
@@ -56,10 +61,12 @@ function SortableBlock({
   };
 
   return (
-    <div
+    <motion.div
       ref={setNodeRef}
+      layout={!isDragging && !reducedMotion ? "position" : false}
+      transition={SPRING_SOFT}
       style={style}
-      className={`relative ${isDragging ? "z-30 opacity-85" : ""} ${
+      className={`relative ${isDragging ? "z-30 scale-[1.01] opacity-90 shadow-lg" : ""} ${
         isEditing
           ? "rounded-2xl border border-dashed border-[var(--accent)]/60 p-2"
           : ""
@@ -99,8 +106,10 @@ function SortableBlock({
           </button>
         </div>
       )}
-      {item.content}
-    </div>
+      <StaggerCard index={index} onceKey={`inicio-block:${item.id}`}>
+        {item.content}
+      </StaggerCard>
+    </motion.div>
   );
 }
 

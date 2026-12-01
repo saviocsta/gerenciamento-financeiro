@@ -17,6 +17,10 @@ import type { ActionResult } from "@/app/actions/auth";
 import { saveCreditCardAction } from "@/app/actions/categories-cards";
 import { createPayScheduleAction } from "@/app/actions/payments";
 import {
+  AnimatedProgressBar,
+  DirectionalSlide,
+} from "@/components/motion/primitives";
+import {
   DEFAULT_CARD_CLOSING_DAY,
   DEFAULT_CARD_COLOR,
   DEFAULT_CARD_DUE_DAY,
@@ -35,8 +39,14 @@ export function FirstUseWizard({
 }: FirstUseWizardProps) {
   const [visible, setVisible] = useState(true);
   const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [stepDir, setStepDir] = useState<1 | -1 | 0>(0);
   const [doneSteps, setDoneSteps] = useState<number[]>([]);
   const [isClosing, startClose] = useTransition();
+
+  function goToStep(next: 1 | 2 | 3) {
+    setStepDir(next > step ? 1 : next < step ? -1 : 0);
+    setStep(next);
+  }
 
   const [accState, accAction, accPending] = useActionState<
     ActionResult | null,
@@ -45,7 +55,7 @@ export function FirstUseWizard({
     const res = await saveAccountAction(prev, fd);
     if (res.ok) {
       setDoneSteps((p) => (p.includes(1) ? p : [...p, 1]));
-      setStep(2);
+      goToStep(2);
     }
     return res;
   }, null);
@@ -57,7 +67,7 @@ export function FirstUseWizard({
     const res = await createPayScheduleAction(prev, fd);
     if (res.ok) {
       setDoneSteps((p) => (p.includes(2) ? p : [...p, 2]));
-      setStep(3);
+      goToStep(3);
     }
     return res;
   }, null);
@@ -110,8 +120,17 @@ export function FirstUseWizard({
         </button>
       </div>
 
+      {/* Barra de progresso das etapas */}
+      <div className="mt-3">
+        <AnimatedProgressBar
+          percent={(step / 3) * 100}
+          trackClassName="h-1.5"
+          ariaLabel="Progresso dos primeiros passos"
+        />
+      </div>
+
       {/* Indicador de 3 etapas */}
-      <div className="mt-4 grid grid-cols-3 gap-2">
+      <div className="mt-3 grid grid-cols-3 gap-2">
         {[
           { num: 1 as const, label: "1. Contas", Icon: Landmark },
           { num: 2 as const, label: "2. Salário", Icon: Banknote },
@@ -123,8 +142,8 @@ export function FirstUseWizard({
             <button
               key={num}
               type="button"
-              onClick={() => setStep(num)}
-              className={`flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-xs font-semibold transition ${
+              onClick={() => goToStep(num)}
+              className={`flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-xs font-semibold transition-colors ${
                 isActive
                   ? "border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--accent)]"
                   : isDone
@@ -143,6 +162,7 @@ export function FirstUseWizard({
         })}
       </div>
 
+      <DirectionalSlide slideKey={step} direction={stepDir} distance={20}>
       {/* Passo 1: Conta */}
       {step === 1 && (
         <form action={accAction} className="mt-4 space-y-3">
@@ -191,7 +211,7 @@ export function FirstUseWizard({
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => setStep(2)}
+                onClick={() => goToStep(2)}
                 className="h-9 rounded-xl border border-[var(--border)] px-3.5 text-xs font-semibold text-[var(--fg)]"
               >
                 Pular
@@ -274,7 +294,7 @@ export function FirstUseWizard({
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => setStep(3)}
+                onClick={() => goToStep(3)}
                 className="h-9 rounded-xl border border-[var(--border)] px-3.5 text-xs font-semibold text-[var(--fg)]"
               >
                 Pular
@@ -389,6 +409,7 @@ export function FirstUseWizard({
           </div>
         </form>
       )}
+      </DirectionalSlide>
     </section>
   );
 }

@@ -20,12 +20,12 @@ export function EmptyState({
 }: EmptyStateProps) {
   return (
     <div
-      className={`anim-fade rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] text-center ${
+      className={`anim-rise rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] text-center ${
         compact ? "px-4 py-6" : "px-6 py-9"
       } ${className}`}
     >
       <span
-        className={`mx-auto inline-flex items-center justify-center rounded-2xl bg-[var(--accent)]/10 text-[var(--accent)] ${
+        className={`anim-float mx-auto inline-flex items-center justify-center rounded-2xl bg-[var(--accent)]/10 text-[var(--accent)] ${
           compact ? "h-10 w-10" : "h-12 w-12"
         }`}
       >

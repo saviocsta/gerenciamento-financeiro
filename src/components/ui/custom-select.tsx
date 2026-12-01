@@ -1,7 +1,8 @@
 "use client";
 
-import { Check, ChevronDown } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import { AnimatedCheckIcon, MotionPopover } from "@/components/motion/primitives";
 import { cn } from "@/lib/utils";
 
 export interface CustomSelectOption {
@@ -186,77 +187,77 @@ export function CustomSelect({
         />
       </button>
 
-      {open && (
-        <div
-          id={listboxId}
-          role="listbox"
-          aria-label={label ?? ariaLabel ?? "Opções"}
-          className={cn(
-            "absolute z-50 mt-1.5 max-h-64 min-w-full overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)]/98 p-1.5 shadow-xl shadow-black/10 backdrop-blur-xl dark:shadow-black/40",
-            align === "right" ? "right-0" : "left-0",
-          )}
-        >
-          {options.length === 0 ? (
-            <p className="px-3 py-2 text-xs text-[var(--fg-muted)]">
-              Nenhuma opção disponível
-            </p>
-          ) : (
-            options.map((option, idx) => {
-              const isSelected = option.value === currentValue;
-              const isHighlighted = idx === highlightedIndex;
-              return (
-                <button
-                  key={`${option.value}-${idx}`}
-                  type="button"
-                  role="option"
-                  aria-selected={isSelected}
-                  onMouseEnter={() => setHighlightedIndex(idx)}
-                  onClick={() => selectValue(option.value)}
-                  className={cn(
-                    "flex w-full items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-left transition-colors",
-                    size === "sm" ? "text-xs" : "text-sm",
-                    isSelected
-                      ? "bg-[var(--accent)]/12 font-semibold text-[var(--fg)]"
-                      : isHighlighted
-                        ? "bg-[var(--surface-muted)] text-[var(--fg)]"
-                        : "text-[var(--fg)] hover:bg-[var(--surface-muted)]",
-                  )}
-                >
-                  <span className="flex min-w-0 flex-1 items-center gap-2">
-                    {option.dotColor && (
-                      <span
-                        className="h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-black/10 dark:ring-white/15"
-                        style={{ backgroundColor: option.dotColor }}
-                        aria-hidden="true"
-                      />
-                    )}
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate">{option.label}</span>
-                      {option.description && (
-                        <span className="block truncate text-[11px] font-normal text-[var(--fg-muted)]">
-                          {option.description}
-                        </span>
-                      )}
-                    </span>
-                  </span>
-                  {isSelected && (
-                    <Check
-                      className="h-4 w-4 shrink-0 text-[var(--accent)]"
+      <MotionPopover
+        open={open}
+        id={listboxId}
+        role="listbox"
+        ariaLabel={label ?? ariaLabel ?? "Opções"}
+        className={cn(
+          "absolute z-50 mt-1.5 max-h-64 min-w-full overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)]/98 p-1.5 shadow-xl shadow-black/10 backdrop-blur-xl dark:shadow-black/40",
+          align === "right" ? "right-0" : "left-0",
+        )}
+      >
+        {options.length === 0 ? (
+          <p className="px-3 py-2 text-xs text-[var(--fg-muted)]">
+            Nenhuma opção disponível
+          </p>
+        ) : (
+          options.map((option, idx) => {
+            const isSelected = option.value === currentValue;
+            const isHighlighted = idx === highlightedIndex;
+            return (
+              <button
+                key={`${option.value}-${idx}`}
+                type="button"
+                role="option"
+                aria-selected={isSelected}
+                onMouseEnter={() => setHighlightedIndex(idx)}
+                onClick={() => selectValue(option.value)}
+                className={cn(
+                  "flex w-full items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-left transition-colors",
+                  size === "sm" ? "text-xs" : "text-sm",
+                  isSelected
+                    ? "bg-[var(--accent)]/12 font-semibold text-[var(--fg)]"
+                    : isHighlighted
+                      ? "bg-[var(--surface-muted)] text-[var(--fg)]"
+                      : "text-[var(--fg)] hover:bg-[var(--surface-muted)]",
+                )}
+              >
+                <span className="flex min-w-0 flex-1 items-center gap-2">
+                  {option.dotColor && (
+                    <span
+                      className="h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-black/10 dark:ring-white/15"
+                      style={{ backgroundColor: option.dotColor }}
                       aria-hidden="true"
                     />
                   )}
-                </button>
-              );
-            })
-          )}
-        </div>
-      )}
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate">{option.label}</span>
+                    {option.description && (
+                      <span className="block truncate text-[11px] font-normal text-[var(--fg-muted)]">
+                        {option.description}
+                      </span>
+                    )}
+                  </span>
+                </span>
+                {isSelected && (
+                  <AnimatedCheckIcon
+                    checked
+                    size={16}
+                    className="shrink-0 text-[var(--accent)]"
+                  />
+                )}
+              </button>
+            );
+          })
+        )}
+      </MotionPopover>
 
       {hint && !error && (
         <p className="text-xs text-[var(--fg-muted)]">{hint}</p>
       )}
       {error && (
-        <p role="alert" className="text-xs font-medium text-[var(--danger)]">
+        <p role="alert" className="anim-shake text-xs font-medium text-[var(--danger)]">
           {error}
         </p>
       )}

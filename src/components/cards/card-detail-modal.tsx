@@ -19,6 +19,13 @@ import {
 } from "@/app/actions/accounts";
 import type { ActionResult } from "@/app/actions/auth";
 import {
+  AnimatedProgressBar,
+  CollapsibleSection,
+  DirectionalSlide,
+  FloatingToast,
+  MotionSheet,
+} from "@/components/motion/primitives";
+import {
   MoneyValue,
   usePrivacy,
 } from "@/components/privacy/privacy-provider";
@@ -75,6 +82,7 @@ const STATUS_BADGE: Record<
 };
 
 interface CardDetailModalProps {
+  open?: boolean;
   planId: string;
   todayIso: string;
   initialStatementMonth: string;
@@ -86,6 +94,7 @@ interface CardDetailModalProps {
 }
 
 export function CardDetailModal({
+  open = true,
   planId,
   todayIso,
   initialStatementMonth,
@@ -97,6 +106,7 @@ export function CardDetailModal({
 }: CardDetailModalProps) {
   const { formatMoney } = usePrivacy();
   const [statementMonth, setStatementMonth] = useState(initialStatementMonth);
+  const [monthDir, setMonthDir] = useState<1 | -1 | 0>(0);
   const [activeTool, setActiveTool] = useState<
     "none" | "pay" | "manual" | "simulate" | "link"
   >("none");
@@ -294,16 +304,18 @@ export function CardDetailModal({
   const progressPct = Math.min(100, Math.max(0, summary.limitUsagePct));
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Detalhes do cartão ${card.name}`}
-      className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-end justify-center p-0 sm:items-center sm:p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="glass-panel anim-sheet flex w-full max-w-xl flex-col rounded-t-3xl shadow-2xl sm:rounded-2xl">
+    <>
+      <FloatingToast
+        message={feedback}
+        variant="success"
+        onDismiss={() => setFeedback(null)}
+      />
+      <MotionSheet
+        open={open}
+        onClose={onClose}
+        ariaLabel={`Detalhes do cartão ${card.name}`}
+        maxWidthClass="max-w-xl"
+      >
         {/* Header colorido fixo */}
         <div
           className="flex shrink-0 items-center justify-between gap-3 px-5 py-4"
@@ -343,12 +355,6 @@ export function CardDetailModal({
 
         {/* Corpo com rolagem interna travada (não rola o fundo) */}
         <div className="panel-scroll-body space-y-4 p-5 pb-6 text-[var(--fg)]">
-          {feedback && (
-            <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-3 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-300">
-              {feedback}
-            </div>
-          )}
-
           {/* Alertas de 80% / 100% */}
           {summary.effectiveAlertLevel !== "none" && (
             <div
@@ -379,7 +385,10 @@ export function CardDetailModal({
           <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg)]/80 px-3 py-2">
             <button
               type="button"
-              onClick={() => setStatementMonth((m) => addYearMonths(m, -1))}
+              onClick={() => {
+                setMonthDir(-1);
+                setStatementMonth((m) => addYearMonths(m, -1));
+              }}
               className="rounded-lg p-1.5 text-[var(--fg)] hover:bg-[var(--surface-muted)]"
               aria-label="Fatura anterior"
             >
@@ -403,7 +412,10 @@ export function CardDetailModal({
             </div>
             <button
               type="button"
-              onClick={() => setStatementMonth((m) => addYearMonths(m, 1))}
+              onClick={() => {
+                setMonthDir(1);
+                setStatementMonth((m) => addYearMonths(m, 1));
+              }}
               className="rounded-lg p-1.5 text-[var(--fg)] hover:bg-[var(--surface-muted)]"
               aria-label="Próxima fatura"
             >
@@ -411,6 +423,54 @@ export function CardDetailModal({
             </button>
           </div>
 
+          {/* Barra de limite usado e disponível */}
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)]/70 p-3">
+            <div className="mb-1.5 flex items-center justify-between text-[11px] text-[var(--fg-muted)] tabular-nums">
+              <span>
+                Usado:{" "}
+                <strong className="text-[var(--fg)]">
+                  <MoneyValue cents={summary.usedLimitCents} />
+                </strong>{" "}
+                ({summary.limitUsagePct}%)
+              </span>
+              <span>
+                Livre:{" "}
+                <strong className="text-[var(--fg)]">
+                  <MoneyValue cents={summary.availableLimitCents} />
+                </strong>
+              </span>
+            </div>
+            <AnimatedProgressBar
+              percent={progressPct}
+              ariaLabel="Uso do limite total do cartão"
+              trackClassName="h-2.5"
+              fillClassName="bg-transparent"
+              fillStyle={{
+                backgroundColor:
+                  summary.limitAlertLevel === "exceeded_100"
+                    ? "#E11D48"
+                    : summary.limitAlertLevel === "warning_80"
+                      ? "#D97706"
+                      : card.color,
+              }}
+            />
+            {summary.personalLimitCents !== null && (
+              <p className="mt-1.5 text-[11px] text-[var(--fg-muted)]">
+                Teto pessoal mensal:{" "}
+                <strong className="text-[var(--fg)]">
+                  <MoneyValue cents={summary.personalLimitCents} />
+                </strong>{" "}
+                ({summary.personalLimitUsagePct}%)
+              </p>
+            )}
+          </div>
+
+          <DirectionalSlide
+            slideKey={statementMonth}
+            direction={monthDir}
+            distance={18}
+            className="space-y-4"
+          >
           {/* Métricas de fatura e limite */}
           <div className="grid grid-cols-2 gap-2.5">
             <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)]/75 p-3">
@@ -443,48 +503,6 @@ export function CardDetailModal({
                 de <MoneyValue cents={card.limit_cents} />
               </p>
             </div>
-          </div>
-
-          {/* Barra de limite usado e disponível */}
-          <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)]/70 p-3">
-            <div className="mb-1.5 flex items-center justify-between text-[11px] text-[var(--fg-muted)] tabular-nums">
-              <span>
-                Usado:{" "}
-                <strong className="text-[var(--fg)]">
-                  <MoneyValue cents={summary.usedLimitCents} />
-                </strong>{" "}
-                ({summary.limitUsagePct}%)
-              </span>
-              <span>
-                Livre:{" "}
-                <strong className="text-[var(--fg)]">
-                  <MoneyValue cents={summary.availableLimitCents} />
-                </strong>
-              </span>
-            </div>
-            <div className="h-2.5 w-full overflow-hidden rounded-full bg-[var(--surface-muted)]">
-              <div
-                className="h-full rounded-full transition-all duration-200"
-                style={{
-                  width: `${progressPct}%`,
-                  backgroundColor:
-                    summary.limitAlertLevel === "exceeded_100"
-                      ? "#E11D48"
-                      : summary.limitAlertLevel === "warning_80"
-                        ? "#D97706"
-                        : card.color,
-                }}
-              />
-            </div>
-            {summary.personalLimitCents !== null && (
-              <p className="mt-1.5 text-[11px] text-[var(--fg-muted)]">
-                Teto pessoal mensal:{" "}
-                <strong className="text-[var(--fg)]">
-                  <MoneyValue cents={summary.personalLimitCents} />
-                </strong>{" "}
-                ({summary.personalLimitUsagePct}%)
-              </p>
-            )}
           </div>
 
           {/* Ações do cartão */}
@@ -536,8 +554,8 @@ export function CardDetailModal({
             )}
           </div>
 
-          {/* Painel Informar Fatura Futura (só Cartão, Mês e Valor; calcula vencimento automaticamente) */}
-          {activeTool === "manual" && (
+          {/* Painel Informar Fatura Futura */}
+          <CollapsibleSection open={activeTool === "manual"}>
             <form
               action={manualFormAction}
               className="space-y-3 rounded-xl border border-[var(--accent)]/40 bg-[var(--bg)] p-3.5"
@@ -613,10 +631,10 @@ export function CardDetailModal({
                 </button>
               </div>
             </form>
-          )}
+          </CollapsibleSection>
 
           {/* Painel Pagar Fatura */}
-          {activeTool === "pay" && (
+          <CollapsibleSection open={activeTool === "pay"}>
             <form
               action={payFormAction}
               className="space-y-3 rounded-xl border border-[var(--accent)]/40 bg-[var(--bg)] p-3.5"
@@ -745,10 +763,10 @@ export function CardDetailModal({
                 </button>
               </div>
             </form>
-          )}
+          </CollapsibleSection>
 
           {/* Painel Simulador de Compra no Cartão (respeitando Ocultar Valores) */}
-          {activeTool === "simulate" && (
+          <CollapsibleSection open={activeTool === "simulate"}>
             <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5">
               <p className="text-xs font-bold text-[var(--fg)]">
                 Simular compra neste cartão
@@ -818,10 +836,10 @@ export function CardDetailModal({
                 </div>
               )}
             </div>
-          )}
+          </CollapsibleSection>
 
           {/* Painel Vincular Gastos Existentes ao Cartão */}
-          {activeTool === "link" && (
+          <CollapsibleSection open={activeTool === "link"}>
             <div className="space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5">
               <p className="text-xs font-bold text-[var(--fg)]">
                 Vincular gastos já lançados a este cartão
@@ -875,7 +893,7 @@ export function CardDetailModal({
                 </button>
               </div>
             </div>
-          )}
+          </CollapsibleSection>
 
           {/* Lista de compras / fatura comprometida no limite */}
           <div>
@@ -974,8 +992,9 @@ export function CardDetailModal({
               </div>
             </div>
           )}
+          </DirectionalSlide>
         </div>
-      </div>
-    </div>
+      </MotionSheet>
+    </>
   );
 }

@@ -41,7 +41,10 @@ export default async function ContaPage() {
     <div className="space-y-6">
       <PageHeader title="Minha Conta" />
 
-      <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xs">
+      <section
+        style={{ ["--i" as string]: 0 }}
+        className="anim-rise rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xs"
+      >
         <h2 className="mb-5 text-base font-bold text-[var(--fg)]">
           Dados do perfil e aparência
         </h2>
@@ -52,7 +55,8 @@ export default async function ContaPage() {
         <>
           <section
             id="feriados"
-            className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xs"
+            style={{ ["--i" as string]: 1 }}
+            className="anim-rise rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xs"
           >
             <h2 className="mb-3 text-base font-bold text-[var(--fg)]">
               Feriados nacionais e locais
@@ -66,7 +70,8 @@ export default async function ContaPage() {
 
           <section
             id="categorizacao"
-            className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xs"
+            style={{ ["--i" as string]: 2 }}
+            className="anim-rise rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xs"
           >
             <h2 className="mb-3 text-base font-bold text-[var(--fg)]">
               Categorização inteligente (IA)
@@ -81,7 +86,10 @@ export default async function ContaPage() {
         </>
       )}
 
-      <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xs">
+      <section
+        style={{ ["--i" as string]: 3 }}
+        className="anim-rise rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xs"
+      >
         <h2 className="mb-2 text-base font-bold text-[var(--fg)]">
           Personalizar atalhos de teclado e tutorial
         </h2>

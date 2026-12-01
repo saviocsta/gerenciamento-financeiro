@@ -3,9 +3,13 @@
 import { App } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
 import { Capacitor } from "@capacitor/core";
+import { AnimatePresence, motion } from "framer-motion";
 import { CheckCircle2, Download, Sparkles, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { useAppReducedMotion } from "@/components/motion/motion-provider";
+import { MotionSheet } from "@/components/motion/primitives";
 import { Button } from "@/components/ui/button";
+import { DURATION, EASE_EXIT, SPRING_SOFT } from "@/lib/motion";
 import {
   CURRENT_APP_VERSION,
   DISMISSED_ANDROID_BUILD_STORAGE_KEY,
@@ -36,6 +40,7 @@ async function openExternalDownload(url: string) {
 
 export function AppUpdateManager() {
   const latestRelease = getLatestRelease();
+  const reducedMotion = useAppReducedMotion();
 
   const [showWhatsNew, setShowWhatsNew] = useState(false);
   const [androidUpdate, setAndroidUpdate] = useState<{
@@ -159,10 +164,25 @@ export function AppUpdateManager() {
   return (
     <>
       {/* NOTIFICAÇÃO AUTOMÁTICA DE NOVA VERSÃO DO APK ANDROID */}
+      <AnimatePresence>
       {androidUpdate && (
-        <div
+        <motion.div
+          key="android-update-banner"
           role="status"
           aria-live="polite"
+          initial={reducedMotion ? false : { opacity: 0, y: -14, scale: 0.97 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={
+            reducedMotion
+              ? { opacity: 0, transition: { duration: 0.01 } }
+              : {
+                  opacity: 0,
+                  y: -12,
+                  scale: 0.97,
+                  transition: { duration: DURATION.exit, ease: EASE_EXIT },
+                }
+          }
+          transition={SPRING_SOFT}
           className="fixed inset-x-3 top-3 z-50 mx-auto max-w-xl rounded-2xl border border-[var(--accent)]/50 bg-[var(--surface)]/95 p-4 shadow-xl backdrop-blur-md lg:left-64 lg:right-4"
         >
           <div className="flex items-start gap-3">
@@ -236,22 +256,18 @@ export function AppUpdateManager() {
               </div>
             </div>
           </div>
-        </div>
+        </motion.div>
       )}
+      </AnimatePresence>
 
       {/* MODAL AUTOMÁTICO "O QUE MUDOU NA ATUALIZAÇÃO" */}
-      {showWhatsNew && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="whats-new-title"
-          className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-end justify-center p-0 sm:items-center sm:p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) dismissWhatsNew();
-          }}
-        >
-          <div className="glass-panel anim-sheet flex w-full max-w-lg flex-col overflow-hidden rounded-t-3xl shadow-2xl sm:rounded-2xl">
-            <div className="shrink-0 flex items-start justify-between gap-3 border-b border-[var(--border)] px-5 pb-3.5 pt-4 sm:px-6 sm:pt-5">
+      <MotionSheet
+        open={showWhatsNew}
+        onClose={dismissWhatsNew}
+        ariaLabelledBy="whats-new-title"
+        maxWidthClass="max-w-lg"
+      >
+        <div className="shrink-0 flex items-start justify-between gap-3 border-b border-[var(--border)] px-5 pb-3.5 pt-4 sm:px-6 sm:pt-5">
               <div className="flex items-start gap-3">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent)]/15 text-[var(--accent)]">
                   <Sparkles className="h-5 w-5" aria-hidden="true" />
@@ -311,9 +327,7 @@ export function AppUpdateManager() {
                 Entendi, continuar
               </Button>
             </div>
-          </div>
-        </div>
-      )}
+      </MotionSheet>
     </>
   );
 }
