@@ -52,13 +52,29 @@ export async function updateSession(request: NextRequest) {
   });
 
   // Sempre validar com getUser() no servidor (nunca confiar apenas em getSession()).
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Em caso de falha transitória de rede (ex.: instabilidade momentânea), não derrubar a sessão
+  // se o cookie de autenticação ainda existir.
+  let user = null;
+  let isTransientNetworkError = false;
+  try {
+    const result = await supabase.auth.getUser();
+    user = result.data.user;
+    if (result.error && (result.error.status === 0 || result.error.status === 503 || result.error.status === 504)) {
+      isTransientNetworkError = true;
+    }
+  } catch {
+    isTransientNetworkError = true;
+  }
 
   const { pathname } = request.nextUrl;
+  const hasAuthCookie = request.cookies
+    .getAll()
+    .some((c) => c.name.startsWith("sb-") && c.name.includes("auth-token"));
 
   if (!user && isPathMatching(pathname, PROTECTED_PREFIXES)) {
+    if (isTransientNetworkError && hasAuthCookie) {
+      return response;
+    }
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/entrar";
     loginUrl.searchParams.set("proximo", pathname);

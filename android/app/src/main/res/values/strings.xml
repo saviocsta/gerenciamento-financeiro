@@ -4,4 +4,7 @@
     <string name="title_activity_main">Meu Bolso</string>
     <string name="package_name">com.saviocsta.meubolso</string>
     <string name="custom_url_scheme">com.saviocsta.meubolso</string>
+    <string name="shortcut_new_expense_short">Novo gasto</string>
+    <string name="shortcut_new_expense_long">Registrar novo gasto</string>
+    <string name="widget_available_per_day_desc">Mostra quanto você tem disponível por dia e atalho para novo gasto.</string>
 </resources>

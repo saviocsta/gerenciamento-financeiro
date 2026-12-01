@@ -6,7 +6,9 @@ const config: CapacitorConfig = {
   webDir: "mobile-shell",
   backgroundColor: "#0B1120",
   server: {
-    url: "https://meu-bolso-sigma-five.vercel.app",
+    // No APK, abre direto em /inicio (pula a página de apresentação do site).
+    // Se houver sessão válida vai ao Início; se não houver, redireciona para /entrar.
+    url: "https://meu-bolso-sigma-five.vercel.app/inicio",
     androidScheme: "https",
     cleartext: false,
     allowNavigation: [

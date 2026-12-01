@@ -5,6 +5,7 @@ import {
   AppShellNavigation,
   MobileBottomNav,
 } from "@/components/layout/app-navigation";
+import { OfflineBanner } from "@/components/layout/offline-banner";
 import { PageTransition } from "@/components/motion/page-transition";
 import { PrivacyProvider } from "@/components/privacy/privacy-provider";
 import { ThemeApplier } from "@/components/theme/theme-applier";
@@ -59,6 +60,7 @@ export default async function AuthenticatedAppLayout({
           onboardingCompleted={onboardingCompleted}
         />
 
+        <OfflineBanner />
         <AppShellNavigation
           userName={profile?.full_name ?? ""}
           userEmail={email}

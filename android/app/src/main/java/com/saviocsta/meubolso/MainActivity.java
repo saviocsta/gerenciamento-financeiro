@@ -1,17 +1,28 @@
 package com.saviocsta.meubolso;
 
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Bundle;
+import android.view.View;
 import android.webkit.WebView;
 import androidx.activity.OnBackPressedCallback;
+import androidx.annotation.NonNull;
+import androidx.biometric.BiometricManager;
+import androidx.biometric.BiometricPrompt;
+import androidx.core.content.ContextCompat;
 import com.getcapacitor.BridgeActivity;
+import java.util.concurrent.Executor;
 
 public class MainActivity extends BridgeActivity {
     private static final String APP_BASE_URL = "https://meu-bolso-sigma-five.vercel.app";
+    private boolean biometricUnlockedThisSession = false;
+    private boolean biometricPromptInFlight = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(MeuBolsoNativePlugin.class);
         super.onCreate(savedInstanceState);
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -28,43 +39,137 @@ public class MainActivity extends BridgeActivity {
             }
         });
 
-        handleAuthDeepLink(getIntent());
+        handleIncomingDeepLink(getIntent());
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        enforceBiometricIfEnabled();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        // Ao enviar o app para segundo plano, exige biometria novamente ao retornar
+        biometricUnlockedThisSession = false;
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        handleAuthDeepLink(intent);
+        handleIncomingDeepLink(intent);
     }
 
-    private void handleAuthDeepLink(Intent intent) {
+    private void enforceBiometricIfEnabled() {
+        SharedPreferences prefs = getSharedPreferences(
+            MeuBolsoNativePlugin.SECURITY_PREFS,
+            Context.MODE_PRIVATE
+        );
+        boolean enabled = prefs.getBoolean(MeuBolsoNativePlugin.KEY_BIOMETRIC_ENABLED, false);
+        if (!enabled || biometricUnlockedThisSession || biometricPromptInFlight) {
+            setWebViewVisible(true);
+            return;
+        }
+
+        BiometricManager bm = BiometricManager.from(this);
+        int canAuth = bm.canAuthenticate(
+            BiometricManager.Authenticators.BIOMETRIC_WEAK |
+            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        );
+        if (canAuth != BiometricManager.BIOMETRIC_SUCCESS) {
+            // Aparelho não possui biometria/PIN configurado — não trava o usuário
+            setWebViewVisible(true);
+            return;
+        }
+
+        setWebViewVisible(false);
+        biometricPromptInFlight = true;
+
+        Executor executor = ContextCompat.getMainExecutor(this);
+        BiometricPrompt prompt = new BiometricPrompt(
+            this,
+            executor,
+            new BiometricPrompt.AuthenticationCallback() {
+                @Override
+                public void onAuthenticationSucceeded(@NonNull BiometricPrompt.AuthenticationResult result) {
+                    super.onAuthenticationSucceeded(result);
+                    biometricPromptInFlight = false;
+                    biometricUnlockedThisSession = true;
+                    setWebViewVisible(true);
+                }
+
+                @Override
+                public void onAuthenticationError(int errorCode, @NonNull CharSequence errString) {
+                    super.onAuthenticationError(errorCode, errString);
+                    biometricPromptInFlight = false;
+                    // Se o usuário cancelar, fecha a tela para proteger os dados
+                    finish();
+                }
+            }
+        );
+
+        BiometricPrompt.PromptInfo promptInfo = new BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Desbloquear Meu Bolso")
+            .setSubtitle("Confirme sua identidade para acessar suas finanças")
+            .setAllowedAuthenticators(
+                BiometricManager.Authenticators.BIOMETRIC_WEAK |
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+            )
+            .build();
+
+        prompt.authenticate(promptInfo);
+    }
+
+    private void setWebViewVisible(boolean visible) {
+        WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+        if (webView != null) {
+            webView.setVisibility(visible ? View.VISIBLE : View.INVISIBLE);
+        }
+    }
+
+    private void handleIncomingDeepLink(Intent intent) {
         if (intent == null || intent.getData() == null) {
             return;
         }
         Uri data = intent.getData();
-        if (!"meubolso".equals(data.getScheme()) || !"auth".equals(data.getHost())) {
+        if (!"meubolso".equals(data.getScheme())) {
             return;
         }
 
-        String code = data.getQueryParameter("code");
-        String erro = data.getQueryParameter("erro");
-        String nextRaw = data.getQueryParameter("next");
-        String safeNext =
-            (nextRaw != null && nextRaw.startsWith("/") && !nextRaw.startsWith("//"))
-                ? nextRaw
-                : "/inicio";
-
+        String host = data.getHost();
         final String targetUrl;
-        if (code != null && !code.isEmpty()) {
-            targetUrl =
-                APP_BASE_URL +
-                "/auth/callback?code=" +
-                Uri.encode(code) +
-                "&next=" +
-                Uri.encode(safeNext);
-        } else if (erro != null && !erro.isEmpty()) {
-            targetUrl = APP_BASE_URL + "/entrar?erro=" + Uri.encode(erro);
+
+        if ("auth".equals(host)) {
+            String code = data.getQueryParameter("code");
+            String erro = data.getQueryParameter("erro");
+            String nextRaw = data.getQueryParameter("next");
+            String safeNext =
+                (nextRaw != null && nextRaw.startsWith("/") && !nextRaw.startsWith("//"))
+                    ? nextRaw
+                    : "/inicio";
+
+            if (code != null && !code.isEmpty()) {
+                targetUrl =
+                    APP_BASE_URL +
+                    "/auth/callback?code=" +
+                    Uri.encode(code) +
+                    "&next=" +
+                    Uri.encode(safeNext);
+            } else if (erro != null && !erro.isEmpty()) {
+                targetUrl = APP_BASE_URL + "/entrar?erro=" + Uri.encode(erro);
+            } else {
+                return;
+            }
+        } else if ("app".equals(host)) {
+            String path = data.getPath();
+            String safePath =
+                (path != null && path.startsWith("/") && !path.startsWith("//"))
+                    ? path
+                    : "/inicio";
+            String query = data.getEncodedQuery();
+            targetUrl = APP_BASE_URL + safePath + (query != null && !query.isEmpty() ? "?" + query : "");
         } else {
             return;
         }
