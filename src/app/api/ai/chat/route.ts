@@ -145,16 +145,17 @@ export async function POST(request: NextRequest) {
       conversation = created;
     }
 
-    const [financial, goalsData, { data: recentMsgs }] = await Promise.all([
+    const [financial, goalsData, { data: recentMsgsDesc }] = await Promise.all([
       getPlanFinancialData(user.id, plan.id),
       getPlanGoalsAndScenarios(plan.id),
       supabase
         .from("ai_messages")
         .select("role, content")
         .eq("conversation_id", conversation.id)
-        .order("created_at", { ascending: true })
+        .order("created_at", { ascending: false })
         .limit(12),
     ]);
+    const recentMsgs = [...(recentMsgsDesc ?? [])].reverse();
 
     const digest = buildPlanFinancialDigest({
       plan: {

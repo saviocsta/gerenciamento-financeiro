@@ -45,7 +45,7 @@ export default async function IaPage() {
   const currentMonth = todayIso.slice(0, 7);
   const supabase = await createSupabaseServerClient();
 
-  const [financial, goalsData, { data: messages }, { data: rules }, { data: usageRow }] =
+  const [financial, goalsData, { data: messagesDesc }, { data: rules }, { data: usageRow }] =
     await Promise.all([
       getPlanFinancialData(context.userId, context.activePlan.id),
       getPlanGoalsAndScenarios(context.activePlan.id),
@@ -53,7 +53,7 @@ export default async function IaPage() {
         .from("ai_messages")
         .select("*")
         .eq("plan_id", context.activePlan.id)
-        .order("created_at", { ascending: true })
+        .order("created_at", { ascending: false })
         .limit(60),
       supabase
         .from("ai_categorization_rules")
@@ -67,6 +67,7 @@ export default async function IaPage() {
         .eq("month", currentMonth)
         .maybeSingle(),
     ]);
+  const messages = [...(messagesDesc ?? [])].reverse();
 
   const digest = buildPlanFinancialDigest({
     plan: context.activePlan,

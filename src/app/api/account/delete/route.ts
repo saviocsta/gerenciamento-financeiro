@@ -59,9 +59,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Revoga todas as sessões antes de excluir o usuário (checklist de segurança Supabase)
-    await supabase.auth.signOut({ scope: "global" });
-
+    // Executa a exclusão definitiva (com ON DELETE CASCADE em todas as tabelas)
+    // antes de limpar os cookies locais, evitando deslogar o usuário caso haja erro.
     const admin = createSupabaseAdminClient();
     const { error: deleteError } = await admin.auth.admin.deleteUser(user.id);
 
@@ -71,6 +70,8 @@ export async function POST(request: NextRequest) {
         { status: 500 },
       );
     }
+
+    await supabase.auth.signOut({ scope: "local" }).catch(() => null);
 
     return NextResponse.json(
       { ok: true, message: "Conta excluída permanentemente." },

@@ -356,6 +356,14 @@ export async function commitImportBatchAction(
     };
   }
 
+  const { data: planCategories } = await supabase
+    .from("categories")
+    .select("id")
+    .eq("plan_id", parsed.data.planId)
+    .eq("user_id", user.id);
+
+  const validCategoryIds = new Set((planCategories ?? []).map((c) => c.id));
+
   const rowsToInsert = parsed.data.items.map((item) => ({
     user_id: user.id,
     plan_id: parsed.data.planId,
@@ -371,7 +379,10 @@ export async function commitImportBatchAction(
     amount_cents: item.amountCents,
     date: item.date,
     status: item.status,
-    category_id: item.categoryId ?? null,
+    category_id:
+      item.categoryId && validCategoryIds.has(item.categoryId)
+        ? item.categoryId
+        : null,
     is_mandatory: false,
     notes: item.notes ?? "",
   }));

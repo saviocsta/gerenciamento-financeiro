@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { DEFAULT_TIMEZONE, todayIsoInSaoPaulo } from "@/lib/finance/dates";
+import { checkRateLimit } from "@/lib/security/rate-limit";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export async function GET() {
@@ -17,6 +18,21 @@ export async function GET() {
       );
     }
 
+    const rl = checkRateLimit({
+      key: `account-export:${user.id}`,
+      limit: 10,
+      windowMs: 60_000,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: "Muitas exportações seguidas. Aguarde um momento." },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rl.retryAfterSeconds) },
+        },
+      );
+    }
+
     const [
       { data: profile, error: profileError },
       { data: plans, error: plansError },
@@ -25,10 +41,15 @@ export async function GET() {
       { data: paySchedules },
       { data: payEvents },
       { data: holidays },
+      { data: recurrences },
       { data: transactions },
       { data: goals },
       { data: scenarios },
       { data: importBatches },
+      { data: aiConversations },
+      { data: aiMessages },
+      { data: aiCategorizationRules },
+      { data: aiUsageLogs },
     ] = await Promise.all([
       supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
       supabase
@@ -42,10 +63,15 @@ export async function GET() {
       supabase.from("pay_schedules").select("*").eq("user_id", user.id),
       supabase.from("pay_events").select("*").eq("user_id", user.id),
       supabase.from("holidays").select("*").eq("user_id", user.id),
+      supabase.from("recurrences").select("*").eq("user_id", user.id),
       supabase.from("transactions").select("*").eq("user_id", user.id),
       supabase.from("goals").select("*").eq("user_id", user.id),
       supabase.from("scenarios").select("*").eq("user_id", user.id),
       supabase.from("import_batches").select("*").eq("user_id", user.id),
+      supabase.from("ai_conversations").select("*").eq("user_id", user.id),
+      supabase.from("ai_messages").select("*").eq("user_id", user.id),
+      supabase.from("ai_categorization_rules").select("*").eq("user_id", user.id),
+      supabase.from("ai_usage_logs").select("*").eq("user_id", user.id),
     ]);
 
     if (profileError || plansError) {
@@ -57,7 +83,7 @@ export async function GET() {
 
     const exportDate = todayIsoInSaoPaulo();
     const payload = {
-      schemaVersion: 5,
+      schemaVersion: 6,
       application: "Meu Bolso",
       exportedAt: new Date().toISOString(),
       timezone: DEFAULT_TIMEZONE,
@@ -75,10 +101,15 @@ export async function GET() {
       paySchedules: paySchedules ?? [],
       payEvents: payEvents ?? [],
       holidays: holidays ?? [],
+      recurrences: recurrences ?? [],
       transactions: transactions ?? [],
       goals: goals ?? [],
       scenarios: scenarios ?? [],
       importBatches: importBatches ?? [],
+      aiConversations: aiConversations ?? [],
+      aiMessages: aiMessages ?? [],
+      aiCategorizationRules: aiCategorizationRules ?? [],
+      aiUsageLogs: aiUsageLogs ?? [],
     };
 
     return new NextResponse(JSON.stringify(payload, null, 2), {

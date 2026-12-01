@@ -161,8 +161,11 @@ function aggregateExpensesForMonths(months: readonly DigestMonthSummary[]) {
       description: string;
       categoryName: string;
       isMandatory: boolean;
+      isFixedInstallment: boolean;
       totalCents: Cents;
+      pendingTotalCents: Cents;
       count: number;
+      pendingCount: number;
     }
   >();
 
@@ -173,17 +176,25 @@ function aggregateExpensesForMonths(months: readonly DigestMonthSummary[]) {
         .trim();
       const key = stripAccents(cleanDesc);
       const prev = map.get(key);
+      const isPending = exp.status === "pending";
+      const pendingAdd = isPending ? exp.amountCents : 0;
       if (prev) {
         prev.totalCents += exp.amountCents;
+        prev.pendingTotalCents += pendingAdd;
         prev.count += 1;
+        if (isPending) prev.pendingCount += 1;
         if (!exp.isMandatory) prev.isMandatory = false;
+        if (exp.isFixedInstallment) prev.isFixedInstallment = true;
       } else {
         map.set(key, {
           description: cleanDesc,
           categoryName: exp.categoryName,
           isMandatory: exp.isMandatory,
+          isFixedInstallment: exp.isFixedInstallment,
           totalCents: exp.amountCents,
+          pendingTotalCents: pendingAdd,
           count: 1,
+          pendingCount: isPending ? 1 : 0,
         });
       }
     }
@@ -276,11 +287,15 @@ function buildSavingsAnalysisReply(
 
   // 2) Onde o dinheiro realmente está indo nesse período
   const expensesInWindow = aggregateExpensesForMonths(windowMonths);
-  const optionalExpenses = expensesInWindow.filter((e) => !e.isMandatory);
+  // Cortes imediatos: APENAS gastos ainda pendentes, opcionais e que não sejam parcelas fixas assumidas
+  const optionalExpenses = expensesInWindow.filter(
+    (e) => !e.isMandatory && !e.isFixedInstallment && e.pendingTotalCents > 0,
+  );
   const cardOrVariable = expensesInWindow.filter((e) => {
+    if (e.pendingTotalCents <= 0) return false;
     const c = stripAccents(e.categoryName);
     return (
-      !e.isMandatory ||
+      (!e.isMandatory && !e.isFixedInstallment) ||
       c.includes("cartao") ||
       c.includes("lazer") ||
       c.includes("alimenta") ||
@@ -294,7 +309,11 @@ function buildSavingsAnalysisReply(
       .slice(0, 5)
       .map((e) => {
         const avg = Math.round(e.totalCents / Math.max(1, e.count));
-        const tag = e.isMandatory ? "Obrigatório" : "Opcional";
+        const tag = e.isFixedInstallment
+          ? "Parcela fixa"
+          : e.isMandatory
+            ? "Obrigatório"
+            : "Opcional";
         const freqText =
           e.count > 1
             ? `${formatCentsToBrl(e.totalCents)} total · ~${formatCentsToBrl(avg)}/mês em ${e.count}x`
@@ -318,31 +337,34 @@ function buildSavingsAnalysisReply(
   }
 
   if (optionalExpenses.length > 0) {
-    const optTotal = sumCents(optionalExpenses.map((e) => e.totalCents));
+    const optTotal = sumCents(optionalExpenses.map((e) => e.pendingTotalCents));
     const names = optionalExpenses
       .slice(0, 3)
-      .map((e) => `${e.description} (${formatCentsToBrl(e.totalCents)})`)
+      .map((e) => `${e.description} (${formatCentsToBrl(e.pendingTotalCents)})`)
       .join(", ");
     actions.push(
-      `• **Cortes imediatos (gastos opcionais):** você tem **${formatCentsToBrl(optTotal)}** em itens não obrigatórios (${names}). Reduzir metade já libera **${formatCentsToBrl(Math.round(optTotal / 2))}** no período.`,
+      `• **Cortes imediatos (gastos opcionais a vencer):** você ainda tem **${formatCentsToBrl(optTotal)}** pendentes em itens não obrigatórios (${names}). Reduzir metade libera **${formatCentsToBrl(Math.round(optTotal / 2))}** no período.`,
     );
   } else if (expensesInWindow.length > 0) {
     actions.push(
-      `• **Atenção:** quase todas as suas contas estão marcadas como **Obrigatório**, o que esconde onde cortar. Revise o que é cartão/consumo variável e desmarque como obrigatório para acompanhar melhor.`,
+      `• **Sem gastos opcionais em aberto:** as contas pendentes desse período são parcelas fixas já assumidas ou itens obrigatórios. O ganho real agora está em evitar novas compras e frear novas parcelas até as atuais encerrarem.`,
     );
   }
 
-  const cardExpenses = cardOrVariable.filter((e) =>
-    stripAccents(e.categoryName).includes("cartao"),
+  const cardExpenses = cardOrVariable.filter(
+    (e) =>
+      stripAccents(e.categoryName).includes("cartao") &&
+      !e.isFixedInstallment &&
+      e.pendingTotalCents > 0,
   );
   if (cardExpenses.length > 0) {
-    const cardTotal = sumCents(cardExpenses.map((e) => e.totalCents));
+    const cardTotal = sumCents(cardExpenses.map((e) => e.pendingTotalCents));
     const cardNames = cardExpenses
       .slice(0, 3)
       .map((e) => e.description)
       .join(", ");
     actions.push(
-      `• **Frear novos parcelamentos no cartão (${cardNames}):** as faturas já somam **${formatCentsToBrl(cardTotal)}** nesse intervalo. Evitar novas compras no crédito libera fôlego conforme as parcelas atuais acabam.`,
+      `• **Frear novos gastos no cartão (${cardNames}):** as faturas ainda a pagar somam **${formatCentsToBrl(cardTotal)}** nesse intervalo. Evitar novas compras no crédito libera fôlego conforme as faturas atuais passam.`,
     );
   }
 
@@ -603,7 +625,7 @@ function buildSystemPrompt(digest: PlanFinancialDigest): string {
     "REGRAS OBRIGATÓRIAS:",
     "1. Use EXCLUSIVAMENTE os valores exatos em centavos (divida por 100 para formatar em R$ X.XXX,XX) e os nomes reais de despesas, categorias, salários, empréstimos e meses fornecidos no JSON abaixo. NUNCA invente números.",
     "2. Responda ESPECIFICAMENTE ao que o usuário perguntou (por exemplo, se ele perguntou 'até março de 2027', analise exatamente os meses de currentMonth até 2027-03, cite as despesas reais desse período, o saldo projetado mês a mês e onde ele pode cortar/segurar gastos na prática).",
-    "3. Se quase todas as despesas estiverem marcadas como obrigatórias (isMandatory: true), aponte isso gentilmente e diferencie parcelas fixas de faturas de cartão/gastos variáveis onde ele pode frear novos gastos.",
+    "3. NUNCA sugira cortar despesas já pagas (status: 'paid') nem parcelas fixas / financiamentos / empréstimos já assumidos (isFixedInstallment: true). Sugira cortes apenas sobre gastos variáveis/opcionais ainda pendentes (status: 'pending', isFixedInstallment: false) ou oriente a frear novas compras futuras no cartão.",
     "4. Você analisa apenas o planejamento ativo informado. Nunca misture com outros planejamentos.",
     "5. NUNCA faça recomendações de investimentos (ações, FIIs, criptomoedas, CDBs, Tesouro, fundos ou ativos financeiros). Se pedirem, recuse educadamente e foque em orçamento, gastos e metas.",
     "6. NUNCA diga que alterou dados automaticamente. Qualquer alteração exige confirmação explícita do usuário na interface.",
