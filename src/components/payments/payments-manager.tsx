@@ -1056,6 +1056,20 @@ export function PaymentsManager({
                                 </span>
                               </div>
                             ))}
+                            {resolvedCurrent.activeLoanTotalCents > 0 && (
+                              <div className="flex justify-between text-xs text-[var(--fg-muted)]">
+                                <span>Empréstimos CLT ativos neste mês</span>
+                                <span className="text-[var(--danger)]">
+                                  -{formatCentsToBrl(resolvedCurrent.activeLoanTotalCents)}
+                                </span>
+                              </div>
+                            )}
+                            <div className="flex justify-between border-t border-[var(--border)] pt-1.5 text-sm font-bold text-[var(--fg)]">
+                              <span>Líquido neste mês</span>
+                              <span className="text-[var(--success)]">
+                                {formatCentsToBrl(resolvedCurrent.monthlyNetCents)}
+                              </span>
+                            </div>
                           </div>
                         )}
 
@@ -1122,20 +1136,41 @@ export function PaymentsManager({
                             <p className="font-bold text-emerald-700 dark:text-emerald-300">
                               Aumentos programados ({schedAdjustments.length})
                             </p>
-                            {schedAdjustments.map((adj) => (
-                              <div
-                                key={adj.id}
-                                className="flex flex-wrap items-center justify-between gap-2"
-                              >
-                                <span className="text-[var(--fg)]">
-                                  <strong>{adj.label}</strong> (desde{" "}
-                                  {formatYmBr(adj.effectiveMonth)})
-                                </span>
-                                <span className="font-bold tabular-nums text-[var(--success)]">
-                                  {formatCentsToBrl(adj.netBeforeLoansCents)}/mês
-                                </span>
-                              </div>
-                            ))}
+                            {schedAdjustments.map((adj) => {
+                              const resolvedInAdjMonth =
+                                resolveScheduleAmountsForMonth(
+                                  resolvedSchedule,
+                                  adj.effectiveMonth,
+                                );
+                              return (
+                                <div
+                                  key={adj.id}
+                                  className="flex flex-wrap items-center justify-between gap-2"
+                                >
+                                  <span className="text-[var(--fg)]">
+                                    <strong>{adj.label}</strong> (desde{" "}
+                                    {formatYmBr(adj.effectiveMonth)} · bruto{" "}
+                                    {formatCentsToBrl(adj.grossSalaryCents)})
+                                  </span>
+                                  <span className="font-bold tabular-nums text-[var(--success)]">
+                                    {formatCentsToBrl(
+                                      resolvedInAdjMonth.monthlyNetCents,
+                                    )}
+                                    /mês
+                                    {resolvedInAdjMonth.activeLoanTotalCents >
+                                      0 && (
+                                      <span className="ml-1 text-[10px] font-normal text-[var(--fg-muted)]">
+                                        (base{" "}
+                                        {formatCentsToBrl(
+                                          adj.netBeforeLoansCents,
+                                        )}
+                                        )
+                                      </span>
+                                    )}
+                                  </span>
+                                </div>
+                              );
+                            })}
                           </div>
                         )}
 

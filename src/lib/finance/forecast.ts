@@ -103,6 +103,64 @@ export function findLastInstallmentMonth(
 }
 
 /**
+ * Resolve a data efetiva de corte (YYYY-MM-DD) para acumular saldo histórico:
+ * - Quando o usuário informou um saldo inicial diferente de zero (`initialBalanceCents !== 0`),
+ *   respeita estritamente `initialBalanceDate` para não somar movimentações anteriores duas vezes.
+ * - Quando `initialBalanceCents === 0` (padrão de plano recém-criado sem saldo de corte),
+ *   inclui automaticamente lançamentos e eventos anteriores cadastrados pelo usuário
+ *   (ex.: 13º e contas de novembro cadastrados após criar o plano no fim do mês).
+ */
+export function resolveEffectiveBalanceStartDate(params: {
+  initialBalanceCents: Cents;
+  initialBalanceDate: string;
+  anchorDate: string; // YYYY-MM-DD (ex.: primeiro dia de startMonth ou cycleStartDate)
+  schedules: readonly ResolvedPayScheduleInput[];
+  manualEvents: readonly PayEventItem[];
+  transactions: readonly CycleTransactionItem[];
+}): string {
+  const {
+    initialBalanceCents,
+    initialBalanceDate,
+    anchorDate,
+    schedules,
+    manualEvents,
+    transactions,
+  } = params;
+
+  if (initialBalanceCents !== 0) {
+    return initialBalanceDate;
+  }
+
+  let earliest = initialBalanceDate;
+  const anchorYm = anchorDate.slice(0, 7);
+  const minAllowedIso = /^\d{4}-\d{2}$/.test(anchorYm)
+    ? `${addYearMonths(anchorYm, -120)}-01`
+    : "2000-01-01";
+
+  const consider = (iso: string | null | undefined) => {
+    if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return;
+    const clamped = iso < minAllowedIso ? minAllowedIso : iso;
+    if (clamped < earliest) {
+      earliest = clamped;
+    }
+  };
+
+  for (const tx of transactions) {
+    if (tx.isCltPayrollLoan) continue;
+    consider(tx.date);
+  }
+  for (const ev of manualEvents) {
+    consider(ev.adjustedDate);
+  }
+  for (const s of schedules) {
+    if (!s.isActive) continue;
+    consider(s.effectiveFrom);
+  }
+
+  return earliest;
+}
+
+/**
  * Calcula a previsão mês a mês com rolagem automática de saldo (positivo ou negativo).
  */
 export function calculateMonthlyForecast(params: {
@@ -146,14 +204,23 @@ export function calculateMonthlyForecast(params: {
     };
   }
 
-  // Saldo rolado até o início de startMonth (considerando movimentações entre initialBalanceDate e startMonth-01)
+  // Saldo rolado até o início de startMonth (considerando movimentações entre effectiveStartDate e startMonth-01)
   const firstMonthStartIso = `${startMonth}-01`;
+  const effectiveStartDate = resolveEffectiveBalanceStartDate({
+    initialBalanceCents,
+    initialBalanceDate,
+    anchorDate: firstMonthStartIso,
+    schedules,
+    manualEvents,
+    transactions,
+  });
+
   let runningBalance = initialBalanceCents;
 
-  if (initialBalanceDate < firstMonthStartIso) {
-    // Eventos de pagamento ocorridos entre initialBalanceDate e primeiro dia de startMonth
+  if (effectiveStartDate < firstMonthStartIso) {
+    // Eventos de pagamento ocorridos entre effectiveStartDate e primeiro dia de startMonth
     const preMonths = enumerateYearMonths(
-      initialBalanceDate.slice(0, 7),
+      effectiveStartDate.slice(0, 7),
       addYearMonths(startMonth, -1),
     );
     const prePayEvents = buildEffectivePayEvents(
@@ -164,7 +231,7 @@ export function calculateMonthlyForecast(params: {
     );
     for (const ev of prePayEvents) {
       if (
-        ev.adjustedDate >= initialBalanceDate &&
+        ev.adjustedDate >= effectiveStartDate &&
         ev.adjustedDate < firstMonthStartIso
       ) {
         runningBalance = assertSafeCents(runningBalance + ev.amountCents);
@@ -172,7 +239,7 @@ export function calculateMonthlyForecast(params: {
     }
     for (const tx of transactions) {
       if (tx.isCltPayrollLoan) continue;
-      if (tx.date >= initialBalanceDate && tx.date < firstMonthStartIso) {
+      if (tx.date >= effectiveStartDate && tx.date < firstMonthStartIso) {
         if (tx.type === "income") {
           runningBalance = assertSafeCents(runningBalance + tx.amountCents);
         } else {
@@ -193,7 +260,7 @@ export function calculateMonthlyForecast(params: {
   const payByMonth = new Map<string, number>();
   for (const ev of allPayEvents) {
     const ym = ev.adjustedDate.slice(0, 7);
-    if (ev.adjustedDate >= initialBalanceDate) {
+    if (ev.adjustedDate >= effectiveStartDate) {
       payByMonth.set(
         ym,
         assertSafeCents((payByMonth.get(ym) ?? 0) + ev.amountCents),
@@ -207,7 +274,7 @@ export function calculateMonthlyForecast(params: {
 
   for (const tx of transactions) {
     if (tx.isCltPayrollLoan) continue;
-    if (tx.date < initialBalanceDate) continue;
+    if (tx.date < effectiveStartDate) continue;
     const ym = tx.date.slice(0, 7);
     if (tx.type === "income") {
       txIncomeByMonth.set(
@@ -363,52 +430,25 @@ export function calculatePreviousMonthsCarryoverCents(params: {
 
   if (!/^\d{4}-\d{2}$/.test(targetMonth)) return 0;
 
+  const targetMonthStartIso = `${targetMonth}-01`;
+  const effectiveStartDate = resolveEffectiveBalanceStartDate({
+    initialBalanceCents,
+    initialBalanceDate,
+    anchorDate: targetMonthStartIso,
+    schedules,
+    manualEvents,
+    transactions,
+  });
+
+  if (effectiveStartDate >= targetMonthStartIso) {
+    return 0;
+  }
+
+  let balance =
+    initialBalanceDate < targetMonthStartIso ? assertSafeCents(initialBalanceCents) : 0;
+
   const prevMonth = addYearMonths(targetMonth, -1);
-
-  // Descobre o mês mais antigo com movimentação real anterior ao targetMonth
-  const candidateMonths: string[] = [];
-  const considerYm = (ym: string) => {
-    if (!/^\d{4}-\d{2}$/.test(ym) || ym >= targetMonth) return;
-    candidateMonths.push(ym);
-  };
-
-  for (const tx of transactions) {
-    if (tx.isCltPayrollLoan) continue;
-    considerYm(tx.date.slice(0, 7));
-  }
-  for (const ev of manualEvents) {
-    considerYm(ev.adjustedDate.slice(0, 7));
-    considerYm(ev.referenceMonth);
-  }
-  if (initialBalanceCents !== 0) {
-    considerYm(initialBalanceDate.slice(0, 7));
-  }
-
-  // Se houver regra de salário ativa válida antes de targetMonth
-  for (const s of schedules) {
-    if (!s.isActive) continue;
-    if (s.effectiveFrom) {
-      considerYm(s.effectiveFrom.slice(0, 7));
-    }
-  }
-
-  let balance = 0;
-
-  // Soma saldo inicial se a data do saldo inicial for de um mês anterior ao targetMonth
-  if (initialBalanceDate.slice(0, 7) < targetMonth) {
-    balance = assertSafeCents(balance + initialBalanceCents);
-  }
-
-  const earliestYm =
-    candidateMonths.length > 0 ? candidateMonths.sort()[0]! : null;
-
-  if (!earliestYm) {
-    return balance;
-  }
-
-  // Limite de segurança de até 120 meses para trás
-  const minAllowed = addYearMonths(targetMonth, -120);
-  const startYm = earliestYm < minAllowed ? minAllowed : earliestYm;
+  const startYm = effectiveStartDate.slice(0, 7);
   const prevMonths = enumerateYearMonths(startYm, prevMonth);
 
   const payEvents = buildEffectivePayEvents(
@@ -420,16 +460,17 @@ export function calculatePreviousMonthsCarryoverCents(params: {
 
   for (const ev of payEvents) {
     if (ev.amountCents <= 0) continue;
-    const ym = ev.adjustedDate.slice(0, 7);
-    if (ym >= startYm && ym < targetMonth) {
+    if (
+      ev.adjustedDate >= effectiveStartDate &&
+      ev.adjustedDate < targetMonthStartIso
+    ) {
       balance = assertSafeCents(balance + ev.amountCents);
     }
   }
 
   for (const tx of transactions) {
     if (tx.isCltPayrollLoan) continue;
-    const ym = tx.date.slice(0, 7);
-    if (ym >= startYm && ym < targetMonth) {
+    if (tx.date >= effectiveStartDate && tx.date < targetMonthStartIso) {
       if (tx.type === "income") {
         balance = assertSafeCents(balance + tx.amountCents);
       } else {

@@ -357,21 +357,97 @@ export function calculatePayCycleSummary(params: {
 
   const cycleEndDate = addDaysIso(nextPayDate, -1);
 
-  // Saldo inicial do ciclo = saldo inicial do plano + movimentações entre initialBalanceDate e cycleStartDate (exclusivo)
-  let openingBalanceCents = initialBalanceCents;
-  for (const tx of transactions) {
-    if (tx.isCltPayrollLoan) continue;
-    if (tx.date >= initialBalanceDate && tx.date < cycleStartDate) {
-      if (tx.type === "income") {
-        openingBalanceCents = assertSafeCents(openingBalanceCents + tx.amountCents);
-      } else {
-        openingBalanceCents = assertSafeCents(openingBalanceCents - tx.amountCents);
+  // Resolve data efetiva de corte:
+  // - Se initialBalanceCents !== 0, respeita initialBalanceDate para não duplicar histórico anterior.
+  // - Se initialBalanceCents === 0, considera também lançamentos e eventos anteriores cadastrados no plano
+  //   (ex.: 13º e contas de novembro cadastrados após criar o plano no fim do mês).
+  let effectiveStartDate = initialBalanceDate;
+  if (initialBalanceCents === 0) {
+    const { year: csY, month: csM } = parseIsoParts(cycleStartDate);
+    const minTotalMonths = csY * 12 + (csM - 1) - 120;
+    const minYear = Math.floor(minTotalMonths / 12);
+    const minMonth = (minTotalMonths % 12) + 1;
+    const minAllowedIso = formatPartsToIso(minYear, minMonth, 1);
+
+    const considerDate = (iso: string | null | undefined) => {
+      if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return;
+      const clamped = iso < minAllowedIso ? minAllowedIso : iso;
+      if (clamped < effectiveStartDate) {
+        effectiveStartDate = clamped;
+      }
+    };
+
+    for (const tx of transactions) {
+      if (tx.isCltPayrollLoan) continue;
+      considerDate(tx.date);
+    }
+    for (const ev of manualEvents) {
+      considerDate(ev.adjustedDate);
+    }
+    for (const s of schedules) {
+      if (!s.isActive) continue;
+      considerDate(s.effectiveFrom);
+    }
+  }
+
+  // Saldo inicial do ciclo = saldo inicial do plano + eventos de pagamento + movimentações
+  // entre effectiveStartDate (inclusivo) e cycleStartDate (exclusivo)
+  let openingBalanceCents =
+    initialBalanceDate <= cycleEndDate ? initialBalanceCents : 0;
+
+  if (effectiveStartDate < cycleStartDate) {
+    const startParts = parseIsoParts(effectiveStartDate);
+    const endParts = parseIsoParts(cycleStartDate);
+    const preMonths: { year: number; month: number }[] = [];
+    const startIdx = startParts.year * 12 + (startParts.month - 1);
+    const endIdx = endParts.year * 12 + (endParts.month - 1);
+    const cappedStartIdx = Math.max(startIdx, endIdx - 120);
+    for (let idx = cappedStartIdx; idx <= endIdx; idx += 1) {
+      preMonths.push({
+        year: Math.floor(idx / 12),
+        month: (idx % 12) + 1,
+      });
+    }
+
+    const prePayEvents = buildEffectivePayEvents(
+      schedules,
+      manualEvents,
+      preMonths,
+      customHolidays,
+    );
+
+    for (const ev of prePayEvents) {
+      if (
+        ev.adjustedDate >= effectiveStartDate &&
+        ev.adjustedDate < cycleStartDate
+      ) {
+        openingBalanceCents = assertSafeCents(
+          openingBalanceCents + ev.amountCents,
+        );
+      }
+    }
+
+    for (const tx of transactions) {
+      if (tx.isCltPayrollLoan) continue;
+      if (tx.date >= effectiveStartDate && tx.date < cycleStartDate) {
+        if (tx.type === "income") {
+          openingBalanceCents = assertSafeCents(
+            openingBalanceCents + tx.amountCents,
+          );
+        } else {
+          openingBalanceCents = assertSafeCents(
+            openingBalanceCents - tx.amountCents,
+          );
+        }
       }
     }
   }
 
   const eventsInCycle = allEvents.filter(
-    (ev) => ev.adjustedDate >= cycleStartDate && ev.adjustedDate <= cycleEndDate,
+    (ev) =>
+      ev.adjustedDate >= cycleStartDate &&
+      ev.adjustedDate <= cycleEndDate &&
+      ev.adjustedDate >= effectiveStartDate,
   );
 
   const payInflowsCents = eventsInCycle.reduce(
@@ -384,7 +460,11 @@ export function calculatePayCycleSummary(params: {
 
   for (const tx of transactions) {
     if (tx.isCltPayrollLoan) continue;
-    if (tx.date >= cycleStartDate && tx.date <= cycleEndDate) {
+    if (
+      tx.date >= cycleStartDate &&
+      tx.date <= cycleEndDate &&
+      tx.date >= effectiveStartDate
+    ) {
       if (tx.type === "income") {
         otherInflowsCents = assertSafeCents(otherInflowsCents + tx.amountCents);
       } else {
