@@ -3,6 +3,7 @@
 import { motion, useReducedMotion } from "framer-motion";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
+import { PAGE_ANIMATE, PAGE_INITIAL, PAGE_TRANSITION } from "@/lib/motion";
 
 export function PageTransition({
   children,
@@ -22,9 +23,9 @@ export function PageTransition({
   return (
     <motion.div
       key={pathname}
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.2, ease: "easeOut" }}
+      initial={PAGE_INITIAL}
+      animate={PAGE_ANIMATE}
+      transition={PAGE_TRANSITION}
     >
       {children}
     </motion.div>

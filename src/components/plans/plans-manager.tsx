@@ -19,6 +19,7 @@ import {
   setActivePlanAction,
   toggleArchivePlanAction,
 } from "@/app/actions/plans";
+import { PageHeader } from "@/components/layout/page-header";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -99,25 +100,14 @@ export function PlansManager({
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
-            Planejamentos independentes
-          </p>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-[var(--fg)]">
-            Meus planejamentos
-          </h1>
-          <p className="mt-1 text-sm text-[var(--fg-muted)]">
-            Crie quantos planejamentos quiser — cada um mantém saldo,
-            pagamentos, lançamentos, categorias, metas e chat isolados.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {totalPlans >= 2 && (
-            <Link
-              href="/planejamentos/comparar"
+    <div className="space-y-5">
+      <PageHeader
+        title="Planejamentos"
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            {totalPlans >= 2 && (
+              <Link
+                href="/planejamentos/comparar"
               className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-semibold text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
             >
               <Columns2 className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
@@ -126,6 +116,7 @@ export function PlansManager({
           )}
           <Button
             type="button"
+            className="min-h-10 px-3.5 text-xs"
             onClick={() => {
               setEditingPlan(null);
               setModalMode("create");
@@ -135,7 +126,8 @@ export function PlansManager({
             Novo planejamento
           </Button>
         </div>
-      </div>
+        }
+      />
 
       {feedback && (
         <Alert variant={feedback.variant}>{feedback.text}</Alert>

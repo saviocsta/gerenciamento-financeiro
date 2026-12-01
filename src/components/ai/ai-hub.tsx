@@ -2,6 +2,7 @@
 
 import {
   Check,
+  ChevronDown,
   Info,
   Lightbulb,
   Send,
@@ -18,11 +19,12 @@ import {
   confirmAiProposedAction,
   rejectAiProposedAction,
 } from "@/app/actions/ai";
+import { PageHeader } from "@/components/layout/page-header";
+import { usePrivacy } from "@/components/privacy/privacy-provider";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import type { PlanFinancialDigest, ProposedAiAction } from "@/lib/ai/analyzer";
 import type { AiExecutionMode } from "@/lib/ai/provider";
-import { formatCentsToBrl } from "@/lib/finance/money";
 import type {
   AiCategorizationRuleRow,
   AiMessageRow,
@@ -61,18 +63,8 @@ function formatInlineBold(text: string) {
   });
 }
 
-function FormattedChatContent({
-  content,
-  isUser,
-}: {
-  content: string;
-  isUser: boolean;
-}) {
-  if (isUser) {
-    return <p className="whitespace-pre-line">{content}</p>;
-  }
-
-  const blocks = content
+function renderMarkdownBlocks(rawText: string) {
+  const blocks = rawText
     .split(/\n{2,}/)
     .map((b) => b.trim())
     .filter(Boolean);
@@ -174,6 +166,53 @@ function FormattedChatContent({
   );
 }
 
+function FormattedChatContent({
+  content,
+  isUser,
+}: {
+  content: string;
+  isUser: boolean;
+}) {
+  const [showDetails, setShowDetails] = useState(false);
+
+  if (isUser) {
+    return <p className="whitespace-pre-line">{content}</p>;
+  }
+
+  const parts = content.split(/\n*---DETALHES---\n*/);
+  const summaryPart = parts[0]?.trim() ?? "";
+  const detailsPart = parts.slice(1).join("\n\n").trim();
+
+  return (
+    <div className="space-y-2.5">
+      {renderMarkdownBlocks(summaryPart)}
+      {detailsPart && (
+        <div className="border-t border-[var(--border)]/70 pt-2">
+          <button
+            type="button"
+            aria-expanded={showDetails}
+            onClick={() => setShowDetails((prev) => !prev)}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent)] hover:underline"
+          >
+            <span>{showDetails ? "Ocultar detalhes" : "Ver detalhes"}</span>
+            <ChevronDown
+              className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                showDetails ? "rotate-180" : ""
+              }`}
+              aria-hidden="true"
+            />
+          </button>
+          {showDetails && (
+            <div className="anim-fade mt-2.5 rounded-xl bg-[var(--surface)]/70 p-3">
+              {renderMarkdownBlocks(detailsPart)}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function getModeBadgeLabel(mode: AiExecutionMode): string {
   switch (mode) {
     case "ai_gateway":
@@ -195,6 +234,7 @@ export function AiHub({
   usage: initialUsage,
 }: AiHubProps) {
   const router = useRouter();
+  const { formatMoney } = usePrivacy();
   const [messages, setMessages] = useState<AiMessageRow[]>(initialMessages);
   const [activeMode, setActiveMode] = useState<AiExecutionMode>(mode);
   const [usage, setUsage] = useState(initialUsage);
@@ -314,50 +354,46 @@ export function AiHub({
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col space-y-4">
-      {/* CABEÇALHO LIMPO COM ÍCONE ⓘ DE SEGURANÇA */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <h1 className="truncate text-xl font-bold tracking-tight text-[var(--fg)] sm:text-2xl">
-            Assistente IA
-          </h1>
-          <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--fg-muted)]">
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                activeMode === "local_deterministic"
-                  ? "bg-amber-400"
-                  : "bg-emerald-400"
-              }`}
-              aria-hidden="true"
-            />
-            {getModeBadgeLabel(activeMode)}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setShowInfoModal(true)}
-            aria-label="Informações de segurança e uso da IA"
-            title="Segurança e uso da IA"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--fg-muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--fg)]"
-          >
-            <Info className="h-4 w-4" aria-hidden="true" />
-          </button>
-
-          {messages.length > 0 && (
+      <PageHeader
+        title="Assistente IA"
+        actions={
+          <div className="flex items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--fg-muted)]">
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  activeMode === "local_deterministic"
+                    ? "bg-amber-400"
+                    : "bg-emerald-400"
+                }`}
+                aria-hidden="true"
+              />
+              {getModeBadgeLabel(activeMode)}
+            </span>
             <button
               type="button"
-              disabled={isActionPending}
-              onClick={handleClearChat}
-              aria-label="Limpar conversa"
-              title="Limpar conversa"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--fg-muted)] transition-colors hover:border-[var(--danger)] hover:text-[var(--danger)]"
+              onClick={() => setShowInfoModal(true)}
+              aria-label="Informações de segurança e uso da IA"
+              title="Segurança e uso da IA"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--fg-muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--fg)]"
             >
-              <Trash2 className="h-4 w-4" aria-hidden="true" />
+              <Info className="h-4 w-4" aria-hidden="true" />
             </button>
-          )}
-        </div>
-      </div>
+
+            {messages.length > 0 && (
+              <button
+                type="button"
+                disabled={isActionPending}
+                onClick={handleClearChat}
+                aria-label="Limpar conversa"
+                title="Limpar conversa"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--fg-muted)] transition-colors hover:border-[var(--danger)] hover:text-[var(--danger)]"
+              >
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        }
+      />
 
       {feedback && (
         <Alert variant={feedback.type === "success" ? "success" : "error"}>
@@ -400,7 +436,7 @@ export function AiHub({
                     {item.title}
                   </h2>
                   <span className="shrink-0 rounded-lg bg-[var(--accent)]/15 px-2 py-0.5 text-[11px] font-bold tabular-nums text-[var(--accent)]">
-                    +{formatCentsToBrl(item.monthlySavingsCents)}/mês
+                    {formatMoney(item.monthlySavingsCents, { prefix: "+" })}/mês
                   </span>
                 </div>
                 <p className="mt-1 text-xs leading-relaxed text-[var(--fg-muted)]">

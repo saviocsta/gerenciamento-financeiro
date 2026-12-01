@@ -17,7 +17,6 @@ import {
   TrendingUp,
   X,
 } from "lucide-react";
-import Link from "next/link";
 import { useActionState, useMemo, useState, useTransition } from "react";
 import type { ActionResult } from "@/app/actions/auth";
 import {
@@ -29,6 +28,8 @@ import {
   togglePayScheduleAction,
   type PayScheduleActionResult,
 } from "@/app/actions/payments";
+import { PageHeader } from "@/components/layout/page-header";
+import { usePrivacy } from "@/components/privacy/privacy-provider";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { CustomSelect } from "@/components/ui/custom-select";
@@ -152,6 +153,7 @@ export function PaymentsManager({
   payEvents,
   holidays,
 }: PaymentsManagerProps) {
+  const { formatMoney } = usePrivacy();
   const currentMonthYm = todayIso.slice(0, 7);
   const currentYear = Number(todayIso.slice(0, 4));
   const currentMonth = Number(todayIso.slice(5, 7));
@@ -641,36 +643,32 @@ export function PaymentsManager({
   const showRemainingSeparately =
     cycleSummary.remainingCents !== cycleSummary.availablePerDayCents;
 
-  const activeSchedulesCount = schedules.filter((s) => s.is_active).length;
-
   return (
     <div className="space-y-4 sm:space-y-5">
-      {/* CABEÇALHO LIMPO (SEM SUBTÍTULO LONGO NEM PARÁGRAFO EXPLICATIVO) */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-bold tracking-tight text-[var(--fg)] sm:text-2xl">
-          Salário e Renda
-        </h1>
-
-        {activeTab === "events" ? (
-          <Button
-            type="button"
-            onClick={() => setShowEventModal(true)}
-            className="min-h-10 px-3.5 text-xs"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            Novo evento
-          </Button>
-        ) : (
-          <Button
-            type="button"
-            onClick={openNewScheduleModal}
-            className="min-h-10 px-3.5 text-xs"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            Nova renda
-          </Button>
-        )}
-      </div>
+      <PageHeader
+        title="Salário e Renda"
+        actions={
+          activeTab === "events" ? (
+            <Button
+              type="button"
+              onClick={() => setShowEventModal(true)}
+              className="min-h-10 px-3.5 text-xs"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Novo evento
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              onClick={openNewScheduleModal}
+              className="min-h-10 px-3.5 text-xs"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Nova renda
+            </Button>
+          )
+        }
+      />
 
       {notice && <Alert variant={notice.variant}>{notice.text}</Alert>}
 
@@ -739,7 +737,7 @@ export function PaymentsManager({
                       : "text-[var(--fg)]"
                   }`}
                 >
-                  {formatCentsToBrl(cycleSummary.availablePerDayCents)}
+                  {formatMoney(cycleSummary.availablePerDayCents)}
                 </p>
               </div>
 
@@ -755,7 +753,7 @@ export function PaymentsManager({
                         : "text-[var(--fg)]"
                     }`}
                   >
-                    {formatCentsToBrl(cycleSummary.remainingCents)}
+                    {formatMoney(cycleSummary.remainingCents)}
                   </p>
                 </div>
               )}
@@ -767,7 +765,7 @@ export function PaymentsManager({
                   Entradas
                 </p>
                 <p className="mt-0.5 text-sm font-bold tabular-nums text-[var(--success)] sm:text-base">
-                  +{formatCentsToBrl(cycleSummary.totalInflowsCents)}
+                  {formatMoney(cycleSummary.totalInflowsCents, { prefix: "+" })}
                 </p>
               </div>
               <div className="border-l border-[var(--border)] pl-3">
@@ -775,7 +773,7 @@ export function PaymentsManager({
                   Saídas
                 </p>
                 <p className="mt-0.5 text-sm font-bold tabular-nums text-[var(--danger)] sm:text-base">
-                  -{formatCentsToBrl(cycleSummary.totalOutflowsCents)}
+                  {formatMoney(cycleSummary.totalOutflowsCents, { prefix: "-" })}
                 </p>
               </div>
               <div className="col-span-2 border-t border-[var(--border)] pt-2.5 sm:col-span-1 sm:border-l sm:border-t-0 sm:pl-3 sm:pt-0">
@@ -783,59 +781,11 @@ export function PaymentsManager({
                   Saldo inicial
                 </p>
                 <p className="mt-0.5 text-sm font-bold tabular-nums text-[var(--fg)] sm:text-base">
-                  {formatCentsToBrl(cycleSummary.openingBalanceCents)}
+                  {formatMoney(cycleSummary.openingBalanceCents)}
                 </p>
               </div>
             </div>
           </section>
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <button
-              type="button"
-              onClick={() => setActiveTab("incomes")}
-              className="flex items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 text-left transition-colors hover:border-[var(--accent)]"
-            >
-              <div>
-                <p className="text-sm font-bold text-[var(--fg)]">
-                  Rendas cadastradas
-                </p>
-                <p className="mt-0.5 text-xs text-[var(--fg-muted)]">
-                  {activeSchedulesCount}{" "}
-                  {activeSchedulesCount === 1 ? "regra ativa" : "regras ativas"}
-                </p>
-              </div>
-              <ChevronRight className="h-4 w-4 text-[var(--fg-muted)]" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab("events")}
-              className="flex items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 text-left transition-colors hover:border-[var(--accent)]"
-            >
-              <div>
-                <p className="text-sm font-bold text-[var(--fg)]">
-                  13º, férias e extras
-                </p>
-                <p className="mt-0.5 text-xs text-[var(--fg-muted)]">
-                  {payEvents.length}{" "}
-                  {payEvents.length === 1
-                    ? "evento registrado"
-                    : "eventos registrados"}
-                </p>
-              </div>
-              <ChevronRight className="h-4 w-4 text-[var(--fg-muted)]" />
-            </button>
-          </div>
-
-          <p className="text-right text-xs text-[var(--fg-muted)]">
-            Feriados para cálculo de dias úteis agora ficam em{" "}
-            <Link
-              href="/conta#feriados"
-              className="font-semibold text-[var(--accent)] hover:underline"
-            >
-              Configurações →
-            </Link>
-          </p>
         </div>
       )}
 
@@ -926,7 +876,7 @@ export function PaymentsManager({
                           </div>
 
                           <p className="mt-1.5 text-xl font-extrabold tabular-nums text-[var(--success)]">
-                            {formatCentsToBrl(resolvedCurrent.monthlyNetCents)}
+                            {formatMoney(resolvedCurrent.monthlyNetCents)}
                             <span className="ml-1 text-xs font-medium text-[var(--fg-muted)]">
                               /mês líquido
                             </span>
@@ -938,11 +888,11 @@ export function PaymentsManager({
                               <p className="mt-1 text-sm font-medium tabular-nums text-[var(--fg)]">
                                 1ª quinzena:{" "}
                                 <strong>
-                                  {formatCentsToBrl(resolvedCurrent.q1NetCents)}
+                                  {formatMoney(resolvedCurrent.q1NetCents)}
                                 </strong>{" "}
                                 · 2ª:{" "}
                                 <strong>
-                                  {formatCentsToBrl(resolvedCurrent.q2NetCents)}
+                                  {formatMoney(resolvedCurrent.q2NetCents)}
                                 </strong>
                               </p>
                             )}
@@ -1020,7 +970,7 @@ export function PaymentsManager({
 
                     {/* DETALHES EXPANSÍVEIS COM LETRA MAIOR */}
                     {isExpanded && (
-                      <div className="space-y-3 border-t border-[var(--border)] bg-[var(--bg)]/60 p-4 text-sm sm:p-5">
+                      <div className="anim-fade space-y-3 border-t border-[var(--border)] bg-[var(--bg)]/60 p-4 text-sm sm:p-5">
                         {sched.gross_amount_cents !== null && (
                           <div className="space-y-1.5 tabular-nums">
                             <div className="flex justify-between text-[var(--fg)]">
@@ -1302,12 +1252,12 @@ export function PaymentsManager({
           role="dialog"
           aria-modal="true"
           aria-labelledby="schedule-wizard-title"
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+          className="anim-overlay fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowScheduleModal(false);
           }}
         >
-          <div className="max-h-[92dvh] w-full max-w-xl overflow-y-auto rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-2xl sm:rounded-2xl sm:p-6">
+          <div className="anim-sheet max-h-[92dvh] w-full max-w-xl overflow-y-auto rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-2xl sm:rounded-2xl sm:p-6">
             <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[var(--border)] sm:hidden" />
 
             <div className="flex items-center justify-between gap-2">

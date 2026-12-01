@@ -2,21 +2,31 @@ import {
   AlertTriangle,
   ArrowRight,
   BarChart3,
-  CalendarClock,
   ChevronRight,
   FolderKanban,
   FolderPlus,
   Tag,
+  TrendingDown,
 } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import {
+  CanIBuyButton,
+  CycleProgressStrip,
+  UpcomingBillsCard,
+  type UpcomingBillItem,
+} from "@/components/dashboard/inicio-interactive-sections";
 import { ReorderableDashboard } from "@/components/dashboard/reorderable-dashboard";
 import { PlanBadge } from "@/components/plans/plan-icon";
+import { MoneyValue } from "@/components/privacy/privacy-provider";
 import { Alert } from "@/components/ui/alert";
+import { EmptyState } from "@/components/ui/empty-state";
 import { computeCategoryBudgetStatus } from "@/lib/finance/categories";
-import { formatIsoDateBr, todayIsoInSaoPaulo } from "@/lib/finance/dates";
-import { formatCentsToBrl } from "@/lib/finance/money";
+import { resolveCategoryIconId } from "@/lib/finance/category-icons";
+import { todayIsoInSaoPaulo } from "@/lib/finance/dates";
+import { addYearMonths, calculateMonthlyForecast } from "@/lib/finance/forecast";
+import { sumCents } from "@/lib/finance/money";
 import { calculatePayCycleSummary } from "@/lib/finance/pay-cycles";
 import { normalizeDashboardOrder } from "@/lib/keyboard/shortcuts";
 import { getPlanFinancialData } from "@/lib/supabase/etapa3-queries";
@@ -28,6 +38,27 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Início",
 };
+
+const SHORT_MONTHS_PT = [
+  "jan",
+  "fev",
+  "mar",
+  "abr",
+  "mai",
+  "jun",
+  "jul",
+  "ago",
+  "set",
+  "out",
+  "nov",
+  "dez",
+] as const;
+
+function formatYmShort(ym: string): string {
+  const [year, month] = ym.split("-");
+  const idx = Number(month) - 1;
+  return `${SHORT_MONTHS_PT[idx] ?? month}/${(year ?? "").slice(-2)}`;
+}
 
 export default async function InicioPage({
   searchParams,
@@ -52,22 +83,11 @@ export default async function InicioPage({
             Sua nova senha foi salva com sucesso.
           </Alert>
         )}
-        <section className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-8 text-center shadow-xs">
-          <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--surface-muted)] text-[var(--accent)]">
-            <FolderPlus className="h-6 w-6" aria-hidden="true" />
-          </div>
-          <p className="mt-4 text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
-            Bem-vindo, {firstName}
-          </p>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-[var(--fg)]">
-            Crie seu primeiro planejamento financeiro
-          </h1>
-          <p className="mx-auto mt-2 max-w-lg text-sm leading-relaxed text-[var(--fg-muted)]">
-            Ao criar um planejamento, as 12 categorias padrão são geradas
-            automaticamente e você já pode configurar pagamentos, cartões e
-            lançamentos.
-          </p>
-          <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
+        <EmptyState
+          icon={FolderPlus}
+          title={`Bem-vindo, ${firstName}! Crie seu primeiro planejamento`}
+          description="Ao criar um planejamento, as 12 categorias padrão são geradas automaticamente e você já pode acompanhar saldo, contas e previsões."
+          action={
             <Link
               href="/planejamentos?novo=1"
               className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-2.5 text-sm font-semibold text-[var(--accent-fg)] shadow-sm hover:opacity-95"
@@ -75,8 +95,8 @@ export default async function InicioPage({
               Criar primeiro planejamento
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
-          </div>
-        </section>
+          }
+        />
       </div>
     );
   }
@@ -85,46 +105,111 @@ export default async function InicioPage({
   const currentMonth = todayIso.slice(0, 7);
   const data = await getPlanFinancialData(context.userId, activePlan.id);
 
+  const scheduleInputs = data.paySchedules.map(mapPayScheduleRowToResolved);
+  const eventInputs = data.payEvents.map((e) => ({
+    id: e.id,
+    payScheduleId: e.pay_schedule_id,
+    referenceMonth: e.reference_month,
+    eventType: e.event_type,
+    label: e.label,
+    scheduledDate: e.scheduled_date,
+    adjustedDate: e.adjusted_date,
+    amountCents: e.amount_cents,
+    status: e.status,
+    notes: e.notes,
+  }));
+  const txInputs = data.transactions.map((t) => ({
+    id: t.id,
+    type: t.type,
+    amountCents: t.amount_cents,
+    date: t.date,
+    status: t.status,
+    isCltPayrollLoan: t.is_clt_payroll_loan,
+    installmentTotal: t.installment_total,
+  }));
+  const holidayInputs = data.holidays.map((h) => ({
+    date: h.date,
+    name: h.name,
+    scope: h.scope,
+    isRecurringAnnual: h.is_recurring_annual,
+  }));
+
   const cycleSummary = calculatePayCycleSummary({
     initialBalanceCents: activePlan.initial_balance_cents,
     initialBalanceDate: activePlan.initial_balance_date,
     referenceDate: todayIso,
-    schedules: data.paySchedules.map(mapPayScheduleRowToResolved),
-    manualEvents: data.payEvents.map((e) => ({
-      id: e.id,
-      payScheduleId: e.pay_schedule_id,
-      referenceMonth: e.reference_month,
-      eventType: e.event_type,
-      label: e.label,
-      scheduledDate: e.scheduled_date,
-      adjustedDate: e.adjusted_date,
-      amountCents: e.amount_cents,
-      status: e.status,
-      notes: e.notes,
-    })),
-    transactions: data.transactions.map((t) => ({
-      id: t.id,
-      type: t.type,
-      amountCents: t.amount_cents,
-      date: t.date,
-      status: t.status,
-      isCltPayrollLoan: t.is_clt_payroll_loan,
-    })),
-    customHolidays: data.holidays.map((h) => ({
-      date: h.date,
-      name: h.name,
-      scope: h.scope,
-      isRecurringAnnual: h.is_recurring_annual,
-    })),
+    schedules: scheduleInputs,
+    manualEvents: eventInputs,
+    transactions: txInputs,
+    customHolidays: holidayInputs,
   });
+
+  // Pendências já descontadas dentro do ciclo atual até o próximo pagamento
+  const pendingInCycle = data.transactions.filter(
+    (t) =>
+      t.type === "expense" &&
+      !t.is_clt_payroll_loan &&
+      t.status === "pending" &&
+      t.date >= cycleSummary.cycleStartDate &&
+      t.date <= cycleSummary.cycleEndDate,
+  );
+  const pendingBillsInCycleCents = sumCents(
+    pendingInCycle.map((t) => t.amount_cents),
+  );
+
+  // Previsão de 6 meses para aviso de mês negativo
+  const forecast6m = calculateMonthlyForecast({
+    initialBalanceCents: activePlan.initial_balance_cents,
+    initialBalanceDate: activePlan.initial_balance_date,
+    startMonth: currentMonth,
+    endMonth: addYearMonths(currentMonth, 5),
+    schedules: scheduleInputs,
+    manualEvents: eventInputs,
+    transactions: txInputs,
+    customHolidays: holidayInputs,
+  });
+  const firstNegativeMonth = forecast6m.negativeMonths[0] ?? null;
+
+  // Próximas contas pendentes (atrasadas recentes ou a vencer)
+  const categoryMap = new Map(data.categories.map((c) => [c.id, c]));
+  const upcomingBills: UpcomingBillItem[] = data.transactions
+    .filter(
+      (t) =>
+        t.type === "expense" &&
+        !t.is_clt_payroll_loan &&
+        t.status === "pending",
+    )
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .slice(0, 5)
+    .map((t) => {
+      const cat = t.category_id ? categoryMap.get(t.category_id) : undefined;
+      return {
+        id: t.id,
+        description: t.description,
+        date: t.date,
+        amountCents: t.amount_cents,
+        categoryName: cat?.name ?? "Sem categoria",
+        categoryIcon: resolveCategoryIconId(cat?.icon, cat?.name),
+        categoryColor: cat?.color ?? "#64748B",
+        isMandatory: t.is_mandatory,
+      };
+    });
 
   // Alertas de categorias >= 80% no mês atual
   const spentByCat = new Map<string, number>();
   for (const tx of data.transactions) {
-    if (tx.date.slice(0, 7) !== currentMonth || tx.type === "income" || !tx.category_id) {
+    if (
+      tx.date.slice(0, 7) !== currentMonth ||
+      tx.type === "income" ||
+      tx.is_clt_payroll_loan ||
+      !tx.category_id
+    ) {
       continue;
     }
-    spentByCat.set(tx.category_id, (spentByCat.get(tx.category_id) ?? 0) + tx.amount_cents);
+    spentByCat.set(
+      tx.category_id,
+      (spentByCat.get(tx.category_id) ?? 0) + tx.amount_cents,
+    );
   }
 
   const categoryAlerts = data.categories
@@ -146,127 +231,168 @@ export default async function InicioPage({
   const showRemainingSeparately =
     cycleSummary.remainingCents !== cycleSummary.availablePerDayCents;
 
+  const hasAnyAlert = Boolean(firstNegativeMonth) || categoryAlerts.length > 0;
+
   const cycleBlock = (
-    <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xs">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <PlanBadge
-            icon={activePlan.icon}
-            color={activePlan.color}
-            size="md"
-          />
-          <div className="min-w-0">
-            <h1 className="truncate text-lg font-bold tracking-tight text-[var(--fg)] sm:text-xl">
-              {activePlan.name}
-            </h1>
-            <p className="inline-flex items-center gap-1 text-xs tabular-nums text-[var(--fg-muted)]">
-              <CalendarClock className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
-              Próx. pagamento: {formatIsoDateBr(cycleSummary.nextPayDate)} (
-              {cycleSummary.remainingDays}{" "}
-              {cycleSummary.remainingDays === 1 ? "dia" : "dias"})
-            </p>
+    <section className="space-y-4">
+      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <PlanBadge
+              icon={activePlan.icon}
+              color={activePlan.color}
+              size="md"
+            />
+            <div className="min-w-0">
+              <h1 className="truncate text-lg font-bold tracking-tight text-[var(--fg)] sm:text-xl">
+                {activePlan.name}
+              </h1>
+              <p className="text-xs text-[var(--fg-muted)]">
+                Visão até o próximo pagamento
+              </p>
+            </div>
           </div>
-        </div>
-      </div>
 
-      {/* Destaque único: Disponível por dia (+ Sobra apenas quando diferente) */}
-      <div className="mt-4 flex flex-wrap items-end justify-between gap-3 rounded-xl border border-[var(--accent)]/30 bg-[var(--accent)]/10 px-4 py-3.5">
-        <div>
-          <p className="text-xs font-semibold text-[var(--accent)]">
-            Disponível por dia
-          </p>
-          <p
-            className={`mt-0.5 text-2xl font-extrabold tracking-tight tabular-nums sm:text-3xl ${
-              cycleSummary.availablePerDayCents < 0
-                ? "text-[var(--danger)]"
-                : "text-[var(--fg)]"
-            }`}
-          >
-            {formatCentsToBrl(cycleSummary.availablePerDayCents)}
-          </p>
+          <CanIBuyButton
+            initialBalanceCents={activePlan.initial_balance_cents}
+            initialBalanceDate={activePlan.initial_balance_date}
+            referenceDate={todayIso}
+            schedules={scheduleInputs}
+            manualEvents={eventInputs}
+            transactions={txInputs}
+            customHolidays={holidayInputs}
+          />
         </div>
 
-        {showRemainingSeparately && (
-          <div className="text-right">
-            <p className="text-[11px] font-medium text-[var(--fg-muted)]">
-              Sobra no ciclo
+        {/* Destaque único: Disponível por dia (+ Sobra apenas quando diferente) */}
+        <div className="mt-4 flex flex-wrap items-end justify-between gap-3 rounded-xl border border-[var(--accent)]/30 bg-[var(--accent)]/10 px-4 py-3.5">
+          <div>
+            <p className="text-xs font-semibold text-[var(--accent)]">
+              Disponível por dia
             </p>
             <p
-              className={`mt-0.5 text-base font-bold tabular-nums ${
-                cycleSummary.remainingCents < 0
+              className={`mt-0.5 text-2xl font-extrabold tracking-tight sm:text-3xl ${
+                cycleSummary.availablePerDayCents < 0
                   ? "text-[var(--danger)]"
                   : "text-[var(--fg)]"
               }`}
             >
-              {formatCentsToBrl(cycleSummary.remainingCents)}
+              <MoneyValue cents={cycleSummary.availablePerDayCents} />
             </p>
           </div>
-        )}
+
+          {showRemainingSeparately && (
+            <div className="text-right">
+              <p className="text-[11px] font-medium text-[var(--fg-muted)]">
+                Sobra no ciclo
+              </p>
+              <p
+                className={`mt-0.5 text-base font-bold ${
+                  cycleSummary.remainingCents < 0
+                    ? "text-[var(--danger)]"
+                    : "text-[var(--fg)]"
+                }`}
+              >
+                <MoneyValue cents={cycleSummary.remainingCents} />
+              </p>
+            </div>
+          )}
+        </div>
+
+        {/* Barra compacta do ciclo até o próximo pagamento */}
+        <CycleProgressStrip
+          totalDays={cycleSummary.totalDays}
+          remainingDays={cycleSummary.remainingDays}
+          cycleStartDate={cycleSummary.cycleStartDate}
+          nextPayDate={cycleSummary.nextPayDate}
+          pendingBillsInCycleCount={pendingInCycle.length}
+          pendingBillsInCycleCents={pendingBillsInCycleCents}
+        />
+
+        {/* Linha compacta com Saldo inicial, Entradas e Saídas */}
+        <div className="mt-4 grid grid-cols-3 gap-2 border-t border-[var(--border)] pt-3.5 sm:gap-4">
+          <div>
+            <p className="text-[11px] font-medium text-[var(--fg-muted)]">
+              Saldo inicial
+            </p>
+            <p className="mt-0.5 text-sm font-bold text-[var(--fg)] sm:text-base">
+              <MoneyValue cents={cycleSummary.openingBalanceCents} />
+            </p>
+          </div>
+          <div className="border-l border-[var(--border)] pl-2.5 sm:pl-4">
+            <p className="text-[11px] font-medium text-[var(--fg-muted)]">
+              Entradas
+            </p>
+            <p className="mt-0.5 text-sm font-bold text-[var(--success)] sm:text-base">
+              <MoneyValue cents={cycleSummary.totalInflowsCents} prefix="+" />
+            </p>
+          </div>
+          <div className="border-l border-[var(--border)] pl-2.5 sm:pl-4">
+            <p className="text-[11px] font-medium text-[var(--fg-muted)]">
+              Saídas
+            </p>
+            <p className="mt-0.5 text-sm font-bold text-[var(--danger)] sm:text-base">
+              <MoneyValue cents={cycleSummary.totalOutflowsCents} prefix="-" />
+            </p>
+          </div>
+        </div>
       </div>
 
-      {/* Linha compacta com Saldo inicial, Entradas e Saídas */}
-      <div className="mt-4 grid grid-cols-3 gap-2 border-t border-[var(--border)] pt-3.5 sm:gap-4">
-        <div>
-          <p className="text-[11px] font-medium text-[var(--fg-muted)]">
-            Saldo inicial
-          </p>
-          <p className="mt-0.5 text-sm font-bold tabular-nums text-[var(--fg)] sm:text-base">
-            {formatCentsToBrl(cycleSummary.openingBalanceCents)}
-          </p>
-        </div>
-        <div className="border-l border-[var(--border)] pl-2.5 sm:pl-4">
-          <p className="text-[11px] font-medium text-[var(--fg-muted)]">
-            Entradas
-          </p>
-          <p className="mt-0.5 text-sm font-bold tabular-nums text-[var(--success)] sm:text-base">
-            +{formatCentsToBrl(cycleSummary.totalInflowsCents)}
-          </p>
-        </div>
-        <div className="border-l border-[var(--border)] pl-2.5 sm:pl-4">
-          <p className="text-[11px] font-medium text-[var(--fg-muted)]">
-            Saídas
-          </p>
-          <p className="mt-0.5 text-sm font-bold tabular-nums text-[var(--danger)] sm:text-base">
-            -{formatCentsToBrl(cycleSummary.totalOutflowsCents)}
-          </p>
-        </div>
-      </div>
+      {/* Próximas contas com botão rápido "Marcar como paga" */}
+      <UpcomingBillsCard bills={upcomingBills} todayIso={todayIso} />
     </section>
   );
 
-  const alertsBlock = (
-    <section className="space-y-2">
-      {categoryAlerts.length > 0 ? (
-        categoryAlerts.map(({ category, status }) => (
-          <Alert
-            key={category.id}
-            variant={status.level === "exceeded" ? "error" : "warning"}
-            title={
-              status.level === "exceeded"
-                ? `Limite excedido em ${category.name} (${status.usagePct}%)`
-                : `Alerta de limite em ${category.name} (${status.usagePct}%)`
-            }
-          >
-            <span className="inline-flex items-center gap-1.5">
-              <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-              Gasto de {formatCentsToBrl(status.spentCents)} sobre limite de{" "}
-              {formatCentsToBrl(status.monthlyLimitCents ?? 0)} neste mês.
-            </span>
-          </Alert>
-        ))
-      ) : (
-        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-xs text-[var(--fg-muted)]">
-          Nenhum limite de categoria acima de 80% neste mês.{" "}
-          <Link
-            href="/categorias"
-            className="font-semibold text-[var(--accent)] hover:underline"
-          >
-            Definir limites
-          </Link>
-        </div>
+  // Só renderiza bloco de alertas quando houver alerta real (mês negativo ou limite >= 80%)
+  const alertsBlock = hasAnyAlert ? (
+    <section className="space-y-2.5">
+      {firstNegativeMonth && (
+        <Link
+          href="/planejar"
+          className="flex items-center justify-between gap-3 rounded-2xl border border-red-500/35 bg-red-500/10 px-4 py-3 text-xs text-red-700 transition-colors hover:bg-red-500/15 dark:text-red-300"
+        >
+          <div className="flex min-w-0 items-center gap-2.5">
+            <TrendingDown className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="font-bold">
+                Atenção: saldo negativo previsto em{" "}
+                {formatYmShort(firstNegativeMonth.month)}
+              </p>
+              <p className="mt-0.5 opacity-90">
+                Fechamento projetado:{" "}
+                <MoneyValue
+                  cents={firstNegativeMonth.closingBalanceCents}
+                  className="font-bold"
+                />
+                {forecast6m.negativeMonths.length > 1
+                  ? ` (${forecast6m.negativeMonths.length} meses no vermelho)`
+                  : ""}
+              </p>
+            </div>
+          </div>
+          <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+        </Link>
       )}
+
+      {categoryAlerts.map(({ category, status }) => (
+        <Alert
+          key={category.id}
+          variant={status.level === "exceeded" ? "error" : "warning"}
+          title={
+            status.level === "exceeded"
+              ? `Limite excedido em ${category.name} (${status.usagePct}%)`
+              : `Alerta de limite em ${category.name} (${status.usagePct}%)`
+          }
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+            Gasto de <MoneyValue cents={status.spentCents} /> sobre limite de{" "}
+            <MoneyValue cents={status.monthlyLimitCents ?? 0} /> neste mês.
+          </span>
+        </Alert>
+      ))}
     </section>
-  );
+  ) : null;
 
   const shortcutsBlock = (
     <section
@@ -283,10 +409,10 @@ export default async function InicioPage({
           </span>
           <div className="min-w-0">
             <h2 className="text-sm font-bold text-[var(--fg)]">
-              Relatórios, Importar e Exportar
+              Relatórios e Resumo do Mês
             </h2>
             <p className="truncate text-xs text-[var(--fg-muted)]">
-              Gráficos, XLSX, CSV, OFX, PDF e backup JSON
+              Gráfico de rosca, resumo mensal, XLSX, CSV, OFX e PDF
             </p>
           </div>
         </div>
@@ -327,7 +453,7 @@ export default async function InicioPage({
               Planejamentos
             </h2>
             <p className="truncate text-xs text-[var(--fg-muted)]">
-              Trocar, duplicar ou comparar planejamentos lado a lado
+              Trocar, duplicar ou comparar
             </p>
           </div>
         </div>
@@ -348,15 +474,19 @@ export default async function InicioPage({
         initialOrder={initialOrder}
         blocks={{
           cycle_summary: {
-            title: "Ciclo entre pagamentos",
+            title: "Ciclo e próximas contas",
             content: cycleBlock,
           },
-          budget_alerts: {
-            title: "Alertas de orçamento",
-            content: alertsBlock,
-          },
+          ...(alertsBlock
+            ? {
+                budget_alerts: {
+                  title: "Alertas",
+                  content: alertsBlock,
+                },
+              }
+            : {}),
           quick_shortcuts: {
-            title: "Atalhos do planejamento",
+            title: "Mais ferramentas",
             content: shortcutsBlock,
           },
         }}

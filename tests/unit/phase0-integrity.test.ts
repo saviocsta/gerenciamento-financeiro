@@ -628,7 +628,10 @@ describe("Fase 0 — Integridade de Saldo, Virada de Mês, Salário, Parcelas, 1
     const cutsSectionMatch = reply.content.match(
       /\*\*Onde economizar na prática:\*\*[\s\S]*/,
     );
-    const cutsSection = (cutsSectionMatch?.[0] ?? reply.content).toLowerCase();
+    const cutsOnly = (cutsSectionMatch?.[0] ?? reply.content).split(
+      "---DETALHES---",
+    )[0]!;
+    const cutsSection = cutsOnly.toLowerCase();
     expect(cutsSection).toContain("gasolina");
     expect(cutsSection).not.toContain("pizza lui");
     expect(cutsSection).not.toContain("academia");

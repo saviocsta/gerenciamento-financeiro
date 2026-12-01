@@ -11,6 +11,7 @@ import {
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { clearAllClientCache } from "@/lib/security/client-cache";
 
 export function SecurityActions() {
   const router = useRouter();
@@ -46,6 +47,7 @@ export function SecurityActions() {
         return;
       }
 
+      clearAllClientCache();
       router.push("/entrar?aviso=conta_excluida");
       router.refresh();
     } catch {
@@ -71,7 +73,12 @@ export function SecurityActions() {
               variant="outline"
               fullWidth
               loading={isSigningOutLocal}
-              onClick={() => startSignOutLocal(() => signOutLocalAction())}
+              onClick={() =>
+                startSignOutLocal(async () => {
+                  clearAllClientCache();
+                  await signOutLocalAction();
+                })
+              }
             >
               <LogOut className="h-4 w-4" aria-hidden="true" />
               Sair deste dispositivo
@@ -81,7 +88,12 @@ export function SecurityActions() {
               variant="secondary"
               fullWidth
               loading={isSigningOutAll}
-              onClick={() => startSignOutAll(() => signOutAllDevicesAction())}
+              onClick={() =>
+                startSignOutAll(async () => {
+                  clearAllClientCache();
+                  await signOutAllDevicesAction();
+                })
+              }
             >
               <ShieldAlert className="h-4 w-4" aria-hidden="true" />
               Sair de todos os dispositivos

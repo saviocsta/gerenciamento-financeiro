@@ -35,6 +35,8 @@ import {
   quickInlineUpdateTransactionAction,
   saveGoalAction,
 } from "@/app/actions/planning";
+import { PageHeader } from "@/components/layout/page-header";
+import { usePrivacy } from "@/components/privacy/privacy-provider";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { CustomSelect } from "@/components/ui/custom-select";
@@ -141,6 +143,7 @@ export function PlanningHub({
   transactions,
   goals,
 }: PlanningHubProps) {
+  const { formatMoney, hideValues } = usePrivacy();
   const currentMonth = todayIso.slice(0, 7);
   const [tab, setTab] = useState<"forecast" | "calendar" | "table" | "goals">(
     "forecast",
@@ -456,30 +459,51 @@ export function PlanningHub({
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-bold tracking-tight text-[var(--fg)] sm:text-2xl">
-          Previsão · {plan.name}
-        </h1>
-        {tab === "forecast" && (
-          <Button
-            type="button"
-            variant={hasSimulation ? "primary" : "outline"}
-            onClick={() => setShowSimulator(true)}
-            className="min-h-9 px-3 text-xs"
-          >
-            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-            {hasSimulation ? "Simulação ativa" : "Simular"}
-          </Button>
-        )}
-      </div>
+      <PageHeader
+        title={`Previsão · ${plan.name}`}
+        actions={
+          tab === "forecast" ? (
+            <div className="flex items-center gap-2">
+              <CustomSelect
+                ariaLabel="Período da previsão"
+                size="sm"
+                value={horizon}
+                onChange={(val) => setHorizon(val as HorizonMode)}
+                className="w-36"
+                options={[
+                  { value: "6m", label: "6 meses" },
+                  { value: "12m", label: "12 meses" },
+                  { value: "24m", label: "24 meses" },
+                  {
+                    value: "last_installment",
+                    label: lastInstallmentMonth
+                      ? `Últ. parcela (${formatYmShortPt(lastInstallmentMonth)})`
+                      : "Últ. parcela",
+                  },
+                  { value: "custom", label: "Personalizado" },
+                ]}
+              />
+              <Button
+                type="button"
+                variant={hasSimulation ? "primary" : "outline"}
+                onClick={() => setShowSimulator(true)}
+                className="min-h-9 shrink-0 px-3 text-xs"
+              >
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                {hasSimulation ? "Simulação" : "Simular"}
+              </Button>
+            </div>
+          ) : undefined
+        }
+      />
 
       {feedback && <Alert variant={feedback.variant}>{feedback.text}</Alert>}
 
-      {/* ABAS PRINCIPAIS */}
+      {/* ABAS PRINCIPAIS EM LINHA DESLIZÁVEL */}
       <div
         role="tablist"
         aria-label="Visões de planejamento"
-        className="flex flex-wrap gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1"
+        className="scrollbar-none flex flex-nowrap gap-1 overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1"
       >
         {(
           [
@@ -497,13 +521,13 @@ export function PlanningHub({
               role="tab"
               aria-selected={tab === item.id}
               onClick={() => setTab(item.id)}
-              className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors sm:text-sm ${
+              className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors sm:text-sm ${
                 tab === item.id
                   ? "bg-[var(--accent)] text-[var(--accent-fg)]"
                   : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
               }`}
             >
-              <Icon className="h-4 w-4" aria-hidden="true" />
+              <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
               {item.label}
             </button>
           );
@@ -513,36 +537,11 @@ export function PlanningHub({
       {/* ABA 1: PREVISÃO */}
       {tab === "forecast" && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(
-              [
-                { id: "6m", label: "6 meses" },
-                { id: "12m", label: "12 meses" },
-                { id: "24m", label: "24 meses" },
-                {
-                  id: "last_installment",
-                  label: lastInstallmentMonth
-                    ? `Últ. parcela (${formatYmShortPt(lastInstallmentMonth)})`
-                    : "Últ. parcela",
-                },
-                { id: "custom", label: "Escolher" },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setHorizon(opt.id)}
-                className={`min-h-8 rounded-xl px-2.5 py-1 text-xs font-semibold transition-colors ${
-                  horizon === opt.id
-                    ? "bg-[var(--accent)] text-[var(--accent-fg)]"
-                    : "border border-[var(--border)] bg-[var(--surface)] text-[var(--fg)]"
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-
-            {horizon === "custom" && (
+          {horizon === "custom" && (
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-medium text-[var(--fg-muted)]">
+                Até:
+              </span>
               <MonthPicker
                 ariaLabel="Mês final da previsão"
                 size="sm"
@@ -556,8 +555,8 @@ export function PlanningHub({
                 }}
                 className="w-44"
               />
-            )}
-          </div>
+            </div>
+          )}
 
           {/* ALERTA LIMPO DE SALDO NEGATIVO */}
           {firstNeg && lastNeg && (
@@ -666,7 +665,7 @@ export function PlanningHub({
                       : "text-[var(--success)]"
                   }`}
                 >
-                  {formatCentsToBrl(baselineForecast.finalBalanceCents)}
+                  {formatMoney(baselineForecast.finalBalanceCents)}
                 </strong>
               </p>
             </div>
@@ -675,24 +674,29 @@ export function PlanningHub({
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart
                   data={chartData}
-                  margin={{ top: 8, right: 12, left: 0, bottom: 4 }}
+                  margin={{ top: 8, right: 26, left: 0, bottom: 4 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                   <XAxis
                     dataKey="monthLabel"
                     tick={{ fill: "var(--fg-muted)", fontSize: 11 }}
                     tickMargin={8}
-                    minTickGap={24}
+                    minTickGap={26}
+                    padding={{ left: 6, right: 18 }}
                     interval="preserveStartEnd"
                   />
                   <YAxis
                     width={58}
                     tick={{ fill: "var(--fg-muted)", fontSize: 10 }}
-                    tickFormatter={(v) => formatAxisBrl(Number(v))}
+                    tickFormatter={(v) =>
+                      hideValues ? "•••" : formatAxisBrl(Number(v))
+                    }
                   />
                   <Tooltip
                     formatter={(value) => [
-                      `R$ ${Number(value ?? 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`,
+                      hideValues
+                        ? "R$ ••••"
+                        : `R$ ${Number(value ?? 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`,
                     ]}
                     contentStyle={{
                       backgroundColor: "var(--surface)",
@@ -774,7 +778,7 @@ export function PlanningHub({
                                 : "text-[var(--fg)]"
                             }`}
                           >
-                            {formatCentsToBrl(m.closingBalanceCents)}
+                            {formatMoney(m.closingBalanceCents)}
                           </span>
                           {simMonth && (
                             <span className="block text-[11px] font-semibold text-[var(--accent)]">

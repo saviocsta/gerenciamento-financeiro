@@ -12,7 +12,12 @@ export const metadata: Metadata = {
   title: "Gastos e Entradas",
 };
 
-export default async function LancamentosPage() {
+export default async function LancamentosPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ mes?: string; categoria?: string; novo?: string }>;
+}) {
+  const params = await searchParams;
   const context = await getUserPlansContext();
   if (!context) redirect("/entrar");
 
@@ -25,12 +30,23 @@ export default async function LancamentosPage() {
     context.activePlan.id,
   );
 
+  const initialMonth =
+    params.mes && /^\d{4}-\d{2}$/.test(params.mes) ? params.mes : undefined;
+  const initialCategoryId =
+    params.categoria &&
+    data.categories.some((c) => c.id === params.categoria)
+      ? params.categoria
+      : undefined;
+
   return (
     <TransactionsManager
       planId={context.activePlan.id}
       initialBalanceCents={context.activePlan.initial_balance_cents}
       initialBalanceDate={context.activePlan.initial_balance_date}
       todayIso={todayIsoInSaoPaulo()}
+      initialMonth={initialMonth}
+      initialCategoryId={initialCategoryId}
+      openNewOnMount={params.novo === "1"}
       categories={data.categories}
       creditCards={data.creditCards}
       transactions={data.transactions}

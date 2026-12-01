@@ -11,7 +11,7 @@ import {
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { setActivePlanAction } from "@/app/actions/plans";
-import { formatCentsToBrl } from "@/lib/finance/money";
+import { usePrivacy } from "@/components/privacy/privacy-provider";
 import type { PlanRow } from "@/lib/supabase/types";
 import { PlanBadge } from "./plan-icon";
 
@@ -28,6 +28,7 @@ export function PlanSwitcher({
 }: PlanSwitcherProps) {
   const [open, setOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
+  const { formatMoney } = usePrivacy();
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -116,7 +117,7 @@ export function PlanSwitcher({
         <div
           role="listbox"
           aria-label="Lista de planejamentos ativos"
-          className={`absolute z-50 mt-2 w-72 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/98 p-2 shadow-xl shadow-black/15 backdrop-blur-xl dark:shadow-black/45 ${
+          className={`anim-pop absolute z-50 mt-2 w-72 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/98 p-2 shadow-xl shadow-black/15 backdrop-blur-xl dark:shadow-black/45 ${
             fullWidth ? "left-0" : "right-0 sm:left-0 sm:right-auto"
           }`}
         >
@@ -156,8 +157,7 @@ export function PlanSwitcher({
                           {plan.name}
                         </p>
                         <p className="text-[11px] tabular-nums text-[var(--fg-muted)]">
-                          Saldo inicial:{" "}
-                          {formatCentsToBrl(plan.initial_balance_cents)}
+                          Saldo inicial: {formatMoney(plan.initial_balance_cents)}
                         </p>
                       </div>
                       {isSelected && (

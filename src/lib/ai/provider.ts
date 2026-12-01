@@ -304,27 +304,7 @@ function buildSavingsAnalysisReply(
     );
   });
 
-  if (expensesInWindow.length > 0) {
-    const topList = expensesInWindow
-      .slice(0, 5)
-      .map((e) => {
-        const avg = Math.round(e.totalCents / Math.max(1, e.count));
-        const tag = e.isFixedInstallment
-          ? "Parcela fixa"
-          : e.isMandatory
-            ? "Obrigatório"
-            : "Opcional";
-        const freqText =
-          e.count > 1
-            ? `${formatCentsToBrl(e.totalCents)} total · ~${formatCentsToBrl(avg)}/mês em ${e.count}x`
-            : formatCentsToBrl(e.totalCents);
-        return `• **${e.description}** (${e.categoryName} · ${tag}): **${freqText}**`;
-      })
-      .join("\n");
-    lines.push(`**Maiores despesas registradas nesse período:**\n${topList}`);
-  }
-
-  // 3) Onde atacar de forma concreta
+  // 3) Onde atacar de forma concreta (até 3 ações objetivas)
   const actions: string[] = [];
 
   if (digest.budgetAlerts.length > 0) {
@@ -368,11 +348,33 @@ function buildSavingsAnalysisReply(
     );
   }
 
-  if (actions.length > 0) {
-    lines.push(`**Onde economizar na prática:**\n${actions.join("\n")}`);
+  const topActions = actions.slice(0, 3);
+  if (topActions.length > 0) {
+    lines.push(`**Onde economizar na prática:**\n${topActions.join("\n")}`);
   }
 
-  // 4) Meses no vermelho dentro da janela
+  // Bloco expansível ("Ver detalhes") com detalhamento mês a mês e maiores despesas
+  const detailLines: string[] = [];
+  if (expensesInWindow.length > 0) {
+    const topList = expensesInWindow
+      .slice(0, 5)
+      .map((e) => {
+        const avg = Math.round(e.totalCents / Math.max(1, e.count));
+        const tag = e.isFixedInstallment
+          ? "Parcela fixa"
+          : e.isMandatory
+            ? "Obrigatório"
+            : "Opcional";
+        const freqText =
+          e.count > 1
+            ? `${formatCentsToBrl(e.totalCents)} total · ~${formatCentsToBrl(avg)}/mês em ${e.count}x`
+            : formatCentsToBrl(e.totalCents);
+        return `• **${e.description}** (${e.categoryName} · ${tag}): **${freqText}**`;
+      })
+      .join("\n");
+    detailLines.push(`**Maiores despesas registradas nesse período:**\n${topList}`);
+  }
+
   if (negativeInWindow.length > 0 && windowMonths.length > 1) {
     const redLines = negativeInWindow
       .slice(0, 5)
@@ -381,7 +383,11 @@ function buildSavingsAnalysisReply(
           `• **${formatYmBr(m.month)}:** entradas ${formatCentsToBrl(m.payInflowsCents + m.otherInflowsCents)} − saídas ${formatCentsToBrl(m.totalOutflowsCents)} → saldo acumulado **${formatCentsToBrl(m.closingBalanceCents)}**`,
       )
       .join("\n");
-    lines.push(`**Meses no vermelho nesse intervalo:**\n${redLines}`);
+    detailLines.push(`**Meses no vermelho nesse intervalo:**\n${redLines}`);
+  }
+
+  if (detailLines.length > 0) {
+    lines.push(`---DETALHES---\n\n${detailLines.join("\n\n")}`);
   }
 
   return lines.join("\n\n");
@@ -629,7 +635,7 @@ function buildSystemPrompt(digest: PlanFinancialDigest): string {
     "4. Você analisa apenas o planejamento ativo informado. Nunca misture com outros planejamentos.",
     "5. NUNCA faça recomendações de investimentos (ações, FIIs, criptomoedas, CDBs, Tesouro, fundos ou ativos financeiros). Se pedirem, recuse educadamente e foque em orçamento, gastos e metas.",
     "6. NUNCA diga que alterou dados automaticamente. Qualquer alteração exige confirmação explícita do usuário na interface.",
-    "7. Formate a resposta de forma limpa usando títulos curtos (###), negrito (**valor**) e listas com marcadores (• ). Seja claro e útil, sem enrolação.",
+    "7. Responda de forma objetiva neste formato: comece com a **Meta** principal em 1-2 linhas, liste **no máximo 3 ações práticas** com marcadores (• ) e, se houver detalhamento mês a mês ou lista completa de contas, coloque após uma linha contendo apenas `---DETALHES---` para ficar recolhido em 'Ver detalhes'.",
     "",
     "DADOS PRÉ-CALCULADOS DO PLANEJAMENTO ATIVO (valores em centavos; ex.: 15000 = R$ 150,00):",
     JSON.stringify(digest),

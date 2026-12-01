@@ -109,11 +109,13 @@ export function ReorderableDashboard({
   blocks,
 }: {
   initialOrder: DashboardBlockId[];
-  blocks: Record<DashboardBlockId, { title: string; content: ReactNode }>;
+  blocks: Partial<Record<DashboardBlockId, { title: string; content: ReactNode }>>;
 }) {
   const [order, setOrder] = useState<DashboardBlockId[]>(initialOrder);
   const [isEditing, setIsEditing] = useState(false);
   const [, startTransition] = useTransition();
+
+  const visibleOrder = order.filter((id) => Boolean(blocks[id]?.content));
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -139,8 +141,14 @@ export function ReorderableDashboard({
   }
 
   function handleMove(from: number, to: number) {
-    if (to < 0 || to >= order.length) return;
-    persistOrder(arrayMove(order, from, to));
+    if (to < 0 || to >= visibleOrder.length) return;
+    const fromId = visibleOrder[from];
+    const toId = visibleOrder[to];
+    if (!fromId || !toId) return;
+    const fullFrom = order.indexOf(fromId);
+    const fullTo = order.indexOf(toId);
+    if (fullFrom < 0 || fullTo < 0) return;
+    persistOrder(arrayMove(order, fullFrom, fullTo));
   }
 
   return (
@@ -150,18 +158,25 @@ export function ReorderableDashboard({
         collisionDetection={closestCenter}
         onDragEnd={handleDragEnd}
       >
-        <SortableContext items={order} strategy={verticalListSortingStrategy}>
+        <SortableContext
+          items={visibleOrder}
+          strategy={verticalListSortingStrategy}
+        >
           <div className="space-y-4">
-            {order.map((id, index) => (
-              <SortableBlock
-                key={id}
-                item={{ id, ...blocks[id] }}
-                index={index}
-                total={order.length}
-                isEditing={isEditing}
-                onMove={handleMove}
-              />
-            ))}
+            {visibleOrder.map((id, index) => {
+              const block = blocks[id];
+              if (!block) return null;
+              return (
+                <SortableBlock
+                  key={id}
+                  item={{ id, ...block }}
+                  index={index}
+                  total={visibleOrder.length}
+                  isEditing={isEditing}
+                  onMove={handleMove}
+                />
+              );
+            })}
           </div>
         </SortableContext>
       </DndContext>
