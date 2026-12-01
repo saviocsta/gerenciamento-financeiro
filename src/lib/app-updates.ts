@@ -33,7 +33,7 @@ export interface AppVersionApiResponse {
   checkedAt: string;
 }
 
-export const CURRENT_APP_VERSION = "1.4.0";
+export const CURRENT_APP_VERSION = "1.5.0";
 
 export const ANDROID_RELEASE_TAG = "android-latest";
 export const ANDROID_REPO_SLUG = "saviocsta/gerenciamento-financeiro";
@@ -47,6 +47,19 @@ export const DISMISSED_ANDROID_BUILD_STORAGE_KEY =
 export const OPEN_WHATS_NEW_EVENT = "meubolso:open-whats-new";
 
 export const APP_CHANGELOG: readonly AppReleaseEntry[] = [
+  {
+    version: "1.5.0",
+    date: "2026-12-01",
+    title: "Contas, Cartões coloridos, Widget, Biometria, Lembretes e Abertura Direta",
+    highlights: [
+      "Abertura direta no APK: vai direto ao Início (ou login) sem exibir a página de apresentação e sem perder a sessão quando faltar internet.",
+      "Contas bancárias com saldo válido a partir da data escolhida, ajuste de saldo, transferências sem duplicar gastos e vínculo opcional de lançamentos antigos.",
+      "Cartões com cor personalizada, barra de limite usado e disponível, faturas (aberta/fechada/paga/atrasada), pagamento total ou parcial, teto pessoal (80%/100%), simulador e melhor cartão do dia.",
+      "Painéis com efeito de vidro, formulário único de cartão em todo o app e ajuste automático de tela quando o teclado abrir.",
+      "Novos recursos nativos no Android: Widget 'Disponível por dia' + botão '+' (respeitando ocultar valores), atalho 'Novo gasto' ao segurar o ícone, biometria ao abrir o app e lembretes de contas e faturas.",
+      "Paridade de saldo entre meses: sobra acumulada do mês anterior passa automaticamente para o mês seguinte em Início, Gastos, Previsão e IA.",
+    ],
+  },
   {
     version: "1.4.0",
     date: "2026-11-30",

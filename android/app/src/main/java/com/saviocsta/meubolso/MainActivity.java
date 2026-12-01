@@ -53,13 +53,13 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
-    protected void onResume() {
+    public void onResume() {
         super.onResume();
         enforceBiometricIfEnabled();
     }
 
     @Override
-    protected void onStop() {
+    public void onStop() {
         super.onStop();
         // Ao enviar o app para segundo plano, exige biometria novamente ao retornar
         biometricUnlockedThisSession = false;
