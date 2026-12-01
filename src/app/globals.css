@@ -14,6 +14,16 @@
   --accent-fg: #ffffff;
   --danger: #b91c1c;
   --success: #047857;
+
+  /* Padrão único de animação do Meu Bolso (curva, tempos e distâncias) */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-fast: 150ms;
+  --dur-base: 220ms;
+  --dur-slow: 320ms;
+  --move-sm: 6px;
+  --move-md: 10px;
+  --move-lg: 28px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -88,6 +98,123 @@ select {
   background-position: right 0.75rem center;
   background-size: 1rem;
   padding-right: 2.25rem;
+}
+
+/* Rolagem horizontal sem barra visível (abas deslizáveis) */
+.scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+/* =====================================================================
+   PADRÃO DE ANIMAÇÃO (uma única linguagem para todo o app)
+   - Entrada: surgir + subir levemente (anim-rise / anim-fade)
+   - Popovers e menus suspensos: anim-pop
+   - Painéis de baixo para cima (celular) / escala suave (computador): anim-sheet
+   - Fundo escurecido de modais: anim-overlay
+   - Listas: entrada escalonada com --i (anim-rise + style="--i: n")
+   - Toque: leve redução de escala em botões (feedback tátil)
+   Todas respeitam "movimento reduzido" (regras globais mais abaixo).
+   ===================================================================== */
+@keyframes mb-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes mb-rise {
+  from {
+    opacity: 0;
+    transform: translateY(var(--move-md));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes mb-pop {
+  from {
+    opacity: 0;
+    transform: translateY(calc(var(--move-sm) * -1)) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes mb-sheet-up {
+  from {
+    opacity: 0;
+    transform: translateY(var(--move-lg));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes mb-sheet-scale {
+  from {
+    opacity: 0;
+    transform: translateY(var(--move-sm)) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.anim-fade {
+  animation: mb-fade var(--dur-base) var(--ease-out) both;
+}
+
+.anim-overlay {
+  animation: mb-fade var(--dur-base) var(--ease-out) both;
+}
+
+.anim-rise {
+  animation: mb-rise var(--dur-slow) var(--ease-out) both;
+  animation-delay: calc(min(var(--i, 0), 8) * 32ms);
+}
+
+.anim-pop {
+  transform-origin: top center;
+  animation: mb-pop var(--dur-base) var(--ease-out) both;
+}
+
+.anim-sheet {
+  animation: mb-sheet-up var(--dur-slow) var(--ease-out) both;
+}
+
+@media (min-width: 640px) {
+  .anim-sheet {
+    animation-name: mb-sheet-scale;
+    animation-duration: var(--dur-base);
+  }
+}
+
+@layer base {
+  button,
+  [role="button"],
+  a {
+    transition-property: color, background-color, border-color, opacity,
+      box-shadow, transform;
+    transition-duration: var(--dur-fast);
+    transition-timing-function: var(--ease-out);
+  }
+
+  button:not(:disabled):active,
+  [role="button"]:active {
+    transform: scale(0.97);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
