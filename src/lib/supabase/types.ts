@@ -139,6 +139,20 @@ export type CategoryRow = {
   updated_at: string;
 };
 
+export type AccountRow = {
+  id: string;
+  user_id: string;
+  plan_id: string;
+  name: string;
+  color: string;
+  initial_balance_cents: number;
+  balance_date: string;
+  is_active: boolean;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+};
+
 export type CreditCardRow = {
   id: string;
   user_id: string;
@@ -146,10 +160,26 @@ export type CreditCardRow = {
   name: string;
   color: string;
   limit_cents: number;
+  personal_limit_cents: number | null;
   closing_day: number;
   due_day: number;
   last4: string | null;
   is_active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type CreditCardStatementRow = {
+  id: string;
+  user_id: string;
+  plan_id: string;
+  credit_card_id: string;
+  statement_month: string;
+  status: "open" | "closed" | "paid" | "overdue";
+  paid_amount_cents: number;
+  paid_at: string | null;
+  paid_account_id: string | null;
+  notes: string;
   created_at: string;
   updated_at: string;
 };
@@ -182,11 +212,15 @@ export type TransactionRow = {
   user_id: string;
   plan_id: string;
   category_id: string | null;
+  account_id?: string | null;
   credit_card_id: string | null;
   recurrence_id: string | null;
   installment_number: number | null;
   installment_total: number | null;
   statement_month: string | null;
+  payment_method?: "pix" | "debit" | "credit" | "cash" | "transfer" | "boleto" | "other";
+  transfer_group_id?: string | null;
+  statement_payment_id?: string | null;
   type: "income" | "expense" | "savings";
   description: string;
   amount_cents: number;
@@ -480,6 +514,27 @@ export type Database = {
           category_id: string;
         };
         Update: Partial<AiCategorizationRuleRow>;
+        Relationships: [];
+      };
+      accounts: {
+        Row: AccountRow;
+        Insert: Partial<AccountRow> & {
+          user_id: string;
+          plan_id: string;
+          name: string;
+        };
+        Update: Partial<AccountRow>;
+        Relationships: [];
+      };
+      credit_card_statements: {
+        Row: CreditCardStatementRow;
+        Insert: Partial<CreditCardStatementRow> & {
+          user_id: string;
+          plan_id: string;
+          credit_card_id: string;
+          statement_month: string;
+        };
+        Update: Partial<CreditCardStatementRow>;
         Relationships: [];
       };
       ai_usage_logs: {

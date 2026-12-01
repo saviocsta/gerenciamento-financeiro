@@ -84,7 +84,10 @@ function computeMonthBucket(params: {
   );
 
   const monthTx = transactions.filter(
-    (t) => t.date.slice(0, 7) === month && !t.isCltPayrollLoan,
+    (t) =>
+      t.date.slice(0, 7) === month &&
+      !t.isCltPayrollLoan &&
+      !t.isNeutralTransferOrCardPayment,
   );
   const manualIncomeCents = sumCents(
     monthTx.filter((t) => t.type === "income").map((t) => t.amountCents),

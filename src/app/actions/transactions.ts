@@ -78,7 +78,9 @@ export async function saveTransactionAction(
     payrollLoanQ1Cents: formData.get("payrollLoanQ1") ?? "0",
     payrollLoanQ2Cents: formData.get("payrollLoanQ2") ?? "0",
     categoryId: formData.get("categoryId") ?? "",
+    accountId: formData.get("accountId") ?? "",
     creditCardId: formData.get("creditCardId") ?? "",
+    paymentMethod: formData.get("paymentMethod") ?? "other",
     notes: formData.get("notes") ?? "",
     isRecurring: formData.get("isRecurring") === "on",
     recurrenceFrequency: formData.get("recurrenceFrequency") ?? "monthly",
@@ -159,8 +161,16 @@ export async function saveTransactionAction(
             ? parsed.data.payrollLoanQ2Cents
             : 0,
         category_id: parsed.data.categoryId,
+        account_id:
+          parsed.data.type === "expense" && parsed.data.creditCardId
+            ? null
+            : parsed.data.accountId,
         credit_card_id:
           parsed.data.type === "expense" ? parsed.data.creditCardId : null,
+        payment_method:
+          parsed.data.type === "expense" && parsed.data.creditCardId
+            ? "credit"
+            : parsed.data.paymentMethod,
         statement_month: statementMonth,
         notes: parsed.data.notes,
       })
@@ -232,8 +242,16 @@ export async function saveTransactionAction(
       user_id: user.id,
       plan_id: parsed.data.planId,
       category_id: parsed.data.categoryId,
+      account_id:
+        parsed.data.type === "expense" && parsed.data.creditCardId
+          ? null
+          : parsed.data.accountId,
       credit_card_id:
         parsed.data.type === "expense" ? parsed.data.creditCardId : null,
+      payment_method:
+        parsed.data.type === "expense" && parsed.data.creditCardId
+          ? "credit"
+          : parsed.data.paymentMethod,
       recurrence_id: recurrenceId,
       installment_number: occurrences > 1 ? idx + 1 : null,
       installment_total: occurrences > 1 ? occurrences : null,

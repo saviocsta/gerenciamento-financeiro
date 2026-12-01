@@ -276,6 +276,8 @@ export function buildPlanFinancialDigest(params: {
     date: t.date,
     status: t.status,
     isCltPayrollLoan: t.is_clt_payroll_loan,
+    isNeutralTransferOrCardPayment:
+      Boolean(t.transfer_group_id) || Boolean(t.statement_payment_id),
     installmentTotal: t.installment_total,
   }));
 

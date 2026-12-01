@@ -1,6 +1,22 @@
 import { z } from "zod";
 import { parseBrlToCents } from "@/lib/finance/money";
 
+const signedBrlCents = z
+  .string()
+  .trim()
+  .transform((raw, ctx) => {
+    if (!raw) return 0;
+    try {
+      return parseBrlToCents(raw);
+    } catch {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Valor inválido. Exemplo: 1.250,00 ou -200,00.",
+      });
+      return z.NEVER;
+    }
+  });
+
 const nonNegativeBrlCents = z
   .string()
   .trim()
@@ -185,6 +201,7 @@ export const creditCardSchema = z.object({
   name: z.string().trim().min(1, "Informe o nome do cartão.").max(60),
   color: hexColor,
   limitCents: nonNegativeBrlCents,
+  personalLimitCents: optionalNonNegativeBrlCents.optional().default(null),
   closingDay: z.coerce.number().int().min(1).max(31),
   dueDay: z.coerce.number().int().min(1).max(31),
   last4: z
@@ -195,6 +212,55 @@ export const creditCardSchema = z.object({
     .refine((v) => v === null || /^[0-9]{4}$/.test(v), {
       message: "Informe apenas os 4 últimos dígitos (ou deixe em branco).",
     }),
+});
+
+export const accountSchema = z.object({
+  planId: z.string().uuid(),
+  accountId: z.string().uuid().optional(),
+  name: z.string().trim().min(1, "Informe o nome da conta.").max(60),
+  color: hexColor,
+  initialBalanceCents: signedBrlCents,
+  balanceDate: isoDate,
+});
+
+export const adjustAccountBalanceSchema = z.object({
+  planId: z.string().uuid(),
+  accountId: z.string().uuid(),
+  desiredBalanceCents: signedBrlCents,
+  date: isoDate,
+  notes: z.string().trim().max(300).optional().default(""),
+});
+
+export const transferBetweenAccountsSchema = z
+  .object({
+    planId: z.string().uuid(),
+    fromAccountId: z.string().uuid(),
+    toAccountId: z.string().uuid(),
+    amountCents: nonNegativeBrlCents.refine((v) => v > 0, {
+      message: "Informe um valor maior que zero para transferir.",
+    }),
+    date: isoDate,
+    notes: z.string().trim().max(300).optional().default(""),
+  })
+  .refine((d) => d.fromAccountId !== d.toAccountId, {
+    message: "Escolha duas contas diferentes para transferir.",
+    path: ["toAccountId"],
+  });
+
+export const payCardStatementSchema = z.object({
+  planId: z.string().uuid(),
+  cardId: z.string().uuid(),
+  statementMonth: z.string().regex(/^\d{4}-\d{2}$/, "Competência inválida (AAAA-MM)."),
+  paidAmountCents: nonNegativeBrlCents.refine((v) => v > 0, {
+    message: "Informe um valor pago maior que zero.",
+  }),
+  accountId: z
+    .string()
+    .optional()
+    .transform((v) => (v && v.trim() ? v.trim() : null)),
+  paidAt: isoDate,
+  isFullPayment: z.boolean().default(true),
+  notes: z.string().trim().max(300).optional().default(""),
 });
 
 export const transactionSchema = z.object({
@@ -215,10 +281,18 @@ export const transactionSchema = z.object({
     .string()
     .optional()
     .transform((v) => (v && v.trim() ? v.trim() : null)),
+  accountId: z
+    .string()
+    .optional()
+    .transform((v) => (v && v.trim() ? v.trim() : null)),
   creditCardId: z
     .string()
     .optional()
     .transform((v) => (v && v.trim() ? v.trim() : null)),
+  paymentMethod: z
+    .enum(["pix", "debit", "credit", "cash", "transfer", "boleto", "other"])
+    .optional()
+    .default("other"),
   notes: z.string().trim().max(500).optional().default(""),
   isRecurring: z.boolean().optional().default(false),
   recurrenceFrequency: z
