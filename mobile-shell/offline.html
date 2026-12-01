@@ -44,7 +44,7 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        font-size: 28px;
+        font-size: 26px;
         font-weight: 800;
         color: #ffffff;
       }
@@ -53,10 +53,20 @@
         font-size: 20px;
       }
       p {
-        margin: 0 0 22px;
+        margin: 0 0 18px;
         font-size: 14px;
         line-height: 1.5;
         color: #94a3b8;
+      }
+      .pill {
+        display: inline-block;
+        margin-bottom: 20px;
+        padding: 6px 12px;
+        border-radius: 999px;
+        background: rgba(20, 184, 166, 0.14);
+        color: #5eead4;
+        font-size: 12px;
+        font-weight: 600;
       }
       button {
         width: 100%;
@@ -74,17 +84,23 @@
   <body>
     <main class="card">
       <div class="badge" aria-hidden="true">MB</div>
-      <h1>Você está sem conexão</h1>
+      <h1>Você está sem internet</h1>
+      <div class="pill">Sua sessão continua salva neste aparelho</div>
       <p>
-        Não foi possível carregar o Meu Bolso agora. Reconecte o Wi-Fi ou dados
-        móveis e tente novamente.
+        Não foi possível conectar ao Meu Bolso agora. Você não foi deslogado —
+        assim que a conexão voltar, o aplicativo abrirá automaticamente.
       </p>
-      <button
-        type="button"
-        onclick="window.location.href = 'https://meu-bolso-sigma-five.vercel.app'"
-      >
-        Recarregar Meu Bolso
-      </button>
+      <button type="button" id="retry-btn">Tentar novamente</button>
     </main>
+    <script>
+      var TARGET = "https://meu-bolso-sigma-five.vercel.app/inicio";
+      function retryNow() {
+        window.location.href = TARGET;
+      }
+      document.getElementById("retry-btn").addEventListener("click", retryNow);
+      window.addEventListener("online", function () {
+        setTimeout(retryNow, 400);
+      });
+    </script>
   </body>
 </html>

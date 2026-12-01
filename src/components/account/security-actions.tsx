@@ -8,9 +8,14 @@ import {
   signOutAllDevicesAction,
   signOutLocalAction,
 } from "@/app/actions/auth";
+import { DevicePreferencesCard } from "@/components/account/device-preferences";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  cancelAllScheduledReminders,
+  clearAndroidWidget,
+} from "@/lib/native/android-bridge";
 import { clearAllClientCache } from "@/lib/security/client-cache";
 
 export function SecurityActions() {
@@ -48,6 +53,8 @@ export function SecurityActions() {
       }
 
       clearAllClientCache();
+      void clearAndroidWidget();
+      void cancelAllScheduledReminders();
       router.push("/entrar?aviso=conta_excluida");
       router.refresh();
     } catch {
@@ -58,6 +65,8 @@ export function SecurityActions() {
 
   return (
     <div className="space-y-6">
+      <DevicePreferencesCard />
+
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
           <h3 className="text-sm font-bold text-[var(--fg)]">
@@ -76,6 +85,8 @@ export function SecurityActions() {
               onClick={() =>
                 startSignOutLocal(async () => {
                   clearAllClientCache();
+                  await clearAndroidWidget();
+                  await cancelAllScheduledReminders();
                   await signOutLocalAction();
                 })
               }
@@ -91,6 +102,8 @@ export function SecurityActions() {
               onClick={() =>
                 startSignOutAll(async () => {
                   clearAllClientCache();
+                  await clearAndroidWidget();
+                  await cancelAllScheduledReminders();
                   await signOutAllDevicesAction();
                 })
               }

@@ -16,22 +16,11 @@ import {
 import type { ActionResult } from "@/app/actions/auth";
 import { saveCreditCardAction } from "@/app/actions/categories-cards";
 import { createPayScheduleAction } from "@/app/actions/payments";
-
-export function shouldShowFirstUseOnboarding(params: {
-  onboardingCompleted: boolean;
-  transactionsCount: number;
-  paySchedulesCount: number;
-  accountsCount: number;
-  creditCardsCount: number;
-}): boolean {
-  if (params.onboardingCompleted) return false;
-  return (
-    params.transactionsCount === 0 &&
-    params.paySchedulesCount === 0 &&
-    params.accountsCount === 0 &&
-    params.creditCardsCount === 0
-  );
-}
+import {
+  DEFAULT_CARD_CLOSING_DAY,
+  DEFAULT_CARD_COLOR,
+  DEFAULT_CARD_DUE_DAY,
+} from "@/lib/finance/color-contrast";
 
 interface FirstUseWizardProps {
   planId: string;
@@ -96,16 +85,16 @@ export function FirstUseWizard({
   if (!visible) return null;
 
   return (
-    <section className="card-surface anim-fade border-accent/40 p-4 sm:p-5">
+    <section className="anim-fade rounded-2xl border border-[var(--accent)]/40 bg-[var(--surface)] p-4 shadow-xs sm:p-5">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold text-accent">
+          <p className="text-xs font-semibold text-[var(--accent)]">
             Primeiros passos · {step} de 3
           </p>
-          <h2 className="mt-0.5 text-base font-bold">
+          <h2 className="mt-0.5 text-base font-bold text-[var(--fg)]">
             Bem-vindo, {firstName}! Vamos deixar seu bolso pronto
           </h2>
-          <p className="mt-0.5 text-xs text-muted">
+          <p className="mt-0.5 text-xs text-[var(--fg-muted)]">
             Você pode pular qualquer passo e concluir depois quando preferir.
           </p>
         </div>
@@ -113,7 +102,7 @@ export function FirstUseWizard({
           type="button"
           disabled={isClosing}
           onClick={handleDismiss}
-          className="rounded-lg p-1.5 text-muted hover:bg-surface-muted"
+          className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
           aria-label="Concluir depois"
           title="Concluir depois"
         >
@@ -137,10 +126,10 @@ export function FirstUseWizard({
               onClick={() => setStep(num)}
               className={`flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-xs font-semibold transition ${
                 isActive
-                  ? "border-accent bg-accent/10 text-accent"
+                  ? "border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--accent)]"
                   : isDone
-                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                    : "border-border bg-surface text-muted"
+                    ? "border-emerald-500/40 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
+                    : "border-[var(--border)] bg-[var(--bg)] text-[var(--fg-muted)]"
               }`}
             >
               {isDone ? (
@@ -163,31 +152,31 @@ export function FirstUseWizard({
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-muted">
+              <label className="mb-1 block text-xs font-medium text-[var(--fg-muted)]">
                 Sua conta principal
               </label>
               <input
                 name="name"
                 required
                 placeholder="Ex.: Nubank, Itaú, Carteira"
-                className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm"
+                className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--fg)]"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-muted">
+              <label className="mb-1 block text-xs font-medium text-[var(--fg-muted)]">
                 Saldo atual hoje (R$)
               </label>
               <input
                 name="initialBalance"
                 inputMode="decimal"
                 placeholder="0,00"
-                className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm"
+                className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--fg)]"
               />
             </div>
           </div>
 
           {accState && !accState.ok && accState.message && (
-            <p className="text-xs text-rose-500">{accState.message}</p>
+            <p className="text-xs text-[var(--danger)]">{accState.message}</p>
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -195,7 +184,7 @@ export function FirstUseWizard({
               type="button"
               onClick={handleDismiss}
               disabled={isClosing}
-              className="text-xs font-medium text-muted hover:underline"
+              className="text-xs font-medium text-[var(--fg-muted)] hover:underline"
             >
               Concluir depois
             </button>
@@ -203,14 +192,14 @@ export function FirstUseWizard({
               <button
                 type="button"
                 onClick={() => setStep(2)}
-                className="h-9 rounded-xl border border-border px-3.5 text-xs font-semibold"
+                className="h-9 rounded-xl border border-[var(--border)] px-3.5 text-xs font-semibold text-[var(--fg)]"
               >
                 Pular
               </button>
               <button
                 type="submit"
                 disabled={accPending}
-                className="inline-flex h-9 items-center gap-1 rounded-xl bg-accent px-4 text-xs font-semibold text-accent-foreground disabled:opacity-60"
+                className="inline-flex h-9 items-center gap-1 rounded-xl bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-fg)] disabled:opacity-60"
               >
                 {accPending ? "Salvando..." : "Salvar e avançar"}
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -231,18 +220,18 @@ export function FirstUseWizard({
 
           <div className="grid gap-3 sm:grid-cols-3">
             <div>
-              <label className="mb-1 block text-xs font-medium text-muted">
+              <label className="mb-1 block text-xs font-medium text-[var(--fg-muted)]">
                 Nome da renda
               </label>
               <input
                 name="name"
                 required
                 defaultValue="Salário"
-                className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm"
+                className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--fg)]"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-muted">
+              <label className="mb-1 block text-xs font-medium text-[var(--fg-muted)]">
                 Valor líquido mensal (R$)
               </label>
               <input
@@ -250,11 +239,11 @@ export function FirstUseWizard({
                 required
                 inputMode="decimal"
                 placeholder="2.500,00"
-                className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm"
+                className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--fg)]"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-muted">
+              <label className="mb-1 block text-xs font-medium text-[var(--fg-muted)]">
                 Dia útil de pagamento
               </label>
               <input
@@ -264,13 +253,13 @@ export function FirstUseWizard({
                 min={1}
                 max={31}
                 defaultValue={5}
-                className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm"
+                className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--fg)]"
               />
             </div>
           </div>
 
           {salState && !salState.ok && salState.message && (
-            <p className="text-xs text-rose-500">{salState.message}</p>
+            <p className="text-xs text-[var(--danger)]">{salState.message}</p>
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -278,7 +267,7 @@ export function FirstUseWizard({
               type="button"
               onClick={handleDismiss}
               disabled={isClosing}
-              className="text-xs font-medium text-muted hover:underline"
+              className="text-xs font-medium text-[var(--fg-muted)] hover:underline"
             >
               Concluir depois
             </button>
@@ -286,14 +275,14 @@ export function FirstUseWizard({
               <button
                 type="button"
                 onClick={() => setStep(3)}
-                className="h-9 rounded-xl border border-border px-3.5 text-xs font-semibold"
+                className="h-9 rounded-xl border border-[var(--border)] px-3.5 text-xs font-semibold text-[var(--fg)]"
               >
                 Pular
               </button>
               <button
                 type="submit"
                 disabled={salPending}
-                className="inline-flex h-9 items-center gap-1 rounded-xl bg-accent px-4 text-xs font-semibold text-accent-foreground disabled:opacity-60"
+                className="inline-flex h-9 items-center gap-1 rounded-xl bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-fg)] disabled:opacity-60"
               >
                 {salPending ? "Salvando..." : "Salvar e avançar"}
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -303,41 +292,41 @@ export function FirstUseWizard({
         </form>
       )}
 
-      {/* Passo 3: Cartão */}
+      {/* Passo 3: Cartão (mesmos valores padrão do formulário único) */}
       {step === 3 && (
         <form action={cardAction} className="mt-4 space-y-3">
           <input type="hidden" name="planId" value={planId} />
-          <input type="hidden" name="color" value="#8B5CF6" />
+          <input type="hidden" name="color" value={DEFAULT_CARD_COLOR} />
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium text-muted">
+              <label className="mb-1 block text-xs font-medium text-[var(--fg-muted)]">
                 Nome do cartão
               </label>
               <input
                 name="name"
                 required
                 placeholder="Ex.: Nubank, Inter"
-                className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm"
+                className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--fg)]"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-muted">
-                Limite (R$)
+              <label className="mb-1 block text-xs font-medium text-[var(--fg-muted)]">
+                Limite total (R$)
               </label>
               <input
                 name="limit"
                 required
                 inputMode="decimal"
-                placeholder="2.000,00"
-                className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm"
+                placeholder="2.500,00"
+                className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--fg)]"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="mb-1 block text-xs font-medium text-muted">
+              <label className="mb-1 block text-xs font-medium text-[var(--fg-muted)]">
                 Dia de fechamento
               </label>
               <input
@@ -346,12 +335,12 @@ export function FirstUseWizard({
                 required
                 min={1}
                 max={31}
-                defaultValue={10}
-                className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm"
+                defaultValue={DEFAULT_CARD_CLOSING_DAY}
+                className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--fg)]"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-muted">
+              <label className="mb-1 block text-xs font-medium text-[var(--fg-muted)]">
                 Dia de vencimento
               </label>
               <input
@@ -360,14 +349,14 @@ export function FirstUseWizard({
                 required
                 min={1}
                 max={31}
-                defaultValue={17}
-                className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm"
+                defaultValue={DEFAULT_CARD_DUE_DAY}
+                className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--fg)]"
               />
             </div>
           </div>
 
           {cardState && !cardState.ok && cardState.message && (
-            <p className="text-xs text-rose-500">{cardState.message}</p>
+            <p className="text-xs text-[var(--danger)]">{cardState.message}</p>
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -375,7 +364,7 @@ export function FirstUseWizard({
               type="button"
               onClick={handleDismiss}
               disabled={isClosing}
-              className="text-xs font-medium text-muted hover:underline"
+              className="text-xs font-medium text-[var(--fg-muted)] hover:underline"
             >
               Concluir depois
             </button>
@@ -384,14 +373,14 @@ export function FirstUseWizard({
                 type="button"
                 onClick={handleDismiss}
                 disabled={isClosing}
-                className="h-9 rounded-xl border border-border px-3.5 text-xs font-semibold"
+                className="h-9 rounded-xl border border-[var(--border)] px-3.5 text-xs font-semibold text-[var(--fg)]"
               >
                 Pular e concluir
               </button>
               <button
                 type="submit"
                 disabled={cardPending}
-                className="inline-flex h-9 items-center gap-1 rounded-xl bg-accent px-4 text-xs font-semibold text-accent-foreground disabled:opacity-60"
+                className="inline-flex h-9 items-center gap-1 rounded-xl bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-fg)] disabled:opacity-60"
               >
                 {cardPending ? "Salvando..." : "Concluir"}
                 <CheckCircle2 className="h-3.5 w-3.5" />

@@ -109,6 +109,37 @@ select {
   display: none;
 }
 
+/* Cards e painéis com efeito de vidro (blur 24px, fundo 89% opaco, fallback quase sólido) */
+.card-surface {
+  background-color: var(--surface);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+}
+
+.glass-overlay {
+  background-color: rgba(2, 6, 23, 0.68);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+
+.glass-panel {
+  /* Fallback quase sólido quando o dispositivo não suporta backdrop-filter */
+  background-color: color-mix(in srgb, var(--surface) 97%, transparent);
+  color: var(--fg);
+  border: 1px solid color-mix(in srgb, var(--border) 92%, transparent);
+  max-height: calc(var(--vvh, 100dvh) - 1rem);
+  overflow: hidden;
+}
+
+@supports ((backdrop-filter: blur(24px)) or (-webkit-backdrop-filter: blur(24px))) {
+  .glass-panel {
+    background-color: color-mix(in srgb, var(--surface) 89%, transparent);
+    -webkit-backdrop-filter: blur(24px) saturate(140%);
+    backdrop-filter: blur(24px) saturate(140%);
+  }
+}
+
 /* =====================================================================
    PADRÃO DE ANIMAÇÃO (uma única linguagem para todo o app)
    - Entrada: surgir + subir levemente (anim-rise / anim-fade)

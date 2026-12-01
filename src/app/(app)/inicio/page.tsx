@@ -18,15 +18,15 @@ import {
   type UpcomingBillItem,
 } from "@/components/dashboard/inicio-interactive-sections";
 import { ReorderableDashboard } from "@/components/dashboard/reorderable-dashboard";
-import {
-  FirstUseWizard,
-  shouldShowFirstUseOnboarding,
-} from "@/components/onboarding/first-use-wizard";
+import { WidgetAndRemindersSync } from "@/components/native/widget-and-reminders-sync";
+import { FirstUseWizard } from "@/components/onboarding/first-use-wizard";
 import { PlanBadge } from "@/components/plans/plan-icon";
 import { MoneyValue } from "@/components/privacy/privacy-provider";
 import { Alert } from "@/components/ui/alert";
 import { EmptyState } from "@/components/ui/empty-state";
 import { computeAccountsOverview } from "@/lib/finance/accounts";
+import { computeCardStatementSummary } from "@/lib/finance/credit-cards";
+import { shouldShowFirstUseOnboarding } from "@/lib/onboarding/eligibility";
 import { computeCategoryBudgetStatus } from "@/lib/finance/categories";
 import { resolveCategoryIconId } from "@/lib/finance/category-icons";
 import { todayIsoInSaoPaulo } from "@/lib/finance/dates";
@@ -517,8 +517,81 @@ export default async function InicioPage({
     </section>
   );
 
+  const reminderBills = data.transactions
+    .filter(
+      (t) =>
+        t.type === "expense" &&
+        !t.is_clt_payroll_loan &&
+        !t.transfer_group_id &&
+        !t.statement_payment_id &&
+        t.date >= todayIso,
+    )
+    .slice(0, 30)
+    .map((t) => ({
+      id: t.id,
+      description: t.description,
+      amountCents: t.amount_cents,
+      dueDateIso: t.date,
+      status: t.status,
+    }));
+
+  const reminderCardStatements = data.creditCards
+    .filter((c) => c.is_active)
+    .map((card) => {
+      const summary = computeCardStatementSummary(
+        {
+          id: card.id,
+          name: card.name,
+          color: card.color,
+          limitCents: card.limit_cents,
+          personalLimitCents: card.personal_limit_cents,
+          closingDay: card.closing_day,
+          dueDay: card.due_day,
+          last4: card.last4,
+          isActive: card.is_active,
+        },
+        currentMonth,
+        data.transactions.map((t) => ({
+          id: t.id,
+          creditCardId: t.credit_card_id,
+          statementMonth: t.statement_month,
+          type: t.type,
+          amountCents: t.amount_cents,
+          date: t.date,
+          status: t.status,
+          statementPaymentId: t.statement_payment_id,
+        })),
+        {
+          referenceDateIso: todayIso,
+          statements: data.creditCardStatements.map((s) => ({
+            id: s.id,
+            creditCardId: s.credit_card_id,
+            statementMonth: s.statement_month,
+            status: s.status,
+            paidAmountCents: s.paid_amount_cents,
+            paidAt: s.paid_at,
+            paidAccountId: s.paid_account_id,
+          })),
+        },
+      );
+      return {
+        cardId: card.id,
+        cardName: card.name,
+        statementMonth: currentMonth,
+        dueDateIso: summary.dueDateIso,
+        pendingCents: summary.statementPendingCents,
+        statementStatus: summary.statementStatus,
+      };
+    });
+
   return (
     <div className="space-y-6">
+      <WidgetAndRemindersSync
+        availablePerDayCents={cycleSummary.availablePerDayCents}
+        cycleLabel={`${cycleSummary.remainingDays} dia${cycleSummary.remainingDays === 1 ? "" : "s"} até o pagamento`}
+        bills={reminderBills}
+        cardStatements={reminderCardStatements}
+      />
       {params.aviso === "senha_atualizada" && (
         <Alert variant="success" title="Senha atualizada">
           Sua nova senha foi salva com sucesso.

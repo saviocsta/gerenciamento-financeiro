@@ -17,27 +17,27 @@ export const dynamic = "force-dynamic";
 const highlights = [
   {
     icon: ShieldCheck,
-    title: "Privacidade e isolamento real",
+    title: "Privacidade de verdade",
     description:
-      "Row Level Security em todas as tabelas do PostgreSQL. Nenhuma senha de banco nem número completo de cartão é solicitado.",
+      "Seus dados são só seus. Nunca pedimos senha de banco nem número completo do seu cartão.",
   },
   {
     icon: CalendarClock,
-    title: "Cálculos determinísticos",
+    title: "Contas na ponta do lápis",
     description:
-      "Valores sempre em centavos inteiros e fuso de São Paulo. Dias úteis, parcelas e previsões feitos em código testado.",
+      "Veja quanto pode gastar por dia até o próximo pagamento, com dias úteis, parcelas e faturas sempre certos.",
   },
   {
     icon: Layers,
-    title: "Vários planejamentos independentes",
+    title: "Tudo no seu lugar",
     description:
-      "Separe vida pessoal, casa, viagem ou metas sem misturar saldos, categorias, parcelas ou histórico.",
+      "Separe contas pessoais, casa, viagem ou metas em planejamentos diferentes sem misturar os saldos.",
   },
   {
     icon: Lock,
-    title: "Controle total dos seus dados",
+    title: "Você no controle",
     description:
-      "Exporte tudo em JSON quando quiser, encerre sessões em todos os dispositivos ou exclua sua conta de forma definitiva.",
+      "Baixe uma cópia dos seus dados quando quiser, saia de todos os aparelhos ou exclua sua conta em poucos toques.",
   },
 ];
 
