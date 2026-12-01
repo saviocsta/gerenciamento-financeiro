@@ -114,7 +114,9 @@ export async function generateXlsxExport(
     },
     {
       label: "Categoria",
-      value: meta.categoryFilterName || "Todas as categorias",
+      value: meta.categoryFilterName
+        ? neutralizeFormulaForExport(meta.categoryFilterName)
+        : "Todas as categorias",
     },
     { label: "Total de lançamentos", value: rows.length },
     { label: "Entradas", value: formatCentsToBrl(totals.totalIncomeCents) },

@@ -90,6 +90,46 @@ export default function PrivacidadePage() {
               O assistente analisa exclusivamente os resultados pré-calculados
               do planejamento ativo, exige confirmação explícita antes de
               qualquer alteração e não realiza recomendações de investimentos.
+              Quando um provedor externo de IA está ativo no servidor, apenas o
+              resumo numérico necessário daquela consulta é enviado, sem
+              compartilhar senhas ou dados de outros planejamentos.
+            </p>
+          </section>
+
+          <section className="space-y-2 text-sm leading-relaxed text-[var(--fg-muted)]">
+            <h2 className="text-base font-bold text-[var(--fg)]">
+              5. Infraestrutura, retenção e exclusão
+            </h2>
+            <p>
+              O aplicativo utiliza infraestrutura em nuvem com criptografia em
+              trânsito e em repouso (hospedagem na Vercel e banco de dados e
+              autenticação no Supabase). Seus registros permanecem ativos
+              enquanto sua conta existir. Ao acionar a exclusão permanente na
+              página{" "}
+              <Link href="/conta" className="font-semibold text-[var(--accent)] hover:underline">
+                Conta
+              </Link>
+              , todos os planejamentos, lançamentos, regras, metas e conversas
+              de IA vinculados ao seu usuário são apagados em cascata do banco
+              de dados.
+            </p>
+          </section>
+
+          <section className="space-y-2 text-sm leading-relaxed text-[var(--fg-muted)]">
+            <h2 className="text-base font-bold text-[var(--fg)]">
+              6. Contato sobre privacidade
+            </h2>
+            <p>
+              Para dúvidas, solicitações sobre seus dados pessoais ou reporte de
+              incidentes de segurança, entre em contato pelo e-mail do
+              responsável pelo projeto:{" "}
+              <a
+                href="mailto:savio.azevedo.decosta@gmail.com"
+                className="font-semibold text-[var(--accent)] hover:underline"
+              >
+                savio.azevedo.decosta@gmail.com
+              </a>
+              .
             </p>
           </section>
         </article>
