@@ -362,7 +362,8 @@ describe("Fase 0 — Integridade de Saldo, Virada de Mês, Salário, Parcelas, 1
   });
 
   it("transporta a sobra de novembro (R$ 527,35) no ciclo entre pagamentos (Início) ao virar para dezembro", () => {
-    // Em 30/11/2026, o ciclo atual mostra sobra de R$ 527,35
+    // Em 30/11/2026, o ciclo considera TODAS as datas de renda: 24/11 (13º recebido) -> 07/12 (1ª quinzena).
+    // Logo inclui o 13º (710,00), gastos anteriores na abertura (-129,00) e os gastos até 06/12 (53,65 + 610,46).
     const novCycle = calculatePayCycleSummary({
       initialBalanceCents: 0,
       initialBalanceDate: "2026-11-28",
@@ -371,11 +372,15 @@ describe("Fase 0 — Integridade de Saldo, Virada de Mês, Salário, Parcelas, 1
       manualEvents: eventItems,
       transactions: txCycleItems,
     });
+    expect(novCycle.cycleStartDate).toBe("2026-11-24");
+    expect(novCycle.nextPayDate).toBe("2026-12-07");
+    expect(novCycle.openingBalanceCents).toBe(-12900);
     expect(novCycle.payInflowsCents).toBe(71000);
-    expect(novCycle.totalOutflowsCents).toBe(18265);
-    expect(novCycle.remainingCents).toBe(52735);
+    expect(novCycle.totalOutflowsCents).toBe(5365 + 10000 + 8990 + 42056);
+    expect(novCycle.remainingCents).toBe(52735 - 10000 - 8990 - 42056);
 
     // Em 07/12/2026 (5º dia útil de dezembro = 1ª quinzena), a sobra de novembro + gastos de 05/12 entram na abertura
+    // e o próximo pagamento já aponta para a 2ª parcela do 13º (15/12/2026).
     const decCycle = calculatePayCycleSummary({
       initialBalanceCents: 0,
       initialBalanceDate: "2026-11-28",
@@ -387,8 +392,9 @@ describe("Fase 0 — Integridade de Saldo, Virada de Mês, Salário, Parcelas, 1
 
     // Antes de 07/12: +710,00 (13º nov) - 182,65 (nov) - 610,46 (Internet + Academia + Nubank em 05/12) = -83,11
     expect(decCycle.cycleStartDate).toBe("2026-12-07");
+    expect(decCycle.nextPayDate).toBe("2026-12-15");
     expect(decCycle.openingBalanceCents).toBe(52735 - 10000 - 8990 - 42056);
-    expect(decCycle.payInflowsCents).toBe(65900 + 60000); // Q1 (659,00) + 2ª parcela 13º (600,00 em 15/12)
+    expect(decCycle.payInflowsCents).toBe(65900); // Q1 (659,00); 2ª parcela do 13º (15/12) abre o ciclo seguinte
   });
 
   it("respeita estritamente initialBalanceDate quando o usuário definiu saldo inicial diferente de zero (não duplica passado)", () => {

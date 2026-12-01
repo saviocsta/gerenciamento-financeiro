@@ -108,6 +108,8 @@ describe("Paridade de saldo nov/26 -> dez/26 entre Início, Gastos, Previsão e 
     expect(carryover + decNetIsolated).toBe(47968);
 
     // 3. Início (calculatePayCycleSummary em 01/12/2026)
+    // Próximo pagamento é 07/12/2026 (5º dia útil = 1ª quinzena), NÃO 01/01/2027!
+    // Entre 24/11 (13º recebido) e 06/12 (véspera da 1ª quinzena), a sobra carregada de novembro é exatamente R$ 527,35.
     const cycle = calculatePayCycleSummary({
       initialBalanceCents: 0,
       initialBalanceDate: "2026-11-28",
@@ -116,8 +118,10 @@ describe("Paridade de saldo nov/26 -> dez/26 entre Início, Gastos, Previsão e 
       manualEvents,
       transactions: txs,
     });
-    expect(cycle.openingBalanceCents).toBe(52735);
-    expect(cycle.remainingCents).toBe(47968);
+    expect(cycle.cycleStartDate).toBe("2026-11-24");
+    expect(cycle.nextPayDate).toBe("2026-12-07");
+    expect(cycle.remainingDays).toBe(6);
+    expect(cycle.remainingCents).toBe(52735);
 
     // 4. IA (buildPlanFinancialDigest)
     const planRow = {
@@ -229,7 +233,8 @@ describe("Paridade de saldo nov/26 -> dez/26 entre Início, Gastos, Previsão e 
       goals: [],
     });
 
-    expect(digest.cycle.remainingCents).toBe(47968);
+    // IA: ciclo até 07/12 tem exatamente R$ 527,35 e fechamento projetado de dezembro R$ 479,68
+    expect(digest.cycle.remainingCents).toBe(52735);
     expect(digest.monthlyBreakdown[0]?.closingBalanceCents).toBe(47968);
   });
 });

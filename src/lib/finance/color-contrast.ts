@@ -11,7 +11,7 @@ export const CARD_COLOR_OPTIONS = [
   { hex: "#E11D48", label: "Vermelho" },
   { hex: "#16A34A", label: "Verde" },
   { hex: "#CA8A04", label: "Dourado" },
-  { hex: "#0F172A", label: "Preto" },
+  { hex: "#334155", label: "Grafite" },
 ] as const;
 
 export const DEFAULT_CARD_COLOR = "#8B5CF6";

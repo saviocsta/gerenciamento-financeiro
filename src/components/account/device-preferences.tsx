@@ -28,6 +28,7 @@ export function DevicePreferencesCard() {
   const [isAndroid, setIsAndroid] = useState(false);
   const [biometricAvailable, setBiometricAvailable] = useState(false);
   const [biometricEnabled, setBiometricEnabled] = useState(false);
+  const [biometricNeedsApkUpdate, setBiometricNeedsApkUpdate] = useState(false);
   const [prefs, setPrefs] = useState<ReminderPreferences>(
     DEFAULT_REMINDER_PREFERENCES,
   );
@@ -36,7 +37,8 @@ export function DevicePreferencesCard() {
   useEffect(() => {
     let active = true;
     const android = isAndroidNativeApp();
-    void Promise.resolve().then(async () => {
+
+    async function refreshStatus() {
       if (!active) return;
       setIsAndroid(android);
       setPrefs(loadReminderPreferences());
@@ -45,10 +47,23 @@ export function DevicePreferencesCard() {
         if (!active) return;
         setBiometricAvailable(st.available);
         setBiometricEnabled(st.enabled);
+        setBiometricNeedsApkUpdate(Boolean(st.pluginMissing));
       }
-    });
+    }
+
+    void refreshStatus();
+
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void refreshStatus();
+      }
+    };
+    window.addEventListener("focus", onVisibility);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       active = false;
+      window.removeEventListener("focus", onVisibility);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, []);
 
@@ -202,10 +217,12 @@ export function DevicePreferencesCard() {
 
         <p className="mt-1.5 text-xs leading-relaxed text-[var(--fg-muted)]">
           {isAndroid
-            ? biometricAvailable
-              ? "Exige impressão digital, rosto ou senha do celular sempre que você abrir ou voltar para o Meu Bolso."
-              : "Configure impressão digital ou bloqueio de tela nas configurações do Android para ativar esta proteção."
-            : "Disponível no aplicativo Android (APK). Ative por lá para proteger suas finanças com digital ou rosto."}
+            ? biometricNeedsApkUpdate
+              ? "Atualize para o APK mais recente do Meu Bolso para ativar o bloqueio por digital ou bloqueio de tela."
+              : biometricAvailable
+                ? "Exige impressão digital, rosto ou senha do celular sempre que você abrir ou voltar para o Meu Bolso."
+                : "Configure impressão digital ou bloqueio de tela (PIN, padrão ou senha) nas configurações do Android para ativar esta proteção."
+            : "Disponível no aplicativo Android (APK). Ative por lá para proteger suas finanças com digital ou bloqueio de tela."}
         </p>
       </div>
 

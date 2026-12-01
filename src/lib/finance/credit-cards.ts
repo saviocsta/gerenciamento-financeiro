@@ -1,6 +1,14 @@
 /**
  * Cálculos determinísticos de faturas, limite, teto pessoal, alertas (80%/100%),
+ * assinaturas (previsão vs limite), faturas manuais sem duplicidade,
  * simulação de compra e melhor cartão do dia em centavos inteiros.
+ *
+ * Regra unificada em todo o app:
+ * - O mês da fatura (`statementMonth`, YYYY-MM) é SEMPRE definido pela DATA DE VENCIMENTO.
+ * - Compras e parcelas entram na fatura conforme o dia de fechamento e vencem no mês correspondente.
+ * - Faturas informadas manualmente ficam travadas no mês de vencimento informado e nunca são reclassificadas pelo fechamento.
+ * - Assinaturas só ocupam limite quando o dia da cobrança chegar; cobranças futuras aparecem como previsão por mês.
+ * - Compras marcadas como "já incluídas na fatura manual" não somam duas vezes no cartão nem no saldo global.
  */
 
 import {
@@ -14,6 +22,77 @@ import { assertSafeCents, type Cents } from "./money";
 
 export type CardStatementStatus = "open" | "closed" | "paid" | "overdue";
 export type CardAlertLevel = "none" | "warning_80" | "exceeded_100";
+
+export const MANUAL_STATEMENT_TAG = "[fatura-manual]";
+export const SUBSCRIPTION_TAG = "[assinatura]";
+export const INCLUDED_IN_STATEMENT_TAG = "[incluida-na-fatura]";
+export const PIX_CREDIT_TAG = "[pix-no-credito]";
+
+const SHORT_MONTHS_PT = [
+  "jan",
+  "fev",
+  "mar",
+  "abr",
+  "mai",
+  "jun",
+  "jul",
+  "ago",
+  "set",
+  "out",
+  "nov",
+  "dez",
+] as const;
+
+/**
+ * Formata YYYY-MM como "jan/27", "mar/27", "dez/26" (nunca exibe "2027-03" na UI).
+ */
+export function formatStatementMonthPt(ym: string): string {
+  const m = /^(\d{4})-(\d{2})$/.exec(ym);
+  if (!m) return ym;
+  const idx = Math.max(0, Math.min(11, Number(m[2]) - 1));
+  return `${SHORT_MONTHS_PT[idx]}/${m[1].slice(2)}`;
+}
+
+export function isManualCardStatementTx(tx: {
+  notes?: string | null;
+  isManualStatement?: boolean;
+}): boolean {
+  if (tx.isManualStatement) return true;
+  return Boolean(tx.notes && tx.notes.includes(MANUAL_STATEMENT_TAG));
+}
+
+export function isCardSubscriptionTx(tx: {
+  notes?: string | null;
+  isSubscription?: boolean;
+  recurrenceKind?: "recurring" | "installment" | null;
+}): boolean {
+  if (tx.isSubscription) return true;
+  if (tx.recurrenceKind === "recurring") return true;
+  return Boolean(tx.notes && tx.notes.includes(SUBSCRIPTION_TAG));
+}
+
+export function isIncludedInManualStatementTx(tx: {
+  notes?: string | null;
+  includedInManualStatement?: boolean;
+}): boolean {
+  if (tx.includedInManualStatement) return true;
+  return Boolean(tx.notes && tx.notes.includes(INCLUDED_IN_STATEMENT_TAG));
+}
+
+export function isPixCreditTx(tx: { notes?: string | null }): boolean {
+  return Boolean(tx.notes && tx.notes.includes(PIX_CREDIT_TAG));
+}
+
+export function stripCardMetaTags(notes: string | null | undefined): string {
+  if (!notes) return "";
+  return notes
+    .replaceAll(MANUAL_STATEMENT_TAG, "")
+    .replaceAll(SUBSCRIPTION_TAG, "")
+    .replaceAll(INCLUDED_IN_STATEMENT_TAG, "")
+    .replaceAll(PIX_CREDIT_TAG, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
 
 export interface CardSummaryInput {
   id: string;
@@ -36,12 +115,17 @@ export interface CardTransactionInput {
   date: string;
   status: "paid" | "pending";
   statementPaymentId?: string | null;
+  notes?: string | null;
+  isManualStatement?: boolean;
+  isSubscription?: boolean;
+  includedInManualStatement?: boolean;
+  recurrenceKind?: "recurring" | "installment" | null;
 }
 
 export interface CardStatementRecordInput {
   id: string;
   creditCardId: string;
-  statementMonth: string; // YYYY-MM
+  statementMonth: string; // YYYY-MM (mês de vencimento)
   status: CardStatementStatus;
   paidAmountCents: Cents;
   paidAt: string | null;
@@ -50,13 +134,21 @@ export interface CardStatementRecordInput {
 
 export interface CardStatementSummary {
   card: CardSummaryInput;
-  statementMonth: string; // YYYY-MM
+  statementMonth: string; // YYYY-MM (mês de vencimento)
   closingDateIso: string;
   dueDateIso: string;
   statementStatus: CardStatementStatus;
+  /** Total efetivo da fatura (excluindo compras marcadas como já incluídas em fatura manual) */
   statementTotalCents: Cents;
   statementPaidCents: Cents;
   statementPendingCents: Cents;
+  /** Assinaturas futuras previstas nesta fatura cujo dia da cobrança ainda não chegou */
+  subscriptionForecastInMonthCents: Cents;
+  /** Total de assinaturas futuras em todos os meses (não consomem limite hoje) */
+  totalFutureSubscriptionsCents: Cents;
+  /** Quantidade de faturas manuais registradas nesta competência */
+  hasManualStatementInMonth: boolean;
+  /** Limite efetivamente ocupado hoje (parcelas + faturas manuais + compras + assinaturas já cobradas) */
   usedLimitCents: Cents;
   availableLimitCents: Cents;
   limitUsagePct: number;
@@ -114,26 +206,48 @@ function maxAlertLevel(a: CardAlertLevel, b: CardAlertLevel): CardAlertLevel {
 }
 
 /**
- * Determina a competência (YYYY-MM) da fatura para uma compra no cartão.
- * Compras feitas após o dia de fechamento entram na fatura do mês seguinte.
+ * Determina a competência (YYYY-MM) da fatura para uma compra no cartão,
+ * definida sempre pela DATA DE VENCIMENTO da fatura.
+ *
+ * Exemplo 1 (PicPay: fecha 14, vence 20 — dueDay >= closingDay):
+ *   - Compra em 2027-01-10 (<= 14) -> fecha 14/01, vence 20/01 -> "2027-01" (jan/27)
+ *   - Compra em 2027-01-15 (> 14)  -> fecha 14/02, vence 20/02 -> "2027-02" (fev/27)
+ * Exemplo 2 (Nubank: fecha 25, vence 01 — dueDay < closingDay):
+ *   - Compra em 2026-12-20 (<= 25) -> fecha 25/12, vence 01/01/2027 -> "2027-01" (jan/27)
+ *   - Compra em 2026-12-26 (> 25)  -> fecha 25/01/2027, vence 01/02/2027 -> "2027-02" (fev/27)
  */
 export function computeStatementMonth(
   purchaseDateIso: string,
   closingDay: number,
+  dueDay?: number,
 ): string {
   const { year, month, day } = parseIsoParts(purchaseDateIso);
   const clampedClosing = Math.min(closingDay, daysInMonth(year, month));
 
+  let closingYm: string;
   if (day <= clampedClosing) {
-    return `${year}-${String(month).padStart(2, "0")}`;
+    closingYm = `${year}-${String(month).padStart(2, "0")}`;
+  } else {
+    const nextMonthDate = new Date(Date.UTC(year, month, 1));
+    closingYm = `${nextMonthDate.getUTCFullYear()}-${String(nextMonthDate.getUTCMonth() + 1).padStart(2, "0")}`;
   }
 
-  const nextMonthDate = new Date(Date.UTC(year, month, 1));
-  return `${nextMonthDate.getUTCFullYear()}-${String(nextMonthDate.getUTCMonth() + 1).padStart(2, "0")}`;
+  // Se o vencimento é menor que o fechamento (ex.: fecha 25, vence 01), a fatura vence no mês seguinte
+  if (dueDay !== undefined && dueDay < closingDay) {
+    return addYearMonths(closingYm, 1);
+  }
+
+  return closingYm;
 }
 
 /**
- * Calcula a data de fechamento e vencimento da fatura para uma competência YYYY-MM.
+ * Calcula a data de fechamento e a data de vencimento da fatura para uma competência YYYY-MM,
+ * onde `statementMonth` representa sempre o MÊS DE VENCIMENTO da fatura.
+ *
+ * Exemplo 1 (PicPay: fecha 14, vence 20), statementMonth = "2027-01":
+ *   - closingDateIso = "2027-01-14", dueDateIso = "2027-01-20"
+ * Exemplo 2 (Nubank: fecha 25, vence 01), statementMonth = "2027-01":
+ *   - closingDateIso = "2026-12-25", dueDateIso = "2027-01-01" (virada de ano!)
  */
 export function getStatementDates(
   statementMonth: string,
@@ -147,35 +261,53 @@ export function getStatementDates(
   const year = Number(match[1]);
   const month = Number(match[2]);
 
-  const closingDateIso = formatPartsToIso(
+  const dueDateIso = formatPartsToIso(
     year,
     month,
-    Math.min(closingDay, daysInMonth(year, month)),
+    Math.min(dueDay, daysInMonth(year, month)),
   );
 
-  // Se o vencimento for menor que o fechamento (ex.: fecha dia 25, vence dia 05), vence no mês seguinte
+  // Se vence antes do fechamento (ex.: fecha 25, vence 01), o fechamento aconteceu no mês anterior
   if (dueDay < closingDay) {
-    const nextDt = new Date(Date.UTC(year, month, 1));
-    const nextYear = nextDt.getUTCFullYear();
-    const nextMonth = nextDt.getUTCMonth() + 1;
+    const prevYm = addYearMonths(statementMonth, -1);
+    const prevYear = Number(prevYm.slice(0, 4));
+    const prevMonth = Number(prevYm.slice(5, 7));
     return {
-      closingDateIso,
-      dueDateIso: formatPartsToIso(
-        nextYear,
-        nextMonth,
-        Math.min(dueDay, daysInMonth(nextYear, nextMonth)),
+      closingDateIso: formatPartsToIso(
+        prevYear,
+        prevMonth,
+        Math.min(closingDay, daysInMonth(prevYear, prevMonth)),
       ),
+      dueDateIso,
     };
   }
 
   return {
-    closingDateIso,
-    dueDateIso: formatPartsToIso(
+    closingDateIso: formatPartsToIso(
       year,
       month,
-      Math.min(dueDay, daysInMonth(year, month)),
+      Math.min(closingDay, daysInMonth(year, month)),
     ),
+    dueDateIso,
   };
+}
+
+/**
+ * Resolve o mês de fatura efetivo de uma transação de cartão:
+ * - Faturas manuais mantêm estritamente o `statementMonth` informado (nunca reclassificadas pelo fechamento).
+ * - Demais compras usam `statementMonth` salvo ou calculam por fechamento + vencimento.
+ */
+export function resolveTransactionStatementMonth(
+  tx: Pick<CardTransactionInput, "statementMonth" | "date" | "notes" | "isManualStatement">,
+  card: Pick<CardSummaryInput, "closingDay" | "dueDay">,
+): string {
+  if (tx.statementMonth && /^\d{4}-\d{2}$/.test(tx.statementMonth)) {
+    return tx.statementMonth;
+  }
+  if (isManualCardStatementTx(tx)) {
+    return tx.date.slice(0, 7);
+  }
+  return computeStatementMonth(tx.date, card.closingDay, card.dueDay);
 }
 
 /**
@@ -247,12 +379,13 @@ export function computeCardStatementSummary(
     }
   }
 
-  // Agrupa compras por competência da fatura para calcular limite utilizado com precisão
-  // (descontando pagamentos totais ou parciais já registrados nas faturas)
+  // Agrupa pendências por competência da fatura para calcular limite ocupado com exatidão
   const pendingByMonth = new Map<string, Cents>();
   let statementTotalCents = 0;
   let statementTxPaidCents = 0;
-  let statementTxPendingCents = 0;
+  let subscriptionForecastInMonthCents = 0;
+  let totalFutureSubscriptionsCents = 0;
+  let hasManualStatementInMonth = false;
   let transactionCount = 0;
 
   for (const tx of transactions) {
@@ -260,8 +393,40 @@ export function computeCardStatementSummary(
     // Nunca contar o próprio lançamento de pagamento da fatura como compra no cartão
     if (tx.statementPaymentId) continue;
 
-    const txStatement =
-      tx.statementMonth ?? computeStatementMonth(tx.date, card.closingDay);
+    const txStatement = resolveTransactionStatementMonth(tx, card);
+    const isManual = isManualCardStatementTx(tx);
+    const isSubscription = isCardSubscriptionTx(tx);
+    const isFutureSubscription =
+      isSubscription && tx.status === "pending" && tx.date > referenceDateIso;
+    const isIncludedInManual = isIncludedInManualStatementTx(tx);
+
+    if (txStatement === statementMonth) {
+      transactionCount += 1;
+      if (isManual) {
+        hasManualStatementInMonth = true;
+      }
+    }
+
+    // Compra marcada como "já incluída na fatura manual" não soma duas vezes
+    if (isIncludedInManual) {
+      continue;
+    }
+
+    // Assinatura futura cujo dia de cobrança ainda não chegou: entra em previsão, NÃO ocupa limite hoje
+    if (isFutureSubscription) {
+      totalFutureSubscriptionsCents = assertSafeCents(
+        totalFutureSubscriptionsCents + tx.amountCents,
+      );
+      if (txStatement === statementMonth) {
+        subscriptionForecastInMonthCents = assertSafeCents(
+          subscriptionForecastInMonthCents + tx.amountCents,
+        );
+        statementTotalCents = assertSafeCents(
+          statementTotalCents + tx.amountCents,
+        );
+      }
+      continue;
+    }
 
     if (tx.status === "pending") {
       pendingByMonth.set(
@@ -271,19 +436,14 @@ export function computeCardStatementSummary(
     }
 
     if (txStatement === statementMonth) {
-      transactionCount += 1;
       statementTotalCents = assertSafeCents(statementTotalCents + tx.amountCents);
       if (tx.status === "paid") {
         statementTxPaidCents = assertSafeCents(statementTxPaidCents + tx.amountCents);
-      } else {
-        statementTxPendingCents = assertSafeCents(
-          statementTxPendingCents + tx.amountCents,
-        );
       }
     }
   }
 
-  // Limite ocupado = soma de todas as compras/parcelas pendentes em todas as faturas,
+  // Limite ocupado hoje = compras + parcelas + faturas manuais pendentes + assinaturas já cobradas,
   // abatendo pagamentos parciais/totais registrados na tabela credit_card_statements
   let usedLimitCents = 0;
   for (const [ym, monthPendingCents] of pendingByMonth.entries()) {
@@ -327,7 +487,6 @@ export function computeCardStatementSummary(
       ? card.personalLimitCents
       : null;
 
-  // Teto pessoal acompanha a fatura do mês selecionado (ou limite usado quando maior)
   const personalLimitUsagePct =
     personalLimitCents !== null
       ? Math.round((statementTotalCents / personalLimitCents) * 100)
@@ -348,6 +507,9 @@ export function computeCardStatementSummary(
     statementTotalCents,
     statementPaidCents,
     statementPendingCents,
+    subscriptionForecastInMonthCents,
+    totalFutureSubscriptionsCents,
+    hasManualStatementInMonth,
     usedLimitCents,
     availableLimitCents,
     limitUsagePct,
@@ -365,7 +527,7 @@ export function computeCardStatementSummary(
 
 /**
  * Simula uma compra (à vista ou parcelada) em um cartão de crédito,
- * mostrando em quais faturas as parcelas cairão e o impacto no limite e no teto pessoal.
+ * mostrando em quais faturas (por vencimento) as parcelas cairão e o impacto no limite e no teto pessoal.
  */
 export function simulateCardPurchase(params: {
   card: CardSummaryInput;
@@ -384,6 +546,7 @@ export function simulateCardPurchase(params: {
   const firstStatementMonth = computeStatementMonth(
     params.purchaseDateIso,
     params.card.closingDay,
+    params.card.dueDay,
   );
 
   const baseInstallment = Math.floor(safeAmount / safeInstallments);
@@ -477,6 +640,7 @@ export function pickBestCardForToday(params: {
     const statementMonth = computeStatementMonth(
       params.referenceDateIso,
       card.closingDay,
+      card.dueDay,
     );
     const summary = computeCardStatementSummary(
       card,

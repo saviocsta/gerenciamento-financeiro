@@ -10,6 +10,7 @@
  *   mas são neutras nos totais globais de entradas e saídas do planejamento.
  */
 
+import { isIncludedInManualStatementTx } from "./credit-cards";
 import { assertSafeCents, type Cents } from "./money";
 
 export type PaymentMethod =
@@ -21,10 +22,13 @@ export type PaymentMethod =
   | "boleto"
   | "other";
 
-export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+export type FormPaymentMethod = PaymentMethod | "pix_credit";
+
+export const PAYMENT_METHOD_LABELS: Record<FormPaymentMethod, string> = {
   pix: "Pix",
   debit: "Débito",
-  credit: "Crédito",
+  credit: "Cartão de crédito",
+  pix_credit: "Pix no crédito",
   cash: "Dinheiro",
   transfer: "Transferência",
   boleto: "Boleto",
@@ -32,17 +36,22 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
 };
 
 export const PAYMENT_METHOD_OPTIONS: readonly {
-  value: PaymentMethod;
+  value: FormPaymentMethod;
   label: string;
 }[] = [
   { value: "pix", label: "Pix" },
   { value: "debit", label: "Débito" },
-  { value: "credit", label: "Crédito" },
+  { value: "credit", label: "Cartão de crédito" },
+  { value: "pix_credit", label: "Pix no crédito" },
   { value: "cash", label: "Dinheiro" },
   { value: "boleto", label: "Boleto" },
   { value: "transfer", label: "Transferência" },
   { value: "other", label: "Outro" },
 ];
+
+export function isCreditCardPaymentMethod(method: string): boolean {
+  return method === "credit" || method === "pix_credit";
+}
 
 export interface AccountInput {
   id: string;
@@ -90,13 +99,22 @@ export interface AccountsOverview {
 
 /**
  * Retorna true quando a transação NÃO deve entrar nos totais globais de entradas/saídas
- * do planejamento (transferência entre contas ou pagamento de fatura de cartão).
+ * do planejamento (transferência entre contas, pagamento de fatura de cartão, ou compra
+ * individual marcada como já incluída em uma fatura manual do mesmo mês).
  */
 export function isNeutralForBudgetTotals(tx: {
   transferGroupId?: string | null;
   statementPaymentId?: string | null;
+  transfer_group_id?: string | null;
+  statement_payment_id?: string | null;
+  notes?: string | null;
+  includedInManualStatement?: boolean;
 }): boolean {
-  return Boolean(tx.transferGroupId) || Boolean(tx.statementPaymentId);
+  return (
+    Boolean(tx.transferGroupId ?? tx.transfer_group_id) ||
+    Boolean(tx.statementPaymentId ?? tx.statement_payment_id) ||
+    isIncludedInManualStatementTx(tx)
+  );
 }
 
 /**

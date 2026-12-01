@@ -43,6 +43,7 @@ import { getEntityInitials } from "@/lib/finance/accounts";
 import { getReadableCardColors } from "@/lib/finance/color-contrast";
 import {
   computeCardStatementSummary,
+  formatStatementMonthPt,
   pickBestCardForToday,
 } from "@/lib/finance/credit-cards";
 import { formatIsoDateBr } from "@/lib/finance/dates";
@@ -151,6 +152,7 @@ export function CategoriesCardsManager({
         date: tx.date,
         status: tx.status,
         statementPaymentId: tx.statement_payment_id,
+        notes: tx.notes,
       })),
     [transactions],
   );
@@ -553,7 +555,7 @@ export function CategoriesCardsManager({
                 return (
                   <article
                     key={summary.card.id}
-                    className="rounded-2xl p-5 shadow-sm"
+                    className="rounded-2xl border border-white/15 p-5 shadow-sm"
                     style={{
                       backgroundColor: summary.card.color,
                       color: palette.textColor,
@@ -602,7 +604,7 @@ export function CategoriesCardsManager({
                           className="text-[11px] font-medium"
                           style={{ color: palette.mutedTextColor }}
                         >
-                          Fatura ({selectedMonth})
+                          Fatura de {formatStatementMonthPt(validMonth)}
                         </p>
                         <p className="mt-0.5 text-lg font-extrabold tabular-nums">
                           {formatMoney(summary.statementTotalCents)}
@@ -748,9 +750,12 @@ export function CategoriesCardsManager({
           aria-modal="true"
           aria-labelledby="cat-modal-title"
           className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-end justify-center p-0 sm:items-center sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowCategoryModal(false);
+          }}
         >
-          <div className="glass-panel anim-sheet w-full max-w-md overflow-y-auto rounded-t-3xl p-6 shadow-2xl sm:rounded-2xl">
-            <div className="mb-4 flex items-center justify-between">
+          <div className="glass-panel anim-sheet flex w-full max-w-md flex-col overflow-hidden rounded-t-3xl shadow-2xl sm:rounded-2xl">
+            <div className="shrink-0 flex items-center justify-between border-b border-[var(--border)] px-5 pb-3.5 pt-4 sm:px-6 sm:pt-5">
               <h2 id="cat-modal-title" className="text-lg font-bold text-[var(--fg)]">
                 {editingCategory ? "Editar categoria" : "Nova categoria"}
               </h2>
@@ -764,130 +769,135 @@ export function CategoriesCardsManager({
               </button>
             </div>
 
-            <form action={catAction} className="space-y-4">
-              <input type="hidden" name="planId" value={planId} />
-              {editingCategory && (
-                <input
-                  type="hidden"
-                  name="categoryId"
-                  value={editingCategory.id}
+            <form
+              action={catAction}
+              className="flex min-h-0 flex-1 flex-col overflow-hidden"
+            >
+              <div className="panel-scroll-body space-y-4 px-5 py-4 sm:px-6">
+                <input type="hidden" name="planId" value={planId} />
+                {editingCategory && (
+                  <input
+                    type="hidden"
+                    name="categoryId"
+                    value={editingCategory.id}
+                  />
+                )}
+                <input type="hidden" name="color" value={catColor} />
+                <input type="hidden" name="icon" value={catIcon} />
+
+                <div className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5">
+                  <span className="text-xs font-medium text-[var(--fg-muted)]">
+                    Prévia no app
+                  </span>
+                  <CategoryBadge
+                    name={catNameDraft.trim() || "Categoria"}
+                    icon={catIcon}
+                    color={catColor}
+                  />
+                </div>
+
+                <Input
+                  name="name"
+                  label="Nome da categoria"
+                  value={catNameDraft}
+                  onChange={(e) => setCatNameDraft(e.target.value)}
+                  placeholder="Ex.: Mercado, Pets, Assinaturas"
+                  required
                 />
-              )}
-              <input type="hidden" name="color" value={catColor} />
-              <input type="hidden" name="icon" value={catIcon} />
 
-              <div className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5">
-                <span className="text-xs font-medium text-[var(--fg-muted)]">
-                  Prévia no app
-                </span>
-                <CategoryBadge
-                  name={catNameDraft.trim() || "Categoria"}
-                  icon={catIcon}
-                  color={catColor}
-                />
-              </div>
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="cat-kind"
+                    className="block text-sm font-medium text-[var(--fg)]"
+                  >
+                    Tipo
+                  </label>
+                  <select
+                    id="cat-kind"
+                    name="kind"
+                    defaultValue={editingCategory?.kind ?? "expense"}
+                    className="block min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--fg)]"
+                  >
+                    <option value="expense">Saída</option>
+                    <option value="savings">Guardado</option>
+                    <option value="income">Entrada</option>
+                  </select>
+                </div>
 
-              <Input
-                name="name"
-                label="Nome da categoria"
-                value={catNameDraft}
-                onChange={(e) => setCatNameDraft(e.target.value)}
-                placeholder="Ex.: Mercado, Pets, Assinaturas"
-                required
-              />
+                <div className="space-y-2">
+                  <span className="block text-sm font-medium text-[var(--fg)]">
+                    Ícone fixo da categoria
+                  </span>
+                  <div className="grid grid-cols-6 gap-1.5 sm:grid-cols-8">
+                    {VISUAL_CATEGORY_ICONS.map((opt) => {
+                      const IconComp = opt.icon;
+                      const selected = catIcon === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          title={opt.label}
+                          aria-label={opt.label}
+                          aria-pressed={selected}
+                          onClick={() => setCatIcon(opt.id)}
+                          className={`inline-flex h-9 w-full items-center justify-center rounded-xl border transition-all ${
+                            selected
+                              ? "border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]"
+                              : "border-[var(--border)] bg-[var(--bg)] text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                          }`}
+                        >
+                          <IconComp className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="cat-kind"
-                  className="block text-sm font-medium text-[var(--fg)]"
-                >
-                  Tipo
-                </label>
-                <select
-                  id="cat-kind"
-                  name="kind"
-                  defaultValue={editingCategory?.kind ?? "expense"}
-                  className="block min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--fg)]"
-                >
-                  <option value="expense">Saída</option>
-                  <option value="savings">Guardado</option>
-                  <option value="income">Entrada</option>
-                </select>
-              </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Input
+                    name="monthlyLimit"
+                    label="Limite mensal (R$, opcional)"
+                    defaultValue={centsToInput(
+                      editingCategory?.monthly_limit_cents ?? null,
+                    )}
+                    placeholder="800,00"
+                  />
+                  <Input
+                    name="alertThresholdPct"
+                    type="number"
+                    min={1}
+                    max={100}
+                    defaultValue={editingCategory?.alert_threshold_pct ?? 80}
+                    label="Alerta em (%)"
+                  />
+                </div>
 
-              <div className="space-y-2">
-                <span className="block text-sm font-medium text-[var(--fg)]">
-                  Ícone fixo da categoria
-                </span>
-                <div className="grid grid-cols-6 gap-1.5 sm:grid-cols-8">
-                  {VISUAL_CATEGORY_ICONS.map((opt) => {
-                    const IconComp = opt.icon;
-                    const selected = catIcon === opt.id;
-                    return (
+                <div className="space-y-2">
+                  <span className="block text-sm font-medium text-[var(--fg)]">
+                    Cor
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    {PLAN_COLOR_OPTIONS.map((c) => (
                       <button
-                        key={opt.id}
+                        key={c.hex}
                         type="button"
-                        title={opt.label}
-                        aria-label={opt.label}
-                        aria-pressed={selected}
-                        onClick={() => setCatIcon(opt.id)}
-                        className={`inline-flex h-9 w-full items-center justify-center rounded-xl border transition-all ${
-                          selected
-                            ? "border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]"
-                            : "border-[var(--border)] bg-[var(--bg)] text-[var(--fg-muted)] hover:text-[var(--fg)]"
-                        }`}
-                      >
-                        <IconComp className="h-4 w-4" aria-hidden="true" />
-                      </button>
-                    );
-                  })}
+                        aria-label={`Cor ${c.label}`}
+                        onClick={() => setCatColor(c.hex)}
+                        className="h-8 w-8 rounded-full border-2 ring-1 ring-white/25"
+                        style={{
+                          backgroundColor: c.hex,
+                          borderColor:
+                            catColor.toUpperCase() === c.hex
+                              ? "var(--fg)"
+                              : "transparent",
+                        }}
+                      />
+                    ))}
+                  </div>
                 </div>
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Input
-                  name="monthlyLimit"
-                  label="Limite mensal (R$, opcional)"
-                  defaultValue={centsToInput(
-                    editingCategory?.monthly_limit_cents ?? null,
-                  )}
-                  placeholder="800,00"
-                />
-                <Input
-                  name="alertThresholdPct"
-                  type="number"
-                  min={1}
-                  max={100}
-                  defaultValue={editingCategory?.alert_threshold_pct ?? 80}
-                  label="Alerta em (%)"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <span className="block text-sm font-medium text-[var(--fg)]">
-                  Cor
-                </span>
-                <div className="flex flex-wrap gap-2">
-                  {PLAN_COLOR_OPTIONS.map((c) => (
-                    <button
-                      key={c.hex}
-                      type="button"
-                      aria-label={`Cor ${c.label}`}
-                      onClick={() => setCatColor(c.hex)}
-                      className="h-8 w-8 rounded-full border-2"
-                      style={{
-                        backgroundColor: c.hex,
-                        borderColor:
-                          catColor.toUpperCase() === c.hex
-                            ? "var(--fg)"
-                            : "transparent",
-                      }}
-                    />
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="shrink-0 flex justify-end gap-2 border-t border-[var(--border)] px-5 py-3.5 sm:px-6">
                 <Button
                   type="button"
                   variant="outline"
@@ -910,41 +920,51 @@ export function CategoriesCardsManager({
           role="dialog"
           aria-modal="true"
           aria-labelledby="merge-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+          className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMergingSource(null);
+          }}
         >
-          <div className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-2xl">
-            <h2 id="merge-modal-title" className="text-lg font-bold text-[var(--fg)]">
-              Mesclar categoria &ldquo;{mergingSource.name}&rdquo;
-            </h2>
-            <p className="mt-1 text-xs text-[var(--fg-muted)]">
-              Todos os lançamentos de <strong>{mergingSource.name}</strong>{" "}
-              serão movidos para a categoria de destino e{" "}
-              <strong>{mergingSource.name}</strong> será removida.
-            </p>
-            <form onSubmit={handleConfirmMerge} className="mt-4 space-y-4">
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="merge-target"
-                  className="block text-sm font-medium text-[var(--fg)]"
-                >
-                  Categoria de destino
-                </label>
-                <select
-                  id="merge-target"
-                  value={mergeTargetId}
-                  onChange={(e) => setMergeTargetId(e.target.value)}
-                  className="block min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--fg)]"
-                >
-                  {categories
-                    .filter((c) => c.id !== mergingSource.id)
-                    .map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                </select>
+          <div className="glass-panel anim-sheet flex w-full max-w-md flex-col overflow-hidden rounded-2xl shadow-2xl">
+            <div className="shrink-0 border-b border-[var(--border)] px-6 pb-3.5 pt-5">
+              <h2 id="merge-modal-title" className="text-lg font-bold text-[var(--fg)]">
+                Mesclar categoria &ldquo;{mergingSource.name}&rdquo;
+              </h2>
+            </div>
+            <form
+              onSubmit={handleConfirmMerge}
+              className="flex min-h-0 flex-1 flex-col overflow-hidden"
+            >
+              <div className="panel-scroll-body space-y-4 px-6 py-4">
+                <p className="text-xs text-[var(--fg-muted)]">
+                  Todos os lançamentos de <strong>{mergingSource.name}</strong>{" "}
+                  serão movidos para a categoria de destino e{" "}
+                  <strong>{mergingSource.name}</strong> será removida.
+                </p>
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="merge-target"
+                    className="block text-sm font-medium text-[var(--fg)]"
+                  >
+                    Categoria de destino
+                  </label>
+                  <select
+                    id="merge-target"
+                    value={mergeTargetId}
+                    onChange={(e) => setMergeTargetId(e.target.value)}
+                    className="block min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--fg)]"
+                  >
+                    {categories
+                      .filter((c) => c.id !== mergingSource.id)
+                      .map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                  </select>
+                </div>
               </div>
-              <div className="flex justify-end gap-2">
+              <div className="shrink-0 flex justify-end gap-2 border-t border-[var(--border)] px-6 py-3.5">
                 <Button
                   type="button"
                   variant="outline"

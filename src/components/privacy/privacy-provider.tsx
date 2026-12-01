@@ -11,9 +11,65 @@ import {
   type ReactNode,
 } from "react";
 import { formatCentsToBrl, type Cents } from "@/lib/finance/money";
+import {
+  syncAndroidWidget,
+  syncScheduledReminders,
+} from "@/lib/native/android-bridge";
+import {
+  buildScheduledReminders,
+  loadReminderPreferences,
+  type BillReminderInput,
+  type CardStatementReminderInput,
+} from "@/lib/reminders/scheduler";
 
 export const HIDE_VALUES_STORAGE_KEY = "meu-bolso:hide-values";
 export const MASKED_CURRENCY_TEXT = "R$ ••••";
+
+function propagatePrivacyToNative(isHidden: boolean) {
+  if (typeof window === "undefined") return;
+  try {
+    const rawWidget = window.localStorage.getItem(
+      "meu-bolso:last-widget-snapshot",
+    );
+    if (rawWidget) {
+      const parsed = JSON.parse(rawWidget) as {
+        availablePerDayText?: string;
+        cycleLabel?: string;
+      };
+      void syncAndroidWidget({
+        availablePerDayText: parsed.availablePerDayText ?? "R$ 0,00",
+        cycleLabel: parsed.cycleLabel ?? "Disponível por dia",
+        hidden: isHidden,
+      });
+    }
+  } catch {
+    // ignora
+  }
+
+  try {
+    const prefs = loadReminderPreferences();
+    if (!prefs.enabled) return;
+    const rawRem = window.localStorage.getItem(
+      "meu-bolso:last-reminders-snapshot",
+    );
+    if (rawRem) {
+      const parsed = JSON.parse(rawRem) as {
+        bills?: BillReminderInput[];
+        cardStatements?: CardStatementReminderInput[];
+      };
+      const items = buildScheduledReminders({
+        bills: parsed.bills ?? [],
+        cardStatements: parsed.cardStatements ?? [],
+        preferences: prefs,
+        nowMs: Date.now(),
+        hideValues: isHidden,
+      });
+      void syncScheduledReminders(items);
+    }
+  } catch {
+    // ignora
+  }
+}
 
 interface PrivacyContextValue {
   hideValues: boolean;
@@ -66,6 +122,7 @@ export function PrivacyProvider({ children }: { children: ReactNode }) {
     } catch {
       // ignora
     }
+    propagatePrivacyToNative(next);
   }, []);
 
   const toggleHideValues = useCallback(() => {
@@ -80,6 +137,7 @@ export function PrivacyProvider({ children }: { children: ReactNode }) {
       } catch {
         // ignora
       }
+      propagatePrivacyToNative(next);
       return next;
     });
   }, []);

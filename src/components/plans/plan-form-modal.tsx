@@ -7,10 +7,10 @@ import {
   updatePlanAction,
   type PlanActionResult,
 } from "@/app/actions/plans";
+import { usePrivacy } from "@/components/privacy/privacy-provider";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { formatCentsToBrl } from "@/lib/finance/money";
 import {
   PLAN_COLOR_OPTIONS,
   PLAN_ICON_OPTIONS,
@@ -41,6 +41,7 @@ export function PlanFormModal({
   onClose,
   onSuccess,
 }: PlanFormModalProps) {
+  const { hideValues, formatMoney } = usePrivacy();
   const actionFn = mode === "create" ? createPlanAction : updatePlanAction;
   const [state, formAction, isPending] = useActionState<
     PlanActionResult | null,
@@ -79,10 +80,13 @@ export function PlanFormModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="plan-modal-title"
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+      className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-end justify-center p-0 sm:items-center sm:p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-2xl sm:rounded-2xl">
-        <div className="mb-5 flex items-center justify-between gap-3">
+      <div className="glass-panel anim-sheet flex w-full max-w-lg flex-col overflow-hidden rounded-t-3xl shadow-2xl sm:rounded-2xl">
+        <div className="shrink-0 flex items-center justify-between gap-3 border-b border-[var(--border)] px-5 pb-3.5 pt-4 sm:px-6 sm:pt-5">
           <div>
             <h2
               id="plan-modal-title"
@@ -107,151 +111,157 @@ export function PlanFormModal({
           </button>
         </div>
 
-        {/* Prévia em tempo real */}
-        <div className="mb-5 flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-3.5">
-          <PlanBadge icon={icon} color={color} size="lg" />
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-bold text-[var(--fg)]">
-              {name.trim() || "Nome do planejamento"}
-            </p>
-            <p className="truncate text-xs text-[var(--fg-muted)]">
-              {description.trim() || "Sem descrição"}
-            </p>
-            <p className="mt-0.5 text-xs font-medium tabular-nums text-[var(--fg-muted)]">
-              Saldo inicial:{" "}
-              <span className="text-[var(--fg)]">
-                {initialBalance.trim()
-                  ? `R$ ${initialBalance.trim()}`
-                  : formatCentsToBrl(0)}
-              </span>
-            </p>
-          </div>
-        </div>
+        <form
+          action={formAction}
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+          noValidate
+        >
+          <div className="panel-scroll-body space-y-4 px-5 py-4 sm:px-6">
+            {/* Prévia em tempo real */}
+            <div className="flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-3.5">
+              <PlanBadge icon={icon} color={color} size="lg" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-bold text-[var(--fg)]">
+                  {name.trim() || "Nome do planejamento"}
+                </p>
+                <p className="truncate text-xs text-[var(--fg-muted)]">
+                  {description.trim() || "Sem descrição"}
+                </p>
+                <p className="mt-0.5 text-xs font-medium tabular-nums text-[var(--fg-muted)]">
+                  Saldo inicial:{" "}
+                  <span className="text-[var(--fg)]">
+                    {hideValues
+                      ? formatMoney(0)
+                      : initialBalance.trim()
+                        ? `R$ ${initialBalance.trim()}`
+                        : formatMoney(0)}
+                  </span>
+                </p>
+              </div>
+            </div>
 
-        {state && !state.ok && state.message && (
-          <Alert variant="error" className="mb-4">
-            {state.message}
-          </Alert>
-        )}
-
-        <form action={formAction} className="space-y-4" noValidate>
-          {mode === "edit" && plan && (
-            <input type="hidden" name="planId" value={plan.id} />
-          )}
-          <input type="hidden" name="color" value={color} />
-          <input type="hidden" name="icon" value={icon} />
-
-          <Input
-            name="name"
-            label="Nome do planejamento"
-            placeholder="Ex.: Pessoal, Casa, Viagem 2027, Empresa"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            maxLength={80}
-            required
-            error={state?.fieldErrors?.name}
-          />
-
-          <div className="space-y-1.5">
-            <label
-              htmlFor="plan-description"
-              className="block text-sm font-medium text-[var(--fg)]"
-            >
-              Descrição (opcional)
-            </label>
-            <textarea
-              id="plan-description"
-              name="description"
-              rows={2}
-              maxLength={300}
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
-              placeholder="Para que serve este planejamento?"
-              className="block w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--fg)] placeholder:text-[var(--fg-muted)]/70 focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/25"
-            />
-            {state?.fieldErrors?.description && (
-              <p role="alert" className="text-xs font-medium text-[var(--danger)]">
-                {state.fieldErrors.description}
-              </p>
+            {state && !state.ok && state.message && (
+              <Alert variant="error">{state.message}</Alert>
             )}
-          </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Input
-              name="initialBalance"
-              label="Saldo inicial (R$)"
-              placeholder="0,00"
-              value={initialBalance}
-              onChange={(event) => setInitialBalance(event.target.value)}
-              hint="Pode ser positivo, zero ou negativo (ex.: -350,00)."
-              error={state?.fieldErrors?.initialBalanceCents}
-            />
+            {mode === "edit" && plan && (
+              <input type="hidden" name="planId" value={plan.id} />
+            )}
+            <input type="hidden" name="color" value={color} />
+            <input type="hidden" name="icon" value={icon} />
 
             <Input
-              name="initialBalanceDate"
-              type="date"
-              label="Data do saldo inicial"
-              value={initialBalanceDate}
-              onChange={(event) => setInitialBalanceDate(event.target.value)}
+              name="name"
+              label="Nome do planejamento"
+              placeholder="Ex.: Pessoal, Casa, Viagem 2027, Empresa"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              maxLength={80}
               required
-              error={state?.fieldErrors?.initialBalanceDate}
+              error={state?.fieldErrors?.name}
             />
-          </div>
 
-          <div className="space-y-2">
-            <span className="block text-sm font-medium text-[var(--fg)]">
-              Cor do planejamento
-            </span>
-            <div className="flex flex-wrap items-center gap-2">
-              {PLAN_COLOR_OPTIONS.map((option) => (
-                <button
-                  key={option.hex}
-                  type="button"
-                  aria-label={`Cor ${option.label}`}
-                  aria-pressed={color.toUpperCase() === option.hex}
-                  onClick={() => setColor(option.hex)}
-                  className="h-9 w-9 rounded-full border-2 transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fg)]"
-                  style={{
-                    backgroundColor: option.hex,
-                    borderColor:
-                      color.toUpperCase() === option.hex
-                        ? "var(--fg)"
-                        : "transparent",
-                  }}
-                />
-              ))}
+            <div className="space-y-1.5">
+              <label
+                htmlFor="plan-description"
+                className="block text-sm font-medium text-[var(--fg)]"
+              >
+                Descrição (opcional)
+              </label>
+              <textarea
+                id="plan-description"
+                name="description"
+                rows={2}
+                maxLength={300}
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+                placeholder="Para que serve este planejamento?"
+                className="block w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--fg)] placeholder:text-[var(--fg-muted)]/70 focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/25"
+              />
+              {state?.fieldErrors?.description && (
+                <p role="alert" className="text-xs font-medium text-[var(--danger)]">
+                  {state.fieldErrors.description}
+                </p>
+              )}
             </div>
-          </div>
 
-          <div className="space-y-2">
-            <span className="block text-sm font-medium text-[var(--fg)]">
-              Ícone
-            </span>
-            <div className="grid grid-cols-4 gap-2 sm:grid-cols-6">
-              {PLAN_ICON_OPTIONS.map((option) => {
-                const selected = icon === option.id;
-                return (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Input
+                name="initialBalance"
+                label="Saldo inicial (R$)"
+                placeholder="0,00"
+                value={initialBalance}
+                onChange={(event) => setInitialBalance(event.target.value)}
+                hint="Pode ser positivo, zero ou negativo (ex.: -350,00)."
+                error={state?.fieldErrors?.initialBalanceCents}
+              />
+
+              <Input
+                name="initialBalanceDate"
+                type="date"
+                label="Data do saldo inicial"
+                value={initialBalanceDate}
+                onChange={(event) => setInitialBalanceDate(event.target.value)}
+                required
+                error={state?.fieldErrors?.initialBalanceDate}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <span className="block text-sm font-medium text-[var(--fg)]">
+                Cor do planejamento
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                {PLAN_COLOR_OPTIONS.map((option) => (
                   <button
-                    key={option.id}
+                    key={option.hex}
                     type="button"
-                    aria-label={`Ícone ${option.label}`}
-                    aria-pressed={selected}
-                    onClick={() => setIcon(option.id)}
-                    className={`flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border p-2 text-[11px] font-medium transition-colors ${
-                      selected
-                        ? "border-[var(--accent)] bg-[var(--surface-muted)] text-[var(--fg)]"
-                        : "border-[var(--border)] bg-[var(--surface)] text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]/60"
-                    }`}
-                  >
-                    <PlanIcon icon={option.id} className="h-4 w-4" />
-                    <span className="truncate">{option.label}</span>
-                  </button>
-                );
-              })}
+                    aria-label={`Cor ${option.label}`}
+                    aria-pressed={color.toUpperCase() === option.hex}
+                    onClick={() => setColor(option.hex)}
+                    className="h-9 w-9 rounded-full border-2 ring-1 ring-white/25 transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fg)]"
+                    style={{
+                      backgroundColor: option.hex,
+                      borderColor:
+                        color.toUpperCase() === option.hex
+                          ? "var(--fg)"
+                          : "transparent",
+                    }}
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <span className="block text-sm font-medium text-[var(--fg)]">
+                Ícone
+              </span>
+              <div className="grid grid-cols-4 gap-2 sm:grid-cols-6">
+                {PLAN_ICON_OPTIONS.map((option) => {
+                  const selected = icon === option.id;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      aria-label={`Ícone ${option.label}`}
+                      aria-pressed={selected}
+                      onClick={() => setIcon(option.id)}
+                      className={`flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border p-2 text-[11px] font-medium transition-colors ${
+                        selected
+                          ? "border-[var(--accent)] bg-[var(--surface-muted)] text-[var(--fg)]"
+                          : "border-[var(--border)] bg-[var(--surface)] text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]/60"
+                      }`}
+                    >
+                      <PlanIcon icon={option.id} className="h-4 w-4" />
+                      <span className="truncate">{option.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
-          <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+          <div className="shrink-0 flex flex-col-reverse gap-2 border-t border-[var(--border)] px-5 py-3.5 sm:flex-row sm:justify-end sm:px-6">
             <Button type="button" variant="outline" onClick={onClose}>
               Cancelar
             </Button>

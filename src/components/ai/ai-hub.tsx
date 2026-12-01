@@ -598,13 +598,13 @@ export function AiHub({
           role="dialog"
           aria-modal="true"
           aria-labelledby="ai-info-title"
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 backdrop-blur-xs sm:items-center sm:p-4"
+          className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-end justify-center p-0 sm:items-center sm:p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowInfoModal(false);
           }}
         >
-          <div className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-2xl">
-            <div className="flex items-start justify-between gap-2">
+          <div className="glass-panel anim-sheet flex w-full max-w-md flex-col overflow-hidden rounded-t-3xl shadow-2xl sm:rounded-2xl">
+            <div className="shrink-0 flex items-start justify-between gap-2 border-b border-[var(--border)] px-5 pb-3.5 pt-4">
               <div className="flex items-center gap-2">
                 <ShieldAlert
                   className="h-5 w-5 text-[var(--accent)]"
@@ -627,7 +627,7 @@ export function AiHub({
               </button>
             </div>
 
-            <div className="mt-3 space-y-2.5 text-xs leading-relaxed text-[var(--fg-muted)]">
+            <div className="panel-scroll-body space-y-2.5 px-5 py-4 text-xs leading-relaxed text-[var(--fg-muted)]">
               <p>
                 Este assistente analisa apenas o planejamento{" "}
                 <strong className="text-[var(--fg)]">{plan.name}</strong>. Todos
@@ -655,7 +655,7 @@ export function AiHub({
               </p>
             </div>
 
-            <div className="mt-4">
+            <div className="shrink-0 border-t border-[var(--border)] px-5 py-3.5">
               <Button
                 type="button"
                 fullWidth

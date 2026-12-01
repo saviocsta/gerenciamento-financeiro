@@ -24,7 +24,10 @@ import { PlanBadge } from "@/components/plans/plan-icon";
 import { MoneyValue } from "@/components/privacy/privacy-provider";
 import { Alert } from "@/components/ui/alert";
 import { EmptyState } from "@/components/ui/empty-state";
-import { computeAccountsOverview } from "@/lib/finance/accounts";
+import {
+  computeAccountsOverview,
+  isNeutralForBudgetTotals,
+} from "@/lib/finance/accounts";
 import { computeCardStatementSummary } from "@/lib/finance/credit-cards";
 import { shouldShowFirstUseOnboarding } from "@/lib/onboarding/eligibility";
 import { computeCategoryBudgetStatus } from "@/lib/finance/categories";
@@ -130,8 +133,7 @@ export default async function InicioPage({
     date: t.date,
     status: t.status,
     isCltPayrollLoan: t.is_clt_payroll_loan,
-    isNeutralTransferOrCardPayment:
-      Boolean(t.transfer_group_id) || Boolean(t.statement_payment_id),
+    isNeutralTransferOrCardPayment: isNeutralForBudgetTotals(t),
     installmentTotal: t.installment_total,
   }));
 
@@ -187,8 +189,7 @@ export default async function InicioPage({
     (t) =>
       t.type === "expense" &&
       !t.is_clt_payroll_loan &&
-      !t.transfer_group_id &&
-      !t.statement_payment_id &&
+      !isNeutralForBudgetTotals(t) &&
       t.status === "pending" &&
       t.date >= cycleSummary.cycleStartDate &&
       t.date <= cycleSummary.cycleEndDate,
@@ -207,6 +208,7 @@ export default async function InicioPage({
     manualEvents: eventInputs,
     transactions: txInputs,
     customHolidays: holidayInputs,
+    todayIso,
   });
   const firstNegativeMonth = forecast6m.negativeMonths[0] ?? null;
 
@@ -217,6 +219,7 @@ export default async function InicioPage({
       (t) =>
         t.type === "expense" &&
         !t.is_clt_payroll_loan &&
+        !isNeutralForBudgetTotals(t) &&
         t.status === "pending",
     )
     .sort((a, b) => a.date.localeCompare(b.date))
@@ -242,6 +245,7 @@ export default async function InicioPage({
       tx.date.slice(0, 7) !== currentMonth ||
       tx.type === "income" ||
       tx.is_clt_payroll_loan ||
+      isNeutralForBudgetTotals(tx) ||
       !tx.category_id
     ) {
       continue;
@@ -266,12 +270,24 @@ export default async function InicioPage({
         item.status.level === "warning_80" || item.status.level === "exceeded",
     );
 
+  // Eventos "Previsto" de datas passadas que aguardam confirmação de recebimento
+  const unconfirmedPastEvents = data.payEvents.filter(
+    (ev) =>
+      ev.event_type !== "no_salary" &&
+      ev.status === "expected" &&
+      ev.amount_cents > 0 &&
+      ev.adjusted_date < todayIso,
+  );
+
   const initialOrder = normalizeDashboardOrder(profile?.dashboard_layout);
 
   const showRemainingSeparately =
     cycleSummary.remainingCents !== cycleSummary.availablePerDayCents;
 
-  const hasAnyAlert = Boolean(firstNegativeMonth) || categoryAlerts.length > 0;
+  const hasAnyAlert =
+    Boolean(firstNegativeMonth) ||
+    categoryAlerts.length > 0 ||
+    unconfirmedPastEvents.length > 0;
 
   const cycleBlock = (
     <section className="space-y-4">
@@ -414,6 +430,29 @@ export default async function InicioPage({
         </Link>
       )}
 
+      {unconfirmedPastEvents.length > 0 && (
+        <Link
+          href="/pagamentos?aba=eventos"
+          className="flex items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 transition-colors hover:bg-amber-500/15 dark:text-amber-200"
+        >
+          <div className="flex min-w-0 items-center gap-2.5">
+            <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="font-bold">
+                {unconfirmedPastEvents.length === 1
+                  ? `Confirmar recebimento: ${unconfirmedPastEvents[0]!.label}`
+                  : `${unconfirmedPastEvents.length} eventos previstos aguardam confirmação`}
+              </p>
+              <p className="mt-0.5 opacity-90">
+                Eventos marcados como &ldquo;Previsto&rdquo; em datas passadas não
+                entram no saldo realizado até você confirmar o recebimento.
+              </p>
+            </div>
+          </div>
+          <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+        </Link>
+      )}
+
       {categoryAlerts.map(({ category, status }) => (
         <Alert
           key={category.id}
@@ -522,8 +561,7 @@ export default async function InicioPage({
       (t) =>
         t.type === "expense" &&
         !t.is_clt_payroll_loan &&
-        !t.transfer_group_id &&
-        !t.statement_payment_id &&
+        !isNeutralForBudgetTotals(t) &&
         t.date >= todayIso,
     )
     .slice(0, 30)
@@ -560,6 +598,7 @@ export default async function InicioPage({
           date: t.date,
           status: t.status,
           statementPaymentId: t.statement_payment_id,
+          notes: t.notes,
         })),
         {
           referenceDateIso: todayIso,

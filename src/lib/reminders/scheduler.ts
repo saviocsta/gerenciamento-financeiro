@@ -76,8 +76,9 @@ export function buildScheduledReminders(params: {
   cardStatements: readonly CardStatementReminderInput[];
   preferences: ReminderPreferences;
   nowMs: number;
+  hideValues?: boolean;
 }): ScheduledReminderItem[] {
-  const { bills, cardStatements, preferences, nowMs } = params;
+  const { bills, cardStatements, preferences, nowMs, hideValues = false } = params;
   if (!preferences.enabled) return [];
 
   const safeLeadDays = Math.max(0, Math.min(15, Math.floor(preferences.leadDays)));
@@ -98,12 +99,15 @@ export function buildScheduledReminders(params: {
           ? "vence amanhã"
           : `vence em ${safeLeadDays} dias`;
 
+    const amountLabel = hideValues
+      ? "Valor oculto"
+      : formatCentsToBrl(bill.amountCents);
     const sourceKey = `bill:${bill.id}:${bill.dueDateIso}`;
     items.push({
       id: hashToPositiveInt32(sourceKey),
       sourceKey,
       title: `Conta a pagar: ${bill.description}`,
-      body: `${formatCentsToBrl(bill.amountCents)} — ${whenLabel}.`,
+      body: `${amountLabel} — ${whenLabel}.`,
       dueDateIso: bill.dueDateIso,
       triggerAtMs,
       route: "/lancamentos",
@@ -125,12 +129,15 @@ export function buildScheduledReminders(params: {
           ? "vence amanhã"
           : `vence em ${safeLeadDays} dias`;
 
+    const amountLabel = hideValues
+      ? "Valor oculto"
+      : formatCentsToBrl(stmt.pendingCents);
     const sourceKey = `card:${stmt.cardId}:${stmt.statementMonth}`;
     items.push({
       id: hashToPositiveInt32(sourceKey),
       sourceKey,
       title: `Fatura ${stmt.cardName}`,
-      body: `${formatCentsToBrl(stmt.pendingCents)} — ${whenLabel}.`,
+      body: `${amountLabel} — ${whenLabel}.`,
       dueDateIso: stmt.dueDateIso,
       triggerAtMs,
       route: "/categorias?aba=cartoes",

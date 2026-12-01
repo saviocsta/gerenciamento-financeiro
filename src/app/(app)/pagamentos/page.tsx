@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { PaymentsManager } from "@/components/payments/payments-manager";
 import { NoActivePlanState } from "@/components/plans/no-plan-empty";
+import { isNeutralForBudgetTotals } from "@/lib/finance/accounts";
 import { todayIsoInSaoPaulo } from "@/lib/finance/dates";
 import { calculatePayCycleSummary } from "@/lib/finance/pay-cycles";
 import { getPlanFinancialData } from "@/lib/supabase/etapa3-queries";
@@ -14,7 +15,19 @@ export const metadata: Metadata = {
   title: "Salário e Renda",
 };
 
-export default async function PagamentosPage() {
+export default async function PagamentosPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ aba?: string }>;
+}) {
+  const params = (await searchParams) ?? {};
+  const initialTab =
+    params.aba === "eventos"
+      ? "events"
+      : params.aba === "rendas"
+        ? "incomes"
+        : "summary";
+
   const context = await getUserPlansContext();
   if (!context) redirect("/entrar");
 
@@ -52,8 +65,7 @@ export default async function PagamentosPage() {
       date: t.date,
       status: t.status,
       isCltPayrollLoan: t.is_clt_payroll_loan,
-    isNeutralTransferOrCardPayment:
-      Boolean(t.transfer_group_id) || Boolean(t.statement_payment_id),
+      isNeutralTransferOrCardPayment: isNeutralForBudgetTotals(t),
     })),
     customHolidays: data.holidays.map((h) => ({
       date: h.date,
@@ -67,6 +79,7 @@ export default async function PagamentosPage() {
     <PaymentsManager
       planId={context.activePlan.id}
       todayIso={todayIso}
+      initialTab={initialTab}
       cycleSummary={cycleSummary}
       schedules={data.paySchedules}
       payEvents={data.payEvents}

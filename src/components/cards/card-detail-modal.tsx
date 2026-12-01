@@ -4,29 +4,40 @@ import { useActionState, useMemo, useState, useTransition } from "react";
 import {
   AlertTriangle,
   Calculator,
+  CalendarClock,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  FilePlus2,
   Link2,
   X,
 } from "lucide-react";
 import {
   linkLegacyTransactionsToCardAction,
   payCardStatementAction,
+  saveManualCardStatementAction,
 } from "@/app/actions/accounts";
 import type { ActionResult } from "@/app/actions/auth";
-import { MoneyValue } from "@/components/privacy/privacy-provider";
+import {
+  MoneyValue,
+  usePrivacy,
+} from "@/components/privacy/privacy-provider";
 import { getEntityInitials } from "@/lib/finance/accounts";
 import { getReadableCardColors } from "@/lib/finance/color-contrast";
 import {
   computeCardStatementSummary,
-  computeStatementMonth,
+  formatStatementMonthPt,
+  getStatementDates,
+  isCardSubscriptionTx,
+  isIncludedInManualStatementTx,
+  isManualCardStatementTx,
+  resolveTransactionStatementMonth,
   simulateCardPurchase,
   type CardStatementStatus,
 } from "@/lib/finance/credit-cards";
 import { formatIsoDateBr } from "@/lib/finance/dates";
 import { addYearMonths } from "@/lib/finance/forecast";
-import { formatCentsToBrl, parseBrlToCents } from "@/lib/finance/money";
+import { parseBrlToCents } from "@/lib/finance/money";
 import type {
   AccountRow,
   CreditCardRow,
@@ -63,26 +74,6 @@ const STATUS_BADGE: Record<
   },
 };
 
-function formatMonthLabel(ym: string): string {
-  const [y, m] = ym.split("-");
-  const names = [
-    "jan",
-    "fev",
-    "mar",
-    "abr",
-    "mai",
-    "jun",
-    "jul",
-    "ago",
-    "set",
-    "out",
-    "nov",
-    "dez",
-  ];
-  const idx = Math.max(0, Math.min(11, Number(m) - 1));
-  return `${names[idx]}/${y.slice(2)}`;
-}
-
 interface CardDetailModalProps {
   planId: string;
   todayIso: string;
@@ -104,13 +95,15 @@ export function CardDetailModal({
   transactions,
   onClose,
 }: CardDetailModalProps) {
+  const { formatMoney } = usePrivacy();
   const [statementMonth, setStatementMonth] = useState(initialStatementMonth);
   const [activeTool, setActiveTool] = useState<
-    "none" | "pay" | "simulate" | "link"
+    "none" | "pay" | "manual" | "simulate" | "link"
   >("none");
   const [feedback, setFeedback] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
+  const [manualMonth, setManualMonth] = useState(initialStatementMonth);
   const [simAmount, setSimAmount] = useState("");
   const [simInstallments, setSimInstallments] = useState("1");
   const [selectedLegacyIds, setSelectedLegacyIds] = useState<string[]>([]);
@@ -143,6 +136,7 @@ export function CardDetailModal({
         date: t.date,
         status: t.status,
         statementPaymentId: t.statement_payment_id,
+        notes: t.notes,
       })),
     [transactions],
   );
@@ -170,22 +164,34 @@ export function CardDetailModal({
     [cardInput, statementMonth, txInputs, todayIso, stmtInputs],
   );
 
-  const statementTransactions = useMemo(
-    () =>
-      transactions.filter((tx) => {
-        if (
-          tx.credit_card_id !== card.id ||
-          tx.type !== "expense" ||
-          tx.statement_payment_id
-        ) {
-          return false;
-        }
-        const ym =
-          tx.statement_month ?? computeStatementMonth(tx.date, card.closing_day);
-        return ym === statementMonth;
-      }),
-    [transactions, card.id, card.closing_day, statementMonth],
-  );
+  const { statementItems, futureSubscriptionsInMonth } = useMemo(() => {
+    const items: TransactionRow[] = [];
+    const futureSubs: TransactionRow[] = [];
+
+    for (const tx of transactions) {
+      if (
+        tx.credit_card_id !== card.id ||
+        tx.type !== "expense" ||
+        tx.statement_payment_id
+      ) {
+        continue;
+      }
+      const ym = resolveTransactionStatementMonth(
+        { statementMonth: tx.statement_month, date: tx.date, notes: tx.notes },
+        { closingDay: card.closing_day, dueDay: card.due_day },
+      );
+      if (ym !== statementMonth) continue;
+
+      const isSub = isCardSubscriptionTx({ notes: tx.notes });
+      if (isSub && tx.status === "pending" && tx.date > todayIso) {
+        futureSubs.push(tx);
+      } else {
+        items.push(tx);
+      }
+    }
+
+    return { statementItems: items, futureSubscriptionsInMonth: futureSubs };
+  }, [transactions, card.id, card.closing_day, card.due_day, statementMonth, todayIso]);
 
   const legacyExpenses = useMemo(
     () =>
@@ -219,6 +225,15 @@ export function CardDetailModal({
     }
   }, [simAmount, simInstallments, cardInput, todayIso, txInputs, stmtInputs]);
 
+  const manualDuePreview = useMemo(() => {
+    if (!/^\d{4}-\d{2}$/.test(manualMonth)) return null;
+    try {
+      return getStatementDates(manualMonth, card.closing_day, card.due_day);
+    } catch {
+      return null;
+    }
+  }, [manualMonth, card.closing_day, card.due_day]);
+
   const [payAmountInput, setPayAmountInput] = useState("");
   const [payFullMode, setPayFullMode] = useState(true);
 
@@ -230,6 +245,19 @@ export function CardDetailModal({
     if (res.ok) {
       setActiveTool("none");
       setFeedback(res.message ?? "Pagamento registrado.");
+    }
+    return res;
+  }, null);
+
+  const [manualState, manualFormAction, manualPending] = useActionState<
+    ActionResult | null,
+    FormData
+  >(async (prev, fd) => {
+    const res = await saveManualCardStatementAction(prev, fd);
+    if (res.ok) {
+      setStatementMonth(manualMonth);
+      setActiveTool("none");
+      setFeedback(res.message ?? "Fatura registrada.");
     }
     return res;
   }, null);
@@ -276,7 +304,7 @@ export function CardDetailModal({
       }}
     >
       <div className="glass-panel anim-sheet flex w-full max-w-xl flex-col rounded-t-3xl shadow-2xl sm:rounded-2xl">
-        {/* Header colorido do cartão com texto legível */}
+        {/* Header colorido fixo */}
         <div
           className="flex shrink-0 items-center justify-between gap-3 px-5 py-4"
           style={{
@@ -313,8 +341,8 @@ export function CardDetailModal({
           </button>
         </div>
 
-        {/* Corpo com rolagem interna */}
-        <div className="flex-1 space-y-4 overflow-y-auto p-5 pb-6 text-[var(--fg)]">
+        {/* Corpo com rolagem interna travada (não rola o fundo) */}
+        <div className="panel-scroll-body space-y-4 p-5 pb-6 text-[var(--fg)]">
           {feedback && (
             <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-3 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-300">
               {feedback}
@@ -347,7 +375,7 @@ export function CardDetailModal({
             </div>
           )}
 
-          {/* Seletor de mês + Status da fatura */}
+          {/* Seletor de mês (definido pela data de vencimento) + Status */}
           <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg)]/80 px-3 py-2">
             <button
               type="button"
@@ -360,7 +388,7 @@ export function CardDetailModal({
             <div className="text-center">
               <div className="flex items-center justify-center gap-2">
                 <span className="text-sm font-bold text-[var(--fg)]">
-                  Fatura {formatMonthLabel(statementMonth)}
+                  Fatura de {formatStatementMonthPt(statementMonth)}
                 </span>
                 <span
                   className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${badge.className}`}
@@ -369,7 +397,8 @@ export function CardDetailModal({
                 </span>
               </div>
               <p className="text-[11px] text-[var(--fg-muted)]">
-                Vencimento: {formatIsoDateBr(summary.dueDateIso)}
+                Fecha em {formatIsoDateBr(summary.closingDateIso)} · Vence em{" "}
+                {formatIsoDateBr(summary.dueDateIso)}
               </p>
             </div>
             <button
@@ -386,7 +415,7 @@ export function CardDetailModal({
           <div className="grid grid-cols-2 gap-2.5">
             <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)]/75 p-3">
               <p className="text-[11px] text-[var(--fg-muted)]">
-                Valor da fatura
+                Fatura de {formatStatementMonthPt(statementMonth)}
               </p>
               <p className="mt-0.5 text-lg font-bold text-[var(--fg)] tabular-nums">
                 <MoneyValue cents={summary.statementTotalCents} />
@@ -473,6 +502,17 @@ export function CardDetailModal({
               )}
             <button
               type="button"
+              onClick={() => {
+                setManualMonth(statementMonth);
+                setActiveTool(activeTool === "manual" ? "none" : "manual");
+              }}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-xs font-semibold text-[var(--fg)] hover:bg-[var(--surface-muted)]"
+            >
+              <FilePlus2 className="h-3.5 w-3.5" />
+              Informar fatura
+            </button>
+            <button
+              type="button"
               onClick={() =>
                 setActiveTool(activeTool === "simulate" ? "none" : "simulate")
               }
@@ -496,6 +536,85 @@ export function CardDetailModal({
             )}
           </div>
 
+          {/* Painel Informar Fatura Futura (só Cartão, Mês e Valor; calcula vencimento automaticamente) */}
+          {activeTool === "manual" && (
+            <form
+              action={manualFormAction}
+              className="space-y-3 rounded-xl border border-[var(--accent)]/40 bg-[var(--bg)] p-3.5"
+            >
+              <input type="hidden" name="planId" value={planId} />
+              <input type="hidden" name="cardId" value={card.id} />
+
+              <div>
+                <p className="text-xs font-bold text-[var(--fg)]">
+                  Informar valor de fatura · {card.name}
+                </p>
+                <p className="mt-0.5 text-[11px] text-[var(--fg-muted)]">
+                  Informe só o mês de vencimento e o valor. O vencimento é
+                  calculado pelos dados do cartão e a fatura nunca muda de mês.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[var(--fg-muted)]">
+                    Mês de vencimento
+                  </label>
+                  <input
+                    type="month"
+                    name="statementMonth"
+                    required
+                    value={manualMonth}
+                    onChange={(e) => setManualMonth(e.target.value)}
+                    className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--fg)]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[var(--fg-muted)]">
+                    Valor da fatura (R$)
+                  </label>
+                  <input
+                    name="amount"
+                    required
+                    inputMode="decimal"
+                    placeholder="Ex.: 450,00"
+                    className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--fg)]"
+                  />
+                </div>
+              </div>
+
+              {manualDuePreview && (
+                <p className="text-[11px] text-[var(--accent)] font-medium">
+                  Fatura de {formatStatementMonthPt(manualMonth)} · Vencimento
+                  calculado: {formatIsoDateBr(manualDuePreview.dueDateIso)}
+                </p>
+              )}
+
+              {manualState && !manualState.ok && manualState.message && (
+                <p className="text-xs font-medium text-[var(--danger)]">
+                  {manualState.message}
+                </p>
+              )}
+
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveTool("none")}
+                  className="h-9 rounded-xl border border-[var(--border)] px-3 text-xs font-semibold text-[var(--fg)]"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={manualPending}
+                  className="h-9 rounded-xl bg-[var(--accent)] px-3.5 text-xs font-semibold text-[var(--accent-fg)] disabled:opacity-50"
+                >
+                  {manualPending ? "Salvando..." : "Salvar fatura"}
+                </button>
+              </div>
+            </form>
+          )}
+
           {/* Painel Pagar Fatura */}
           {activeTool === "pay" && (
             <form
@@ -517,7 +636,7 @@ export function CardDetailModal({
 
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-[var(--fg)]">
-                  Pagar fatura
+                  Pagar fatura de {formatStatementMonthPt(statementMonth)}
                 </span>
                 <div className="flex gap-1.5 text-[11px]">
                   <button
@@ -628,7 +747,7 @@ export function CardDetailModal({
             </form>
           )}
 
-          {/* Painel Simulador de Compra no Cartão */}
+          {/* Painel Simulador de Compra no Cartão (respeitando Ocultar Valores) */}
           {activeTool === "simulate" && (
             <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5">
               <p className="text-xs font-bold text-[var(--fg)]">
@@ -665,13 +784,13 @@ export function CardDetailModal({
               {simulation && (
                 <div className="space-y-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 text-xs text-[var(--fg)]">
                   <p>
-                    Entra na fatura{" "}
+                    Entra na fatura de{" "}
                     <strong>
-                      {formatMonthLabel(simulation.firstStatementMonth)}
+                      {formatStatementMonthPt(simulation.firstStatementMonth)}
                     </strong>
                     {simulation.installments > 1
-                      ? ` até ${formatMonthLabel(simulation.lastStatementMonth)} (${simulation.installments}x de ${formatCentsToBrl(simulation.installmentAmountCents)})`
-                      : ` (${formatCentsToBrl(simulation.totalAmountCents)})`}
+                      ? ` até ${formatStatementMonthPt(simulation.lastStatementMonth)} (${simulation.installments}x de ${formatMoney(simulation.installmentAmountCents)})`
+                      : ` (${formatMoney(simulation.totalAmountCents)})`}
                     .
                   </p>
                   <p>
@@ -683,9 +802,7 @@ export function CardDetailModal({
                           : "text-[var(--success)]"
                       }
                     >
-                      {formatCentsToBrl(
-                        simulation.projectedAvailableLimitCents,
-                      )}
+                      {formatMoney(simulation.projectedAvailableLimitCents)}
                     </strong>
                   </p>
                   {simulation.exceedsCardLimit && (
@@ -709,7 +826,7 @@ export function CardDetailModal({
               <p className="text-xs font-bold text-[var(--fg)]">
                 Vincular gastos já lançados a este cartão
               </p>
-              <div className="max-h-44 space-y-1.5 overflow-y-auto pr-1">
+              <div className="max-h-44 space-y-1.5 overflow-y-auto overscroll-contain pr-1">
                 {legacyExpenses.map((tx) => {
                   const checked = selectedLegacyIds.includes(tx.id);
                   return (
@@ -734,7 +851,7 @@ export function CardDetailModal({
                         <span className="truncate">{tx.description}</span>
                       </div>
                       <span className="shrink-0 font-semibold tabular-nums">
-                        {formatCentsToBrl(tx.amount_cents)}
+                        {formatMoney(tx.amount_cents)}
                       </span>
                     </label>
                   );
@@ -760,31 +877,93 @@ export function CardDetailModal({
             </div>
           )}
 
-          {/* Lista de compras da fatura */}
+          {/* Lista de compras / fatura comprometida no limite */}
           <div>
             <h3 className="mb-2 text-xs font-semibold text-[var(--fg-muted)]">
-              Compras na fatura ({statementTransactions.length})
+              Itens na fatura de {formatStatementMonthPt(statementMonth)} (
+              {statementItems.length})
             </h3>
-            {statementTransactions.length === 0 ? (
+            {statementItems.length === 0 ? (
               <p className="rounded-xl border border-dashed border-[var(--border)] py-5 text-center text-xs text-[var(--fg-muted)]">
                 Nenhuma compra lançada nesta fatura.
               </p>
             ) : (
               <div className="space-y-1.5">
-                {statementTransactions.map((tx) => (
+                {statementItems.map((tx) => {
+                  const isManual = isManualCardStatementTx({ notes: tx.notes });
+                  const isIncluded = isIncludedInManualStatementTx({
+                    notes: tx.notes,
+                  });
+                  return (
+                    <div
+                      key={tx.id}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg)]/75 px-3 py-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="truncate font-medium text-[var(--fg)]">
+                            {tx.description}
+                          </p>
+                          {isManual && (
+                            <span className="rounded-full bg-[var(--accent)]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
+                              Fatura informada
+                            </span>
+                          )}
+                          {isIncluded && (
+                            <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                              Já incluída na fatura
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-[var(--fg-muted)]">
+                          {formatIsoDateBr(tx.date)}
+                          {tx.installment_total && tx.installment_total > 1
+                            ? ` · ${tx.installment_number}/${tx.installment_total}`
+                            : ""}
+                        </p>
+                      </div>
+                      <span
+                        className={`shrink-0 font-semibold tabular-nums ${
+                          isIncluded
+                            ? "text-[var(--fg-muted)] line-through"
+                            : "text-[var(--fg)]"
+                        }`}
+                      >
+                        <MoneyValue cents={tx.amount_cents} />
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Assinaturas futuras previstas neste mês (não ocupam limite até o dia da cobrança) */}
+          {futureSubscriptionsInMonth.length > 0 && (
+            <div>
+              <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-[var(--fg-muted)]">
+                <CalendarClock className="h-3.5 w-3.5 text-[var(--accent)]" />
+                <span>
+                  Assinaturas previstas em{" "}
+                  {formatStatementMonthPt(statementMonth)} (
+                  {futureSubscriptionsInMonth.length})
+                </span>
+              </div>
+              <p className="mb-2 text-[11px] text-[var(--fg-muted)]">
+                Só ocupam o limite do cartão quando o dia da cobrança chegar.
+              </p>
+              <div className="space-y-1.5">
+                {futureSubscriptionsInMonth.map((tx) => (
                   <div
                     key={tx.id}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg)]/75 px-3 py-2 text-xs"
+                    className="flex items-center justify-between gap-2 rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg)]/50 px-3 py-2 text-xs"
                   >
                     <div className="min-w-0">
                       <p className="truncate font-medium text-[var(--fg)]">
                         {tx.description}
                       </p>
                       <p className="text-[11px] text-[var(--fg-muted)]">
-                        {formatIsoDateBr(tx.date)}
-                        {tx.installment_total && tx.installment_total > 1
-                          ? ` · ${tx.installment_number}/${tx.installment_total}`
-                          : ""}
+                        Cobra em {formatIsoDateBr(tx.date)} · Previsão
                       </p>
                     </div>
                     <span className="shrink-0 font-semibold text-[var(--fg)] tabular-nums">
@@ -793,8 +972,8 @@ export function CardDetailModal({
                   </div>
                 ))}
               </div>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

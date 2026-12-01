@@ -74,14 +74,16 @@ export async function createInstallmentsAction(
   if (!user) return { ok: false, message: "Sessão expirada." };
 
   let closingDay: number | null = null;
+  let dueDay: number | null = null;
   if (parsed.data.creditCardId && parsed.data.type === "expense") {
     const { data: card } = await supabase
       .from("credit_cards")
-      .select("closing_day")
+      .select("closing_day, due_day")
       .eq("id", parsed.data.creditCardId)
       .eq("plan_id", parsed.data.planId)
       .maybeSingle();
     closingDay = card?.closing_day ?? null;
+    dueDay = card?.due_day ?? null;
   }
 
   const schedule = buildInstallmentSchedule({
@@ -90,6 +92,7 @@ export async function createInstallmentsAction(
     startDateIso: parsed.data.startDate,
     amountMode: parsed.data.amountMode,
     creditCardClosingDay: closingDay,
+    creditCardDueDay: dueDay,
   });
 
   const { data: recurrence, error: recError } = await supabase

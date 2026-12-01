@@ -15,6 +15,7 @@ import { assertSafeCents, sumCents, type Cents } from "./money";
 import {
   buildEffectivePayEvents,
   calculatePayCycleSummary,
+  isUnconfirmedPastExpectedEvent,
   type CycleTransactionItem,
   type PayEventItem,
   type ResolvedPayScheduleInput,
@@ -69,8 +70,10 @@ function computeMonthBucket(params: {
   manualEvents: readonly PayEventItem[];
   transactions: readonly SummaryTransactionInput[];
   customHolidays: readonly HolidayEntry[];
+  todayIso?: string;
 }) {
-  const { month, schedules, manualEvents, transactions, customHolidays } = params;
+  const { month, schedules, manualEvents, transactions, customHolidays, todayIso } =
+    params;
   const events = buildEffectivePayEvents(
     schedules,
     manualEvents,
@@ -79,7 +82,12 @@ function computeMonthBucket(params: {
   );
   const autoIncomeCents = sumCents(
     events
-      .filter((ev) => ev.amountCents > 0 && ev.adjustedDate.slice(0, 7) === month)
+      .filter(
+        (ev) =>
+          ev.amountCents > 0 &&
+          ev.adjustedDate.slice(0, 7) === month &&
+          !(todayIso && isUnconfirmedPastExpectedEvent(ev, todayIso)),
+      )
       .map((ev) => ev.amountCents),
   );
 
@@ -122,6 +130,7 @@ export function calculateMonthlySummary(params: {
   transactions: readonly SummaryTransactionInput[];
   categories: readonly SummaryCategoryInput[];
   customHolidays?: readonly HolidayEntry[];
+  todayIso?: string;
 }): MonthlySummaryReport {
   const customHolidays = params.customHolidays ?? [];
   const previousMonth = addYearMonths(params.month, -1);
@@ -132,6 +141,7 @@ export function calculateMonthlySummary(params: {
     manualEvents: params.manualEvents,
     transactions: params.transactions,
     customHolidays,
+    todayIso: params.todayIso,
   });
 
   const previous = computeMonthBucket({
@@ -140,6 +150,7 @@ export function calculateMonthlySummary(params: {
     manualEvents: params.manualEvents,
     transactions: params.transactions,
     customHolidays,
+    todayIso: params.todayIso,
   });
 
   const catMap = new Map(params.categories.map((c) => [c.id, c]));

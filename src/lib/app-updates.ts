@@ -33,7 +33,7 @@ export interface AppVersionApiResponse {
   checkedAt: string;
 }
 
-export const CURRENT_APP_VERSION = "1.5.0";
+export const CURRENT_APP_VERSION = "1.6.0";
 
 export const ANDROID_RELEASE_TAG = "android-latest";
 export const ANDROID_REPO_SLUG = "saviocsta/gerenciamento-financeiro";
@@ -47,6 +47,20 @@ export const DISMISSED_ANDROID_BUILD_STORAGE_KEY =
 export const OPEN_WHATS_NEW_EVENT = "meubolso:open-whats-new";
 
 export const APP_CHANGELOG: readonly AppReleaseEntry[] = [
+  {
+    version: "1.6.0",
+    date: "2026-12-01",
+    title: "Ciclo de salário preciso, faturas por vencimento, painéis travados e biometria corrigida",
+    highlights: [
+      "Próximo pagamento e ciclo corrigidos: Início e Salário agora consideram todas as datas de renda (incluindo quinzenas) para calcular dias restantes, contas pendentes e Disponível por dia.",
+      "Faturas sempre pelo mês de vencimento (ex.: \"Fatura de jan/27\" e \"mar/27\"): informar fatura futura pede só cartão, mês e valor, sem reclassificação pelo fechamento.",
+      "Assinaturas no cartão: pedem o dia da cobrança, entram na fatura conforme o fechamento e só ocupam limite quando o dia chegar (futuras ficam como previsão por mês); parcelas e faturas futuras continuam ocupando limite.",
+      "Contagem única sem duplicidade: ao lançar uma compra num mês com fatura informada, o app pergunta se ela já está incluída; marcar fatura como paga libera o limite.",
+      "Eventos marcados como \"Previsto\" em datas passadas não entram no saldo realizado e pedem confirmação de recebimento.",
+      "Rolagem independente e trava do fundo em todos os painéis (inclusive Android WebView), forma de pagamento separando Pix / Cartão de crédito / Pix no crédito e botão \"+\" contextual em Gastos e Salário.",
+      "Ocultar valores agora cobre Eventos, painéis, lembretes/notificações e widget; correção da detecção de biometria e bloqueio de tela no Android.",
+    ],
+  },
   {
     version: "1.5.0",
     date: "2026-12-01",

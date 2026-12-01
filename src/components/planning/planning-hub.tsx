@@ -51,6 +51,7 @@ import {
 } from "@/lib/finance/business-days";
 import { formatIsoDateBr } from "@/lib/finance/dates";
 import { mapPayScheduleRowToResolved } from "@/lib/supabase/pay-schedule-mapper";
+import { isNeutralForBudgetTotals } from "@/lib/finance/accounts";
 import {
   addYearMonths,
   calculateGoalProgress,
@@ -58,7 +59,7 @@ import {
   findLastInstallmentMonth,
   type ScenarioAdjustments,
 } from "@/lib/finance/forecast";
-import { formatCentsToBrl, parseBrlToCents } from "@/lib/finance/money";
+import { parseBrlToCents } from "@/lib/finance/money";
 import type {
   CategoryRow,
   CreditCardRow,
@@ -282,8 +283,7 @@ export function PlanningHub({
         date: t.date,
         status: t.status,
         isCltPayrollLoan: t.is_clt_payroll_loan,
-      isNeutralTransferOrCardPayment:
-        Boolean(t.transfer_group_id) || Boolean(t.statement_payment_id),
+        isNeutralTransferOrCardPayment: isNeutralForBudgetTotals(t),
         installmentTotal: t.installment_total,
       })),
     [transactions],
@@ -300,6 +300,7 @@ export function PlanningHub({
         manualEvents: eventInputs,
         transactions: txInputs,
         customHolidays: holidayInputs,
+        todayIso,
       }),
     [
       plan,
@@ -309,6 +310,7 @@ export function PlanningHub({
       eventInputs,
       txInputs,
       holidayInputs,
+      todayIso,
     ],
   );
 
@@ -351,6 +353,7 @@ export function PlanningHub({
       transactions: txInputs,
       customHolidays: holidayInputs,
       scenario: scenarioAdjustments,
+      todayIso,
     });
   }, [
     hasSimulation,
@@ -362,6 +365,7 @@ export function PlanningHub({
     txInputs,
     holidayInputs,
     scenarioAdjustments,
+    todayIso,
   ]);
 
   const chartData = useMemo(() => {
@@ -578,7 +582,7 @@ export function PlanningHub({
                         Negativo em {formatYmShortPt(firstNeg.month)}:
                       </strong>{" "}
                       <span className="font-bold tabular-nums text-[var(--danger)]">
-                        {formatCentsToBrl(firstNeg.closingBalanceCents)}
+                        {formatMoney(firstNeg.closingBalanceCents)}
                       </span>
                     </>
                   ) : (
@@ -589,7 +593,7 @@ export function PlanningHub({
                       </strong>{" "}
                       Primeiro:{" "}
                       <span className="font-bold tabular-nums text-[var(--danger)]">
-                        {formatCentsToBrl(firstNeg.closingBalanceCents)}
+                        {formatMoney(firstNeg.closingBalanceCents)}
                       </span>
                     </>
                   )}
@@ -611,14 +615,10 @@ export function PlanningHub({
               <p className="tabular-nums text-[var(--fg)]">
                 <strong>Simulação ativa:</strong> impacto{" "}
                 <strong className="text-[var(--accent)]">
-                  {simulatedForecast.finalBalanceCents -
-                    baselineForecast.finalBalanceCents >=
-                  0
-                    ? "+"
-                    : ""}
-                  {formatCentsToBrl(
+                  {formatMoney(
                     simulatedForecast.finalBalanceCents -
                       baselineForecast.finalBalanceCents,
+                    { signed: true },
                   )}
                 </strong>{" "}
                 · meses negativos:{" "}
@@ -784,7 +784,7 @@ export function PlanningHub({
                           </span>
                           {simMonth && (
                             <span className="block text-[11px] font-semibold text-[var(--accent)]">
-                              Sim: {formatCentsToBrl(simMonth.closingBalanceCents)}
+                              Sim: {formatMoney(simMonth.closingBalanceCents)}
                             </span>
                           )}
                         </div>
@@ -804,7 +804,7 @@ export function PlanningHub({
                             Saldo inicial
                           </span>
                           <span className="font-semibold text-[var(--fg)]">
-                            {formatCentsToBrl(m.openingBalanceCents)}
+                            {formatMoney(m.openingBalanceCents)}
                           </span>
                         </div>
                         <div>
@@ -812,7 +812,7 @@ export function PlanningHub({
                             Entradas
                           </span>
                           <span className="font-semibold text-[var(--success)]">
-                            +{formatCentsToBrl(m.totalInflowsCents)}
+                            {formatMoney(m.totalInflowsCents, { prefix: "+" })}
                           </span>
                         </div>
                         <div>
@@ -820,7 +820,7 @@ export function PlanningHub({
                             Saídas
                           </span>
                           <span className="font-semibold text-[var(--danger)]">
-                            -{formatCentsToBrl(m.totalExpensesCents)}
+                            {formatMoney(m.totalExpensesCents, { prefix: "-" })}
                           </span>
                         </div>
                         <div>
@@ -828,7 +828,7 @@ export function PlanningHub({
                             Guardado
                           </span>
                           <span className="font-semibold text-[var(--accent)]">
-                            {formatCentsToBrl(m.totalSavingsCents)}
+                            {formatMoney(m.totalSavingsCents)}
                           </span>
                         </div>
                       </div>
@@ -845,93 +845,97 @@ export function PlanningHub({
               role="dialog"
               aria-modal="true"
               aria-labelledby="sim-modal-title"
-              className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+              className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-end justify-center p-0 sm:items-center sm:p-4"
               onClick={(e) => {
                 if (e.target === e.currentTarget) setShowSimulator(false);
               }}
             >
-              <div className="max-h-[88dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-2xl sm:rounded-2xl sm:p-6">
-                <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[var(--border)] sm:hidden" />
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Sparkles
-                      className="h-4 w-4 text-[var(--accent)]"
-                      aria-hidden="true"
-                    />
-                    <h2
-                      id="sim-modal-title"
-                      className="text-base font-bold text-[var(--fg)]"
+              <div className="glass-panel anim-sheet flex w-full max-w-lg flex-col overflow-hidden rounded-t-3xl shadow-2xl sm:rounded-2xl">
+                <div className="shrink-0 border-b border-[var(--border)] px-5 pb-3.5 pt-3 sm:px-6 sm:pt-5">
+                  <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[var(--border)] sm:hidden" />
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Sparkles
+                        className="h-4 w-4 text-[var(--accent)]"
+                        aria-hidden="true"
+                      />
+                      <h2
+                        id="sim-modal-title"
+                        className="text-base font-bold text-[var(--fg)]"
+                      >
+                        Simulador &ldquo;e se?&rdquo;
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label="Fechar simulador"
+                      onClick={() => setShowSimulator(false)}
+                      className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
                     >
-                      Simulador &ldquo;e se?&rdquo;
-                    </h2>
+                      <X className="h-5 w-5" aria-hidden="true" />
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    aria-label="Fechar simulador"
-                    onClick={() => setShowSimulator(false)}
-                    className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
-                  >
-                    <X className="h-5 w-5" aria-hidden="true" />
-                  </button>
-                </div>
-                <p className="mt-1 text-xs text-[var(--fg-muted)]">
-                  Teste ajustes sem alterar seus dados reais.
-                </p>
-
-                <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                  <Input
-                    name="simIncomeDelta"
-                    label="Renda extra por mês (R$)"
-                    inputMode="decimal"
-                    placeholder="500,00"
-                    value={simIncomeDelta}
-                    onChange={(e) => setSimIncomeDelta(e.target.value)}
-                  />
-                  <Input
-                    name="simExpenseCutPct"
-                    type="number"
-                    min={0}
-                    max={90}
-                    label="Reduzir saídas em (%)"
-                    value={simExpenseCutPct}
-                    onChange={(e) => setSimExpenseCutPct(e.target.value)}
-                  />
-                  <Input
-                    name="simOneTimeAmount"
-                    label="Gasto pontual (R$)"
-                    inputMode="decimal"
-                    placeholder="1.500,00"
-                    value={simOneTimeAmount}
-                    onChange={(e) => setSimOneTimeAmount(e.target.value)}
-                  />
-                  <MonthPicker
-                    name="simOneTimeMonth"
-                    label="Mês do gasto pontual"
-                    allowClear={false}
-                    referenceTodayYm={currentMonth}
-                    value={simOneTimeMonth}
-                    onChange={setSimOneTimeMonth}
-                  />
-                  <Input
-                    name="simInstAmount"
-                    label="Nova parcela mensal (R$)"
-                    inputMode="decimal"
-                    placeholder="250,00"
-                    value={simInstAmount}
-                    onChange={(e) => setSimInstAmount(e.target.value)}
-                  />
-                  <Input
-                    name="simInstCount"
-                    type="number"
-                    min={1}
-                    max={420}
-                    label="Qtd. de parcelas (até 420)"
-                    value={simInstCount}
-                    onChange={(e) => setSimInstCount(e.target.value)}
-                  />
+                  <p className="mt-1 text-xs text-[var(--fg-muted)]">
+                    Teste ajustes sem alterar seus dados reais.
+                  </p>
                 </div>
 
-                <div className="mt-5 flex items-center gap-2 border-t border-[var(--border)] pt-4">
+                <div className="panel-scroll-body px-5 py-4 sm:px-6">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Input
+                      name="simIncomeDelta"
+                      label="Renda extra por mês (R$)"
+                      inputMode="decimal"
+                      placeholder="500,00"
+                      value={simIncomeDelta}
+                      onChange={(e) => setSimIncomeDelta(e.target.value)}
+                    />
+                    <Input
+                      name="simExpenseCutPct"
+                      type="number"
+                      min={0}
+                      max={90}
+                      label="Reduzir saídas em (%)"
+                      value={simExpenseCutPct}
+                      onChange={(e) => setSimExpenseCutPct(e.target.value)}
+                    />
+                    <Input
+                      name="simOneTimeAmount"
+                      label="Gasto pontual (R$)"
+                      inputMode="decimal"
+                      placeholder="1.500,00"
+                      value={simOneTimeAmount}
+                      onChange={(e) => setSimOneTimeAmount(e.target.value)}
+                    />
+                    <MonthPicker
+                      name="simOneTimeMonth"
+                      label="Mês do gasto pontual"
+                      allowClear={false}
+                      referenceTodayYm={currentMonth}
+                      value={simOneTimeMonth}
+                      onChange={setSimOneTimeMonth}
+                    />
+                    <Input
+                      name="simInstAmount"
+                      label="Nova parcela mensal (R$)"
+                      inputMode="decimal"
+                      placeholder="250,00"
+                      value={simInstAmount}
+                      onChange={(e) => setSimInstAmount(e.target.value)}
+                    />
+                    <Input
+                      name="simInstCount"
+                      type="number"
+                      min={1}
+                      max={420}
+                      label="Qtd. de parcelas (até 420)"
+                      value={simInstCount}
+                      onChange={(e) => setSimInstCount(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="shrink-0 flex items-center gap-2 border-t border-[var(--border)] px-5 py-3.5 sm:px-6">
                   <Button
                     type="button"
                     variant="outline"
@@ -974,7 +978,7 @@ export function PlanningHub({
               <ChevronLeft className="h-4 w-4" />
             </Button>
             <h2 className="text-base font-bold tabular-nums text-[var(--fg)]">
-              {viewMonth}
+              {formatYmShortPt(viewMonth)}
             </h2>
             <Button
               type="button"
@@ -1002,10 +1006,15 @@ export function PlanningHub({
               }
               const items = txByDay.get(iso) ?? [];
               const dayOut = items
-                .filter((t) => t.type !== "income")
+                .filter(
+                  (t) =>
+                    t.type !== "income" &&
+                    !t.is_clt_payroll_loan &&
+                    !isNeutralForBudgetTotals(t),
+                )
                 .reduce((a, b) => a + b.amount_cents, 0);
               const dayIn = items
-                .filter((t) => t.type === "income")
+                .filter((t) => t.type === "income" && !isNeutralForBudgetTotals(t))
                 .reduce((a, b) => a + b.amount_cents, 0);
               const isSelected = selectedDay === iso;
 
@@ -1026,12 +1035,12 @@ export function PlanningHub({
                   <div className="w-full space-y-0.5 text-[10px] tabular-nums">
                     {dayIn > 0 && (
                       <p className="truncate font-semibold text-[var(--success)]">
-                        +{formatCentsToBrl(dayIn)}
+                        {formatMoney(dayIn, { prefix: "+" })}
                       </p>
                     )}
                     {dayOut > 0 && (
                       <p className="truncate font-semibold text-[var(--danger)]">
-                        -{formatCentsToBrl(dayOut)}
+                        {formatMoney(dayOut, { prefix: "-" })}
                       </p>
                     )}
                   </div>
@@ -1068,8 +1077,9 @@ export function PlanningHub({
                           : "text-[var(--danger)]"
                       }`}
                     >
-                      {tx.type === "income" ? "+" : "-"}
-                      {formatCentsToBrl(tx.amount_cents)}
+                      {formatMoney(tx.amount_cents, {
+                        prefix: tx.type === "income" ? "+" : "-",
+                      })}
                     </span>
                   </li>
                 ))}
@@ -1084,7 +1094,7 @@ export function PlanningHub({
         <div className="space-y-4">
           <div className="flex items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
             <h2 className="text-sm font-bold text-[var(--fg)]">
-              Edição rápida em planilha ({viewMonth})
+              Edição rápida em planilha ({formatYmShortPt(viewMonth)})
             </h2>
             <MonthPicker
               ariaLabel="Mês da tabela editável"
@@ -1104,7 +1114,8 @@ export function PlanningHub({
 
           {monthTransactions.length === 0 ? (
             <p className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-8 text-center text-sm text-[var(--fg-muted)]">
-              Nenhum lançamento em {viewMonth} para editar na tabela.
+              Nenhum lançamento em {formatYmShortPt(viewMonth)} para editar na
+              tabela.
             </p>
           ) : (
             <div className="overflow-x-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
@@ -1417,14 +1428,14 @@ export function PlanningHub({
                             {goal.name}
                           </h3>
                           <p className="text-xs tabular-nums text-[var(--fg-muted)]">
-                            {formatCentsToBrl(goal.current_cents)} de{" "}
-                            {formatCentsToBrl(goal.target_cents)} (
+                            {formatMoney(goal.current_cents)} de{" "}
+                            {formatMoney(goal.target_cents)} (
                             {prog.progressPct}%)
                           </p>
                           {prog.estimatedCompletionMonth && (
                             <p className="text-[11px] text-[var(--accent)]">
                               Previsão de conclusão:{" "}
-                              {prog.estimatedCompletionMonth}
+                              {formatYmShortPt(prog.estimatedCompletionMonth)}
                             </p>
                           )}
                         </div>

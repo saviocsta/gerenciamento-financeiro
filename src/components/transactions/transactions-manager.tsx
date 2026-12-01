@@ -38,15 +38,33 @@ import { CardsCarousel } from "@/components/cards/cards-carousel";
 import { PageHeader } from "@/components/layout/page-header";
 import { usePrivacy } from "@/components/privacy/privacy-provider";
 import { EmptyState } from "@/components/ui/empty-state";
-import { PAYMENT_METHOD_OPTIONS } from "@/lib/finance/accounts";
+import {
+  isCreditCardPaymentMethod,
+  isNeutralForBudgetTotals,
+  PAYMENT_METHOD_OPTIONS,
+  type FormPaymentMethod,
+} from "@/lib/finance/accounts";
 import { CategoryBadge, CategoryIcon } from "@/lib/finance/category-icons";
+import {
+  computeStatementMonth,
+  formatStatementMonthPt,
+  isCardSubscriptionTx,
+  isIncludedInManualStatementTx,
+  isManualCardStatementTx,
+  isPixCreditTx,
+  stripCardMetaTags,
+} from "@/lib/finance/credit-cards";
 import {
   addYearMonths,
   calculatePreviousMonthsCarryoverCents,
   parseYearMonth,
 } from "@/lib/finance/forecast";
+import { isAnyModalOpen } from "@/lib/hooks/use-body-scroll-lock";
 import { suggestCategoryLocally } from "@/lib/finance/monthly-summary";
-import { buildEffectivePayEvents } from "@/lib/finance/pay-cycles";
+import {
+  buildEffectivePayEvents,
+  isUnconfirmedPastExpectedEvent,
+} from "@/lib/finance/pay-cycles";
 import { mapPayScheduleRowToResolved } from "@/lib/supabase/pay-schedule-mapper";
 import type { ActionResult } from "@/app/actions/auth";
 import {
@@ -72,7 +90,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { MonthPicker } from "@/components/ui/month-picker";
 import { formatIsoDateBr } from "@/lib/finance/dates";
-import { formatCentsToBrl, sumCents } from "@/lib/finance/money";
+import { sumCents } from "@/lib/finance/money";
 import {
   countActiveTransactionFilters,
   getPeriodBalanceLabel,
@@ -163,6 +181,14 @@ export function TransactionsManager({
   const [deletingSeriesTx, setDeletingSeriesTx] =
     useState<TransactionRow | null>(null);
   const [txType, setTxType] = useState<TransactionRow["type"]>("expense");
+  const [modalPaymentMethod, setModalPaymentMethod] =
+    useState<FormPaymentMethod>("pix");
+  const [modalCreditCardId, setModalCreditCardId] = useState("");
+  const [modalAccountId, setModalAccountId] = useState("");
+  const [modalDate, setModalDate] = useState(todayIso);
+  const [modalIsCardSub, setModalIsCardSub] = useState(false);
+  const [modalBillingDay, setModalBillingDay] = useState("");
+  const [modalIncludedInManual, setModalIncludedInManual] = useState(false);
   const [isRecurring, setIsRecurring] = useState(false);
   const [recurrenceOccurrencesInput, setRecurrenceOccurrencesInput] = useState("12");
   const [isCltPayrollLoan, setIsCltPayrollLoan] = useState(false);
@@ -190,6 +216,81 @@ export function TransactionsManager({
 
   const showCheckboxes = selectionMode || selectedIds.length > 0;
 
+  function resolveInitialPaymentMethod(tx: TransactionRow): FormPaymentMethod {
+    if (tx.type === "expense" && (tx.credit_card_id || tx.payment_method === "credit")) {
+      return isPixCreditTx(tx) ? "pix_credit" : "credit";
+    }
+    if (
+      !tx.payment_method ||
+      tx.payment_method === "transfer" ||
+      tx.payment_method === "credit"
+    ) {
+      return "pix";
+    }
+    return tx.payment_method;
+  }
+
+  const selectedModalCard = useMemo(
+    () => creditCards.find((c) => c.id === modalCreditCardId) ?? null,
+    [creditCards, modalCreditCardId],
+  );
+
+  const isCardPaymentSelected =
+    txType === "expense" && isCreditCardPaymentMethod(modalPaymentMethod);
+
+  const predictedStatementMonth = useMemo(() => {
+    if (!isCardPaymentSelected || !selectedModalCard) return null;
+    if (editingTx && isManualCardStatementTx(editingTx) && editingTx.statement_month) {
+      return editingTx.statement_month;
+    }
+    let refDate = /^\d{4}-\d{2}-\d{2}$/.test(modalDate) ? modalDate : todayIso;
+    const dayNum = Number(modalBillingDay);
+    if (modalIsCardSub && Number.isInteger(dayNum) && dayNum >= 1 && dayNum <= 31) {
+      const [y, m] = refDate.split("-").map(Number);
+      const lastDay = new Date(Date.UTC(y!, m!, 0)).getUTCDate();
+      refDate = `${y}-${String(m).padStart(2, "0")}-${String(Math.min(dayNum, lastDay)).padStart(2, "0")}`;
+    }
+    return computeStatementMonth(
+      refDate,
+      selectedModalCard.closing_day,
+      selectedModalCard.due_day,
+    );
+  }, [
+    isCardPaymentSelected,
+    selectedModalCard,
+    editingTx,
+    modalDate,
+    todayIso,
+    modalIsCardSub,
+    modalBillingDay,
+  ]);
+
+  const matchingManualStatementTx = useMemo(() => {
+    if (
+      !predictedStatementMonth ||
+      !selectedModalCard ||
+      (editingTx && isManualCardStatementTx(editingTx))
+    ) {
+      return null;
+    }
+    return (
+      transactions.find((t) => {
+        if (t.id === editingTx?.id) return false;
+        if (t.credit_card_id !== selectedModalCard.id) return false;
+        if (t.type !== "expense") return false;
+        const looksManual =
+          isManualCardStatementTx(t) ||
+          /^fatura\b/i.test(t.description.trim());
+        if (!looksManual) return false;
+        const txStMonth = t.statement_month ?? t.date.slice(0, 7);
+        return (
+          txStMonth === predictedStatementMonth ||
+          t.date.slice(0, 7) === predictedStatementMonth
+        );
+      }) ?? null
+    );
+  }, [predictedStatementMonth, selectedModalCard, editingTx, transactions]);
+
   // Sugestão local de categoria (sem IA paga) baseada nas descrições anteriores
   const localCatSuggestion = useMemo(() => {
     if (!showModal || editingTx || modalCategoryId) return null;
@@ -215,31 +316,93 @@ export function TransactionsManager({
     setTxType("expense");
     setModalDescDraft("");
     setModalCategoryId("");
+    setModalPaymentMethod("pix");
+    setModalCreditCardId("");
+    setModalAccountId("");
+    setModalDate(todayIso);
+    setModalIsCardSub(false);
+    setModalBillingDay("");
+    setModalIncludedInManual(false);
+    setEditSeriesScope("single");
     setIsCltPayrollLoan(false);
     setIsRecurring(false);
     setShowModal(true);
   }
 
   function openEditTransactionModal(tx: TransactionRow) {
+    const pm = resolveInitialPaymentMethod(tx);
+    const usesCard = tx.type === "expense" && isCreditCardPaymentMethod(pm);
     setEditingTx(tx);
     setRepeatingTx(null);
     setTxType(tx.type);
     setModalDescDraft(tx.description);
     setModalCategoryId(tx.category_id ?? "");
+    setModalPaymentMethod(pm);
+    setModalCreditCardId(usesCard ? (tx.credit_card_id ?? "") : "");
+    setModalAccountId(usesCard ? "" : (tx.account_id ?? ""));
+    setModalDate(tx.date);
+    setModalIsCardSub(usesCard && isCardSubscriptionTx(tx));
+    setModalBillingDay(
+      usesCard && isCardSubscriptionTx(tx) ? String(Number(tx.date.slice(8, 10))) : "",
+    );
+    setModalIncludedInManual(usesCard && isIncludedInManualStatementTx(tx));
+    setEditSeriesScope("single");
     setIsCltPayrollLoan(Boolean(tx.is_clt_payroll_loan));
     setIsRecurring(false);
     setShowModal(true);
   }
 
   function openRepeatTransactionModal(tx: TransactionRow) {
+    const pm = resolveInitialPaymentMethod(tx);
+    const usesCard = tx.type === "expense" && isCreditCardPaymentMethod(pm);
     setEditingTx(null);
     setRepeatingTx(tx);
     setTxType(tx.type);
     setModalDescDraft(tx.description);
     setModalCategoryId(tx.category_id ?? "");
+    setModalPaymentMethod(pm);
+    setModalCreditCardId(usesCard ? (tx.credit_card_id ?? "") : "");
+    setModalAccountId(usesCard ? "" : (tx.account_id ?? ""));
+    setModalDate(todayIso);
+    setModalIsCardSub(usesCard && isCardSubscriptionTx(tx));
+    setModalBillingDay(
+      usesCard && isCardSubscriptionTx(tx) ? String(Number(tx.date.slice(8, 10))) : "",
+    );
+    setModalIncludedInManual(false);
+    setEditSeriesScope("single");
     setIsCltPayrollLoan(Boolean(tx.is_clt_payroll_loan));
     setIsRecurring(false);
     setShowModal(true);
+  }
+
+  function handleTxTypeChange(nextType: TransactionRow["type"]) {
+    setTxType(nextType);
+    if (nextType !== "expense") {
+      if (isCreditCardPaymentMethod(modalPaymentMethod)) {
+        setModalPaymentMethod("pix");
+      }
+      setModalCreditCardId("");
+      setModalIsCardSub(false);
+      setModalBillingDay("");
+      setModalIncludedInManual(false);
+      setIsCltPayrollLoan(false);
+    }
+  }
+
+  function handlePaymentMethodChange(nextMethod: FormPaymentMethod) {
+    setModalPaymentMethod(nextMethod);
+    if (isCreditCardPaymentMethod(nextMethod)) {
+      setModalAccountId("");
+      if (!modalCreditCardId && creditCards.length === 1) {
+        setModalCreditCardId(creditCards[0]!.id);
+      }
+    } else {
+      // Ao mudar para forma fora do cartão de crédito, limpa imediatamente o cartão
+      setModalCreditCardId("");
+      setModalIsCardSub(false);
+      setModalBillingDay("");
+      setModalIncludedInManual(false);
+    }
   }
 
   const [, saveAction, isSaving] = useActionState<
@@ -357,6 +520,7 @@ export function TransactionsManager({
     const q = searchQuery.trim().toLocaleLowerCase("pt-BR");
     return effective.filter((ev) => {
       if (ev.amountCents <= 0) return false;
+      if (isUnconfirmedPastExpectedEvent(ev, todayIso)) return false;
       if (monthFilter && ev.adjustedDate.slice(0, 7) !== monthFilter && ev.referenceMonth !== monthFilter) {
         return false;
       }
@@ -382,12 +546,7 @@ export function TransactionsManager({
   const totals = useMemo(() => {
     const manualIncome = sumCents(
       filteredTransactions
-        .filter(
-          (t) =>
-            t.type === "income" &&
-            !t.transfer_group_id &&
-            !t.statement_payment_id,
-        )
+        .filter((t) => t.type === "income" && !isNeutralForBudgetTotals(t))
         .map((t) => t.amount_cents),
     );
     const autoIncome = sumCents(automaticIncomeEvents.map((ev) => ev.amountCents));
@@ -398,8 +557,7 @@ export function TransactionsManager({
           (t) =>
             t.type === "expense" &&
             !t.is_clt_payroll_loan &&
-            !t.transfer_group_id &&
-            !t.statement_payment_id,
+            !isNeutralForBudgetTotals(t),
         )
         .map((t) => t.amount_cents),
     );
@@ -410,12 +568,7 @@ export function TransactionsManager({
     );
     const savings = sumCents(
       filteredTransactions
-        .filter(
-          (t) =>
-            t.type === "savings" &&
-            !t.transfer_group_id &&
-            !t.statement_payment_id,
-        )
+        .filter((t) => t.type === "savings" && !isNeutralForBudgetTotals(t))
         .map((t) => t.amount_cents),
     );
     return {
@@ -435,6 +588,7 @@ export function TransactionsManager({
     }
     return calculatePreviousMonthsCarryoverCents({
       targetMonth: monthFilter,
+      todayIso,
       initialBalanceCents,
       initialBalanceDate: initialBalanceDate ?? `${todayIso.slice(0, 7)}-01`,
       schedules: paySchedules.map(mapPayScheduleRowToResolved),
@@ -457,8 +611,7 @@ export function TransactionsManager({
         date: t.date,
         status: t.status,
         isCltPayrollLoan: t.is_clt_payroll_loan,
-        isNeutralTransferOrCardPayment:
-          Boolean(t.transfer_group_id) || Boolean(t.statement_payment_id),
+        isNeutralTransferOrCardPayment: isNeutralForBudgetTotals(t),
         installmentTotal: t.installment_total,
       })),
       customHolidays: holidays.map((h) => ({
@@ -626,10 +779,7 @@ export function TransactionsManager({
       );
     const onFocusSearch = () => searchInputRef.current?.focus();
     const onNewItem = () => {
-      setEditingTx(null);
-      setTxType("expense");
-      setIsRecurring(false);
-      setShowModal(true);
+      openNewTransactionModal();
     };
     const onEscape = () => {
       setShowModal(false);
@@ -660,20 +810,12 @@ export function TransactionsManager({
     const onOpenOrEdit = () => {
       const tx = activeFocusedTx();
       if (!tx) return;
-      setEditingTx(tx);
-      setTxType(tx.type);
-      setEditSeriesScope("single");
-      setIsRecurring(false);
-      setShowModal(true);
+      openEditTransactionModal(tx);
     };
     const onDuplicate = () => {
       const tx = activeFocusedTx();
       if (!tx) return;
-      setEditingTx({ ...tx, id: "" });
-      setTxType(tx.type);
-      setEditSeriesScope("single");
-      setIsRecurring(false);
-      setShowModal(true);
+      openRepeatTransactionModal(tx);
     };
     const onToggleMandatory = () => {
       const tx = activeFocusedTx();
@@ -806,15 +948,6 @@ export function TransactionsManager({
                 </span>
               )}
             </button>
-            <Button
-              type="button"
-              onClick={openNewTransactionModal}
-              className="min-h-10 px-3 text-xs sm:px-4 sm:text-sm"
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              <span className="sm:hidden">Novo</span>
-              <span className="hidden sm:inline">Novo lançamento</span>
-            </Button>
           </div>
         }
       />
@@ -1320,6 +1453,15 @@ export function TransactionsManager({
                   }
 
                   function handleRowTouchStart(e: React.TouchEvent) {
+                    if (
+                      isAnyModalOpen() ||
+                      showModal ||
+                      showFiltersSheet ||
+                      showIncomeSheet ||
+                      Boolean(deletingSeriesTx)
+                    ) {
+                      return;
+                    }
                     const touch = e.touches[0];
                     if (!touch) return;
                     if (longPressTimerRef.current) {
@@ -1342,6 +1484,16 @@ export function TransactionsManager({
                   }
 
                   function handleRowTouchMove(e: React.TouchEvent) {
+                    if (
+                      isAnyModalOpen() ||
+                      showModal ||
+                      showFiltersSheet ||
+                      showIncomeSheet ||
+                      Boolean(deletingSeriesTx)
+                    ) {
+                      touchGestureRef.current = null;
+                      return;
+                    }
                     const touch = e.touches[0];
                     const state = touchGestureRef.current;
                     if (!touch || !state) return;
@@ -1363,6 +1515,15 @@ export function TransactionsManager({
                     }
                     const state = touchGestureRef.current;
                     touchGestureRef.current = null;
+                    if (
+                      isAnyModalOpen() ||
+                      showModal ||
+                      showFiltersSheet ||
+                      showIncomeSheet ||
+                      Boolean(deletingSeriesTx)
+                    ) {
+                      return;
+                    }
                     const touch = e.changedTouches[0];
                     if (!state || !touch || state.longPressed || group.isGroup) {
                       return;
@@ -1659,8 +1820,28 @@ export function TransactionsManager({
                                             />
                                             {txCard.name}
                                             {tx.statement_month
-                                              ? ` (${tx.statement_month})`
+                                              ? ` (Fatura de ${formatStatementMonthPt(tx.statement_month)})`
                                               : ""}
+                                          </span>
+                                        )}
+                                        {isPixCreditTx(tx) && (
+                                          <span className="rounded-full bg-violet-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-violet-600 dark:text-violet-300">
+                                            Pix no crédito
+                                          </span>
+                                        )}
+                                        {isCardSubscriptionTx(tx) && (
+                                          <span className="rounded-full bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-600 dark:text-sky-300">
+                                            Assinatura
+                                          </span>
+                                        )}
+                                        {isIncludedInManualStatementTx(tx) && (
+                                          <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                                            Já na fatura
+                                          </span>
+                                        )}
+                                        {isManualCardStatementTx(tx) && (
+                                          <span className="rounded-full bg-[var(--accent)]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
+                                            Fatura informada
                                           </span>
                                         )}
                                       </div>
@@ -1670,19 +1851,19 @@ export function TransactionsManager({
                                           tx.payroll_loan_q2_cents > 0) && (
                                           <p className="mt-1 text-[11px] tabular-nums text-sky-600 dark:text-sky-300">
                                             Desconto em folha — 1ª quinzena:{" "}
-                                            {formatCentsToBrl(
+                                            {formatMoney(
                                               tx.payroll_loan_q1_cents,
                                             )}{" "}
                                             · 2ª quinzena:{" "}
-                                            {formatCentsToBrl(
+                                            {formatMoney(
                                               tx.payroll_loan_q2_cents,
                                             )}
                                           </p>
                                         )}
 
-                                      {tx.notes && (
+                                      {stripCardMetaTags(tx.notes) && (
                                         <p className="mt-1 text-[11px] text-[var(--fg-muted)]">
-                                          Obs.: {tx.notes}
+                                          Obs.: {stripCardMetaTags(tx.notes)}
                                         </p>
                                       )}
                                     </div>
@@ -1849,7 +2030,7 @@ export function TransactionsManager({
                       </p>
                       <p className="text-xs tabular-nums text-[var(--fg-muted)]">
                         {formatIsoDateBr(tx.date)} ·{" "}
-                        {formatCentsToBrl(tx.amount_cents)}
+                        {formatMoney(tx.amount_cents)}
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
@@ -1895,38 +2076,40 @@ export function TransactionsManager({
           role="dialog"
           aria-modal="true"
           aria-labelledby="filters-sheet-title"
-          className="anim-overlay fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+          className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-end justify-center p-0 sm:items-center sm:p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowFiltersSheet(false);
           }}
         >
-          <div className="anim-sheet max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-2xl sm:rounded-2xl sm:p-6">
-            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[var(--border)] sm:hidden" />
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <SlidersHorizontal
-                  className="h-4 w-4 text-[var(--accent)]"
-                  aria-hidden="true"
-                />
-                <h2
-                  id="filters-sheet-title"
-                  className="text-base font-bold text-[var(--fg)]"
+          <div className="glass-panel anim-sheet flex w-full max-w-md flex-col overflow-hidden rounded-t-3xl shadow-2xl sm:rounded-2xl">
+            <div className="shrink-0 border-b border-[var(--border)] px-5 pb-3.5 pt-3 sm:px-6 sm:pt-5">
+              <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[var(--border)] sm:hidden" />
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <SlidersHorizontal
+                    className="h-4 w-4 text-[var(--accent)]"
+                    aria-hidden="true"
+                  />
+                  <h2
+                    id="filters-sheet-title"
+                    className="text-base font-bold text-[var(--fg)]"
+                  >
+                    Filtros
+                    {activeFiltersCount > 0 ? ` (${activeFiltersCount})` : ""}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Fechar filtros"
+                  onClick={() => setShowFiltersSheet(false)}
+                  className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
                 >
-                  Filtros
-                  {activeFiltersCount > 0 ? ` (${activeFiltersCount})` : ""}
-                </h2>
+                  <X className="h-5 w-5" aria-hidden="true" />
+                </button>
               </div>
-              <button
-                type="button"
-                aria-label="Fechar filtros"
-                onClick={() => setShowFiltersSheet(false)}
-                className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
-              >
-                <X className="h-5 w-5" aria-hidden="true" />
-              </button>
             </div>
 
-            <div className="mt-5 space-y-5">
+            <div className="panel-scroll-body space-y-5 px-5 py-4 sm:px-6">
               {/* Tipo */}
               <div className="space-y-2">
                 <p className="text-xs font-semibold text-[var(--fg-muted)]">
@@ -2078,7 +2261,7 @@ export function TransactionsManager({
               </button>
             </div>
 
-            <div className="mt-6 flex items-center gap-2.5 border-t border-[var(--border)] pt-4">
+            <div className="shrink-0 flex items-center gap-2.5 border-t border-[var(--border)] px-5 py-3.5 sm:px-6">
               <Button
                 type="button"
                 variant="outline"
@@ -2106,41 +2289,43 @@ export function TransactionsManager({
           role="dialog"
           aria-modal="true"
           aria-labelledby="income-sheet-title"
-          className="anim-overlay fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+          className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-end justify-center p-0 sm:items-center sm:p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowIncomeSheet(false);
           }}
         >
-          <div className="anim-sheet max-h-[85dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-2xl sm:rounded-2xl sm:p-6">
-            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[var(--border)] sm:hidden" />
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-[var(--success)]">
-                  <Banknote className="h-5 w-5" aria-hidden="true" />
+          <div className="glass-panel anim-sheet flex w-full max-w-lg flex-col overflow-hidden rounded-t-3xl shadow-2xl sm:rounded-2xl">
+            <div className="shrink-0 border-b border-[var(--border)] px-5 pb-3.5 pt-3 sm:px-6 sm:pt-5">
+              <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[var(--border)] sm:hidden" />
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-[var(--success)]">
+                    <Banknote className="h-5 w-5" aria-hidden="true" />
+                  </div>
+                  <div>
+                    <h2
+                      id="income-sheet-title"
+                      className="text-base font-bold text-[var(--fg)]"
+                    >
+                      Detalhes das Entradas
+                    </h2>
+                    <p className="text-xs font-semibold tabular-nums text-[var(--success)]">
+                      Total no período: {formatMoney(totals.income, { prefix: "+" })}
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h2
-                    id="income-sheet-title"
-                    className="text-base font-bold text-[var(--fg)]"
-                  >
-                    Detalhes das Entradas
-                  </h2>
-                  <p className="text-xs font-semibold tabular-nums text-[var(--success)]">
-                    Total no período: +{formatCentsToBrl(totals.income)}
-                  </p>
-                </div>
+                <button
+                  type="button"
+                  aria-label="Fechar detalhes das entradas"
+                  onClick={() => setShowIncomeSheet(false)}
+                  className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
+                >
+                  <X className="h-5 w-5" aria-hidden="true" />
+                </button>
               </div>
-              <button
-                type="button"
-                aria-label="Fechar detalhes das entradas"
-                onClick={() => setShowIncomeSheet(false)}
-                className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
-              >
-                <X className="h-5 w-5" aria-hidden="true" />
-              </button>
             </div>
 
-            <div className="mt-4 space-y-4">
+            <div className="panel-scroll-body space-y-4 px-5 py-4 sm:px-6">
               {automaticIncomeEvents.length > 0 ? (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
@@ -2183,7 +2368,7 @@ export function TransactionsManager({
                           </span>
                         </div>
                         <span className="shrink-0 font-bold tabular-nums text-[var(--success)]">
-                          +{formatCentsToBrl(ev.amountCents)}
+                          {formatMoney(ev.amountCents, { prefix: "+" })}
                         </span>
                       </li>
                     ))}
@@ -2208,13 +2393,13 @@ export function TransactionsManager({
                     Outras entradas lançadas manualmente
                   </span>
                   <span className="font-bold tabular-nums text-[var(--success)]">
-                    +{formatCentsToBrl(totals.income - totals.autoIncome)}
+                    {formatMoney(totals.income - totals.autoIncome, { prefix: "+" })}
                   </span>
                 </div>
               )}
             </div>
 
-            <div className="mt-5">
+            <div className="shrink-0 border-t border-[var(--border)] px-5 py-3.5 sm:px-6">
               <Button
                 type="button"
                 variant="outline"
@@ -2236,9 +2421,15 @@ export function TransactionsManager({
           aria-modal="true"
           aria-labelledby="tx-modal-title"
           className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-end justify-center p-0 sm:items-center sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setShowModal(false);
+              setRepeatingTx(null);
+            }
+          }}
         >
-          <div className="glass-panel anim-sheet w-full max-w-lg overflow-y-auto rounded-t-3xl p-6 shadow-2xl sm:rounded-2xl">
-            <div className="mb-4 flex items-center justify-between">
+          <div className="glass-panel anim-sheet flex w-full max-w-lg flex-col overflow-hidden rounded-t-3xl shadow-2xl sm:rounded-2xl">
+            <div className="shrink-0 flex items-center justify-between border-b border-[var(--border)] px-5 pb-3.5 pt-4 sm:px-6 sm:pt-5">
               <div>
                 <h2 id="tx-modal-title" className="text-lg font-bold text-[var(--fg)]">
                   {editingTx
@@ -2266,345 +2457,476 @@ export function TransactionsManager({
               </button>
             </div>
 
-            <form action={saveAction} className="space-y-4">
-              <input type="hidden" name="planId" value={planId} />
-              {editingTx && (
-                <input
-                  type="hidden"
-                  name="transactionId"
-                  value={editingTx.id}
-                />
-              )}
-
-              <div className="grid grid-cols-3 gap-2">
-                {(
-                  [
-                    { id: "expense", label: "Saída" },
-                    { id: "income", label: "Entrada" },
-                    { id: "savings", label: "Guardado" },
-                  ] as const
-                ).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setTxType(item.id)}
-                    className={`min-h-10 rounded-xl border text-xs font-semibold transition-colors ${
-                      txType === item.id
-                        ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]"
-                        : "border-[var(--border)] bg-[var(--bg)] text-[var(--fg)]"
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-                <input type="hidden" name="type" value={txType} />
-              </div>
-
-              {txType === "income" && (
-                <div className="rounded-xl border border-[var(--accent)]/30 bg-[var(--accent)]/10 p-3 text-xs text-[var(--fg)]">
-                  <strong>Dica:</strong> seu salário mensal, 13º e férias
-                  cadastrados em{" "}
-                  <Link
-                    href="/pagamentos"
-                    className="font-semibold text-[var(--accent)] underline"
-                  >
-                    Salário e Renda
-                  </Link>{" "}
-                  já entram automaticamente. Use <strong>Entrada</strong> aqui
-                  apenas para dinheiro avulso extra.
-                </div>
-              )}
-
-              <div className="space-y-2">
-                <Input
-                  name="description"
-                  label="Descrição"
-                  value={modalDescDraft}
-                  onChange={(e) => setModalDescDraft(e.target.value)}
-                  placeholder="Ex.: Supermercado, Aluguel, Freela"
-                  required
-                />
-                {localCatSuggestion && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setModalCategoryId(localCatSuggestion.categoryId)
-                    }
-                    className="anim-fade inline-flex items-center gap-1.5 rounded-full border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-3 py-1 text-[11px] font-semibold text-[var(--accent)] hover:bg-[var(--accent)]/15"
-                  >
-                    <Sparkles className="h-3 w-3" aria-hidden="true" />
-                    <span>
-                      Sugestão:{" "}
-                      <strong>{localCatSuggestion.categoryName}</strong> (toque
-                      para usar)
-                    </span>
-                  </button>
+            <form
+              action={saveAction}
+              className="flex min-h-0 flex-1 flex-col overflow-hidden"
+            >
+              <div className="panel-scroll-body space-y-4 px-5 py-4 sm:px-6">
+                <input type="hidden" name="planId" value={planId} />
+                {editingTx && (
+                  <input
+                    type="hidden"
+                    name="transactionId"
+                    value={editingTx.id}
+                  />
                 )}
-              </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Input
-                  key={`tx-amt-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
-                  name="amount"
-                  label="Valor (R$)"
-                  defaultValue={
-                    editingTx
-                      ? centsToInput(editingTx.amount_cents)
-                      : repeatingTx
-                        ? centsToInput(repeatingTx.amount_cents)
-                        : ""
-                  }
-                  placeholder="150,00"
-                  required
-                />
-                <DatePicker
-                  key={`tx-date-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
-                  name="date"
-                  defaultValue={editingTx?.date ?? todayIso}
-                  label="Data"
-                  align="right"
-                  required
-                />
-              </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { id: "expense", label: "Saída" },
+                      { id: "income", label: "Entrada" },
+                      { id: "savings", label: "Guardado" },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleTxTypeChange(item.id)}
+                      className={`min-h-10 rounded-xl border text-xs font-semibold transition-colors ${
+                        txType === item.id
+                          ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]"
+                          : "border-[var(--border)] bg-[var(--bg)] text-[var(--fg)]"
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                  <input type="hidden" name="type" value={txType} />
+                </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <CustomSelect
-                  key={`tx-cat-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
-                  id="tx-category"
-                  name="categoryId"
-                  label="Categoria"
-                  value={modalCategoryId}
-                  onChange={setModalCategoryId}
-                  options={[
-                    { value: "", label: "Sem categoria" },
-                    ...categories.map((c) => ({
-                      value: c.id,
-                      label: c.name,
-                      dotColor: c.color,
-                    })),
-                  ]}
-                />
+                {txType === "income" && (
+                  <div className="rounded-xl border border-[var(--accent)]/30 bg-[var(--accent)]/10 p-3 text-xs text-[var(--fg)]">
+                    <strong>Dica:</strong> seu salário mensal, 13º e férias
+                    cadastrados em{" "}
+                    <Link
+                      href="/pagamentos"
+                      className="font-semibold text-[var(--accent)] underline"
+                    >
+                      Salário e Renda
+                    </Link>{" "}
+                    já entram automaticamente. Use <strong>Entrada</strong> aqui
+                    apenas para dinheiro avulso extra.
+                  </div>
+                )}
 
-                <CustomSelect
-                  key={`tx-status-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
-                  id="tx-status"
-                  name="status"
-                  label="Status"
-                  defaultValue={editingTx?.status ?? "pending"}
-                  align="right"
-                  options={[
-                    { value: "pending", label: "Pendente", dotColor: "#f59e0b" },
-                    { value: "paid", label: "Pago", dotColor: "#10b981" },
-                  ]}
-                />
-              </div>
+                <div className="space-y-2">
+                  <Input
+                    name="description"
+                    label="Descrição"
+                    value={modalDescDraft}
+                    onChange={(e) => setModalDescDraft(e.target.value)}
+                    placeholder="Ex.: Supermercado, Aluguel, Freela"
+                    required
+                  />
+                  {localCatSuggestion && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setModalCategoryId(localCatSuggestion.categoryId)
+                      }
+                      className="anim-fade inline-flex items-center gap-1.5 rounded-full border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-3 py-1 text-[11px] font-semibold text-[var(--accent)] hover:bg-[var(--accent)]/15"
+                    >
+                      <Sparkles className="h-3 w-3" aria-hidden="true" />
+                      <span>
+                        Sugestão:{" "}
+                        <strong>{localCatSuggestion.categoryName}</strong> (toque
+                        para usar)
+                      </span>
+                    </button>
+                  )}
+                </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                {accounts.length > 0 && (
-                  <CustomSelect
-                    key={`tx-acc-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
-                    id="tx-account"
-                    name="accountId"
-                    label="Conta (opcional)"
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Input
+                    key={`tx-amt-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
+                    name="amount"
+                    label="Valor (R$)"
                     defaultValue={
-                      editingTx?.account_id ??
-                      repeatingTx?.account_id ??
-                      ""
+                      editingTx
+                        ? centsToInput(editingTx.amount_cents)
+                        : repeatingTx
+                          ? centsToInput(repeatingTx.amount_cents)
+                          : ""
                     }
+                    placeholder="150,00"
+                    required
+                  />
+                  <DatePicker
+                    key={`tx-date-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
+                    name="date"
+                    value={modalDate}
+                    onChange={setModalDate}
+                    label="Data"
+                    align="right"
+                    required
+                  />
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <CustomSelect
+                    key={`tx-cat-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
+                    id="tx-category"
+                    name="categoryId"
+                    label="Categoria"
+                    value={modalCategoryId}
+                    onChange={setModalCategoryId}
                     options={[
-                      { value: "", label: "Nenhuma conta" },
-                      ...accounts
-                        .filter((a) => a.is_active)
-                        .map((acc) => ({
-                          value: acc.id,
-                          label: acc.name,
-                          dotColor: acc.color,
-                        })),
+                      { value: "", label: "Sem categoria" },
+                      ...categories.map((c) => ({
+                        value: c.id,
+                        label: c.name,
+                        dotColor: c.color,
+                      })),
                     ]}
                   />
+
+                  <CustomSelect
+                    key={`tx-status-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
+                    id="tx-status"
+                    name="status"
+                    label="Status"
+                    defaultValue={editingTx?.status ?? "pending"}
+                    align="right"
+                    options={[
+                      { value: "pending", label: "Pendente", dotColor: "#f59e0b" },
+                      { value: "paid", label: "Pago", dotColor: "#10b981" },
+                    ]}
+                  />
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <CustomSelect
+                    id="tx-payment-method"
+                    name="paymentMethod"
+                    label="Forma de pagamento"
+                    value={modalPaymentMethod}
+                    onChange={(val) =>
+                      handlePaymentMethodChange(val as FormPaymentMethod)
+                    }
+                    options={PAYMENT_METHOD_OPTIONS.filter((o) => {
+                      if (o.value === "transfer") return false;
+                      if (
+                        txType !== "expense" &&
+                        isCreditCardPaymentMethod(o.value)
+                      ) {
+                        return false;
+                      }
+                      if (
+                        creditCards.length === 0 &&
+                        isCreditCardPaymentMethod(o.value)
+                      ) {
+                        return false;
+                      }
+                      return true;
+                    }).map((o) => ({
+                      value: o.value,
+                      label: o.label,
+                    }))}
+                  />
+
+                  {isCardPaymentSelected ? (
+                    <CustomSelect
+                      id="tx-card"
+                      name="creditCardId"
+                      label="Cartão de crédito"
+                      value={modalCreditCardId}
+                      onChange={setModalCreditCardId}
+                      align="right"
+                      options={[
+                        { value: "", label: "Selecione o cartão..." },
+                        ...creditCards.map((card) => ({
+                          value: card.id,
+                          label: `${card.name} (fecha ${card.closing_day} · vence ${card.due_day})`,
+                          dotColor: card.color,
+                        })),
+                      ]}
+                    />
+                  ) : (
+                    <>
+                      <input type="hidden" name="creditCardId" value="" />
+                      <CustomSelect
+                        id="tx-account"
+                        name="accountId"
+                        label="Conta de origem"
+                        value={modalAccountId}
+                        onChange={setModalAccountId}
+                        align="right"
+                        options={[
+                          { value: "", label: "Sem conta específica" },
+                          ...accounts
+                            .filter((a) => a.is_active)
+                            .map((acc) => ({
+                              value: acc.id,
+                              label: acc.name,
+                              dotColor: acc.color,
+                            })),
+                        ]}
+                      />
+                    </>
+                  )}
+                </div>
+
+                {isCardPaymentSelected && (
+                  <input type="hidden" name="accountId" value="" />
                 )}
 
-                <CustomSelect
-                  key={`tx-pm-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
-                  id="tx-payment-method"
-                  name="paymentMethod"
-                  label="Forma de pagamento"
-                  defaultValue={
-                    editingTx?.payment_method ??
-                    repeatingTx?.payment_method ??
-                    "pix"
-                  }
-                  align={accounts.length > 0 ? "right" : "left"}
-                  options={PAYMENT_METHOD_OPTIONS.filter(
-                    (o) => o.value !== "transfer",
-                  ).map((o) => ({
-                    value: o.value,
-                    label: o.label,
-                  }))}
-                />
-              </div>
+                {isCardPaymentSelected && selectedModalCard && (
+                  <div className="space-y-2.5 rounded-xl border border-[var(--accent)]/30 bg-[var(--accent)]/8 p-3.5 text-xs">
+                    {predictedStatementMonth && (
+                      <p className="text-[11px] font-medium text-[var(--fg)]">
+                        Entra na{" "}
+                        <strong className="text-[var(--accent)]">
+                          Fatura de {formatStatementMonthPt(predictedStatementMonth)}
+                        </strong>{" "}
+                        de <strong>{selectedModalCard.name}</strong> (fecha dia{" "}
+                        {selectedModalCard.closing_day}, vence dia{" "}
+                        {selectedModalCard.due_day}).
+                      </p>
+                    )}
 
-              {txType === "expense" && creditCards.length > 0 && (
-                <CustomSelect
-                  key={`tx-card-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
-                  id="tx-card"
-                  name="creditCardId"
-                  label="Cartão de crédito (opcional)"
-                  defaultValue={
-                    editingTx?.credit_card_id ??
-                    repeatingTx?.credit_card_id ??
-                    ""
-                  }
-                  options={[
-                    { value: "", label: "Não usar cartão (usar conta/forma acima)" },
-                    ...creditCards.map((card) => ({
-                      value: card.id,
-                      label: `${card.name} (fecha dia ${card.closing_day})`,
-                      dotColor: card.color,
-                    })),
-                  ]}
-                />
-              )}
-
-              <Input
-                key={`tx-notes-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
-                name="notes"
-                label="Observação (opcional)"
-                defaultValue={editingTx?.notes ?? repeatingTx?.notes ?? ""}
-                placeholder="Detalhes adicionais"
-              />
-
-              <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-xs">
-                <label className="flex cursor-pointer items-center gap-2.5">
-                  <input
-                    key={`tx-mand-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
-                    type="checkbox"
-                    name="isMandatory"
-                    defaultChecked={
-                      editingTx?.is_mandatory ??
-                      repeatingTx?.is_mandatory ??
-                      false
-                    }
-                    className="h-4 w-4 rounded accent-[var(--accent)]"
-                  />
-                  <span>Marcar como gasto/compromisso obrigatório</span>
-                </label>
-
-                {txType === "expense" && (
-                  <div className="space-y-2.5 border-t border-[var(--border)] pt-2.5">
-                    <label className="flex cursor-pointer items-start gap-2.5">
-                      <input
-                        type="checkbox"
-                        name="isCltPayrollLoan"
-                        checked={isCltPayrollLoan}
-                        onChange={(e) => setIsCltPayrollLoan(e.target.checked)}
-                        className="mt-0.5 h-4 w-4 rounded accent-[var(--accent)]"
-                      />
-                      <span>
-                        <strong className="text-[var(--fg)]">
-                          Empréstimo CLT já descontado no salário
-                        </strong>
-                        <span className="block text-[11px] text-[var(--fg-muted)]">
-                          Fica registrado para controle sem descontar duas vezes
-                          do seu salário líquido.
-                        </span>
-                      </span>
-                    </label>
-
-                    {isCltPayrollLoan && (
-                      <div className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3">
-                        <p className="text-[11px] font-medium text-[var(--fg-muted)]">
-                          Se você recebe por quinzena, informe quanto é
-                          descontado em cada quinzena (opcional):
-                        </p>
-                        <div className="grid gap-2.5 sm:grid-cols-2">
-                          <Input
-                            name="payrollLoanQ1"
-                            label="1ª quinzena (R$)"
-                            defaultValue={
-                              editingTx && editingTx.payroll_loan_q1_cents > 0
-                                ? centsToInput(editingTx.payroll_loan_q1_cents)
-                                : ""
-                            }
-                            placeholder="0,00"
+                    {!(editingTx && isManualCardStatementTx(editingTx)) && (
+                      <div className="space-y-2 border-t border-[var(--border)] pt-2.5">
+                        <label className="flex cursor-pointer items-start gap-2.5">
+                          <input
+                            type="checkbox"
+                            name="isCardSubscription"
+                            checked={modalIsCardSub}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              setModalIsCardSub(checked);
+                              if (checked && !modalBillingDay) {
+                                setModalBillingDay(
+                                  String(Number(modalDate.slice(8, 10)) || 1),
+                                );
+                              }
+                            }}
+                            className="mt-0.5 h-4 w-4 rounded accent-[var(--accent)]"
                           />
-                          <Input
-                            name="payrollLoanQ2"
-                            label="2ª quinzena (R$)"
-                            defaultValue={
-                              editingTx && editingTx.payroll_loan_q2_cents > 0
-                                ? centsToInput(editingTx.payroll_loan_q2_cents)
-                                : ""
+                          <span>
+                            <strong className="text-[var(--fg)]">
+                              É uma assinatura mensal neste cartão
+                            </strong>
+                            <span className="block text-[11px] text-[var(--fg-muted)]">
+                              Só ocupa limite quando o dia da cobrança chegar;
+                              as cobranças futuras ficam como previsão por mês.
+                            </span>
+                          </span>
+                        </label>
+
+                        {modalIsCardSub && (
+                          <div className="grid gap-2.5 sm:grid-cols-2">
+                            <Input
+                              name="subscriptionBillingDay"
+                              type="number"
+                              min={1}
+                              max={31}
+                              value={modalBillingDay}
+                              onChange={(e) => setModalBillingDay(e.target.value)}
+                              label="Dia da cobrança (1 a 31)"
+                              placeholder="Ex.: 7"
+                              required
+                            />
+                            {!editingTx && (
+                              <Input
+                                name="recurrenceOccurrences"
+                                type="number"
+                                min={2}
+                                max={60}
+                                value={recurrenceOccurrencesInput}
+                                onChange={(e) =>
+                                  setRecurrenceOccurrencesInput(e.target.value)
+                                }
+                                label="Quantos meses prever?"
+                              />
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {(matchingManualStatementTx || modalIncludedInManual) && (
+                      <div className="rounded-xl border border-amber-500/40 bg-amber-500/12 p-3 text-xs">
+                        <label className="flex cursor-pointer items-start gap-2.5">
+                          <input
+                            type="checkbox"
+                            name="includedInManualStatement"
+                            checked={modalIncludedInManual}
+                            onChange={(e) =>
+                              setModalIncludedInManual(e.target.checked)
                             }
-                            placeholder="193,00"
+                            className="mt-0.5 h-4 w-4 rounded accent-amber-600"
                           />
-                        </div>
+                          <span>
+                            <strong className="text-[var(--fg)]">
+                              Esta compra já está incluída na fatura informada de{" "}
+                              {predictedStatementMonth
+                                ? formatStatementMonthPt(predictedStatementMonth)
+                                : "este mês"}
+                              {matchingManualStatementTx
+                                ? ` (${formatMoney(matchingManualStatementTx.amount_cents)})`
+                                : ""}
+                              ?
+                            </strong>
+                            <span className="block text-[11px] text-[var(--fg-muted)]">
+                              Marque para manter o histórico da compra sem somar
+                              duas vezes no saldo nem no limite do cartão.
+                            </span>
+                          </span>
+                        </label>
                       </div>
                     )}
                   </div>
                 )}
 
-                {!editingTx && (
+                <Input
+                  key={`tx-notes-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
+                  name="notes"
+                  label="Observação (opcional)"
+                  defaultValue={
+                    editingTx
+                      ? stripCardMetaTags(editingTx.notes)
+                      : repeatingTx
+                        ? stripCardMetaTags(repeatingTx.notes)
+                        : ""
+                  }
+                  placeholder="Detalhes adicionais"
+                />
+
+                <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-xs">
                   <label className="flex cursor-pointer items-center gap-2.5">
                     <input
+                      key={`tx-mand-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
                       type="checkbox"
-                      name="isRecurring"
-                      checked={isRecurring}
-                      onChange={(e) => setIsRecurring(e.target.checked)}
+                      name="isMandatory"
+                      defaultChecked={
+                        editingTx?.is_mandatory ??
+                        repeatingTx?.is_mandatory ??
+                        false
+                      }
                       className="h-4 w-4 rounded accent-[var(--accent)]"
                     />
-                    <span>Repetir como lançamento recorrente</span>
+                    <span>Marcar como gasto/compromisso obrigatório</span>
                   </label>
-                )}
 
-                {!editingTx && isRecurring && (
-                  <div className="mt-2 space-y-2 pt-2">
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <CustomSelect
-                        name="recurrenceFrequency"
-                        label="Frequência"
-                        defaultValue="monthly"
-                        options={[
-                          { value: "monthly", label: "Mensal" },
-                          { value: "biweekly", label: "Quinzenal" },
-                          { value: "weekly", label: "Semanal" },
-                          { value: "yearly", label: "Anual" },
-                        ]}
-                      />
-                      <Input
-                        name="recurrenceOccurrences"
-                        type="number"
-                        min={2}
-                        max={120}
-                        value={recurrenceOccurrencesInput}
-                        onChange={(e) =>
-                          setRecurrenceOccurrencesInput(e.target.value)
-                        }
-                        label="Prazo (quantas parcelas/meses?)"
-                      />
+                  {txType === "expense" && (
+                    <div className="space-y-2.5 border-t border-[var(--border)] pt-2.5">
+                      <label className="flex cursor-pointer items-start gap-2.5">
+                        <input
+                          type="checkbox"
+                          name="isCltPayrollLoan"
+                          checked={isCltPayrollLoan}
+                          onChange={(e) => setIsCltPayrollLoan(e.target.checked)}
+                          className="mt-0.5 h-4 w-4 rounded accent-[var(--accent)]"
+                        />
+                        <span>
+                          <strong className="text-[var(--fg)]">
+                            Empréstimo CLT já descontado no salário
+                          </strong>
+                          <span className="block text-[11px] text-[var(--fg-muted)]">
+                            Fica registrado para controle sem descontar duas vezes
+                            do seu salário líquido.
+                          </span>
+                        </span>
+                      </label>
+
+                      {isCltPayrollLoan && (
+                        <div className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3">
+                          <p className="text-[11px] font-medium text-[var(--fg-muted)]">
+                            Se você recebe por quinzena, informe quanto é
+                            descontado em cada quinzena (opcional):
+                          </p>
+                          <div className="grid gap-2.5 sm:grid-cols-2">
+                            <Input
+                              name="payrollLoanQ1"
+                              label="1ª quinzena (R$)"
+                              defaultValue={
+                                editingTx && editingTx.payroll_loan_q1_cents > 0
+                                  ? centsToInput(editingTx.payroll_loan_q1_cents)
+                                  : ""
+                              }
+                              placeholder="0,00"
+                            />
+                            <Input
+                              name="payrollLoanQ2"
+                              label="2ª quinzena (R$)"
+                              defaultValue={
+                                editingTx && editingTx.payroll_loan_q2_cents > 0
+                                  ? centsToInput(editingTx.payroll_loan_q2_cents)
+                                  : ""
+                              }
+                              placeholder="193,00"
+                            />
+                          </div>
+                        </div>
+                      )}
                     </div>
-                    {Number(recurrenceOccurrencesInput) >= 2 && (
-                      <p className="text-[11px] text-[var(--fg-muted)]">
-                        Serão criadas{" "}
-                        <strong>{Number(recurrenceOccurrencesInput)}</strong>{" "}
-                        parcelas/meses (término previsto em{" "}
-                        <strong>
-                          {addYearMonths(
-                            todayIso.slice(0, 7),
-                            Math.max(0, Number(recurrenceOccurrencesInput) - 1),
-                          )
-                            .split("-")
-                            .reverse()
-                            .join("/")}
-                        </strong>
-                        ) e agrupadas em um único card expansível na lista.
-                      </p>
-                    )}
-                  </div>
-                )}
+                  )}
+
+                  {!editingTx && !modalIsCardSub && (
+                    <label className="flex cursor-pointer items-center gap-2.5">
+                      <input
+                        type="checkbox"
+                        name="isRecurring"
+                        checked={isRecurring}
+                        onChange={(e) => setIsRecurring(e.target.checked)}
+                        className="h-4 w-4 rounded accent-[var(--accent)]"
+                      />
+                      <span>Repetir como lançamento recorrente</span>
+                    </label>
+                  )}
+
+                  {!editingTx && !modalIsCardSub && isRecurring && (
+                    <div className="mt-2 space-y-2 pt-2">
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <CustomSelect
+                          name="recurrenceFrequency"
+                          label="Frequência"
+                          defaultValue="monthly"
+                          options={[
+                            { value: "monthly", label: "Mensal" },
+                            { value: "biweekly", label: "Quinzenal" },
+                            { value: "weekly", label: "Semanal" },
+                            { value: "yearly", label: "Anual" },
+                          ]}
+                        />
+                        <Input
+                          name="recurrenceOccurrences"
+                          type="number"
+                          min={2}
+                          max={120}
+                          value={recurrenceOccurrencesInput}
+                          onChange={(e) =>
+                            setRecurrenceOccurrencesInput(e.target.value)
+                          }
+                          label="Prazo (quantas parcelas/meses?)"
+                        />
+                      </div>
+                      {Number(recurrenceOccurrencesInput) >= 2 && (
+                        <p className="text-[11px] text-[var(--fg-muted)]">
+                          Serão criadas{" "}
+                          <strong>{Number(recurrenceOccurrencesInput)}</strong>{" "}
+                          parcelas/meses (término previsto em{" "}
+                          <strong>
+                            {formatStatementMonthPt(
+                              addYearMonths(
+                                todayIso.slice(0, 7),
+                                Math.max(
+                                  0,
+                                  Number(recurrenceOccurrencesInput) - 1,
+                                ),
+                              ),
+                            )}
+                          </strong>
+                          ) e agrupadas em um único card expansível na lista.
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
 
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="shrink-0 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border)] px-5 py-3.5 sm:px-6">
                 {editingTx?.recurrence_id && (
                   <CustomSelect
                     ariaLabel="Escopo da edição em série"
@@ -2626,7 +2948,10 @@ export function TransactionsManager({
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => setShowModal(false)}
+                  onClick={() => {
+                    setShowModal(false);
+                    setRepeatingTx(null);
+                  }}
                 >
                   Cancelar
                 </Button>
@@ -2645,9 +2970,12 @@ export function TransactionsManager({
           role="dialog"
           aria-modal="true"
           aria-labelledby="series-delete-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+          className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDeletingSeriesTx(null);
+          }}
         >
-          <div className="w-full max-w-sm rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-2xl">
+          <div className="glass-panel anim-sheet flex w-full max-w-sm flex-col overflow-hidden rounded-2xl p-6 shadow-2xl">
             <h2
               id="series-delete-title"
               className="text-base font-bold text-[var(--fg)]"

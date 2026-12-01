@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  AlertTriangle,
   CalendarClock,
   CheckCircle2,
   ChevronDown,
@@ -17,7 +18,13 @@ import {
   TrendingUp,
   X,
 } from "lucide-react";
-import { useActionState, useMemo, useState, useTransition } from "react";
+import {
+  useActionState,
+  useEffect,
+  useMemo,
+  useState,
+  useTransition,
+} from "react";
 import type { ActionResult } from "@/app/actions/auth";
 import {
   createPayEventAction,
@@ -52,7 +59,7 @@ import {
 } from "@/lib/finance/clt-salary";
 import { formatIsoDateBr } from "@/lib/finance/dates";
 import { addYearMonths, parseYearMonth } from "@/lib/finance/forecast";
-import { formatCentsToBrl, parseBrlToCents } from "@/lib/finance/money";
+import { parseBrlToCents } from "@/lib/finance/money";
 import {
   resolveScheduleAmountsForMonth,
   type PayCycleSummary,
@@ -67,6 +74,7 @@ import type {
 interface PaymentsManagerProps {
   planId: string;
   todayIso: string;
+  initialTab?: "summary" | "incomes" | "events";
   cycleSummary: PayCycleSummary;
   schedules: PayScheduleRow[];
   payEvents: PayEventRow[];
@@ -148,6 +156,7 @@ function makeEmptySalaryAdjustmentDraft(
 export function PaymentsManager({
   planId,
   todayIso,
+  initialTab = "summary",
   cycleSummary,
   schedules,
   payEvents,
@@ -160,7 +169,7 @@ export function PaymentsManager({
 
   // Abas principais e modais
   const [activeTab, setActiveTab] = useState<"summary" | "incomes" | "events">(
-    "summary",
+    initialTab,
   );
   const [showScheduleModal, setShowScheduleModal] = useState(false);
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
@@ -643,32 +652,104 @@ export function PaymentsManager({
   const showRemainingSeparately =
     cycleSummary.remainingCents !== cycleSummary.availablePerDayCents;
 
+  // Eventos "Previsto" em datas passadas não entram no saldo realizado até confirmação
+  const unconfirmedPastEvents = useMemo(
+    () =>
+      payEvents.filter(
+        (ev) =>
+          ev.event_type !== "no_salary" &&
+          ev.status === "expected" &&
+          ev.amount_cents > 0 &&
+          ev.adjusted_date < todayIso,
+      ),
+    [payEvents, todayIso],
+  );
+
+  // Integração com o botão "+" global na tela de Salário e Renda
+  useEffect(() => {
+    const onNewSalary = () => {
+      resetScheduleForm();
+      setShowScheduleModal(true);
+    };
+    const onNewEvent = () => {
+      setShowEventModal(true);
+    };
+    const onEscape = () => {
+      setShowScheduleModal(false);
+      setShowEventModal(false);
+    };
+    window.addEventListener("meubolso:new-salary", onNewSalary);
+    window.addEventListener("meubolso:new-pay-event", onNewEvent);
+    window.addEventListener("meubolso:escape", onEscape);
+    return () => {
+      window.removeEventListener("meubolso:new-salary", onNewSalary);
+      window.removeEventListener("meubolso:new-pay-event", onNewEvent);
+      window.removeEventListener("meubolso:escape", onEscape);
+    };
+  });
+
+  const pendingConfirmationBanner =
+    unconfirmedPastEvents.length > 0 ? (
+      <section
+        aria-label="Confirmação de recebimento pendente"
+        className="space-y-2.5 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs"
+      >
+        <div className="flex items-start gap-2.5">
+          <AlertTriangle
+            className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400"
+            aria-hidden="true"
+          />
+          <div className="min-w-0">
+            <p className="font-bold text-[var(--fg)]">
+              Você recebeu{" "}
+              {unconfirmedPastEvents.length === 1
+                ? "este evento previsto"
+                : "estes eventos previstos"}
+              ?
+            </p>
+            <p className="mt-0.5 text-[11px] text-[var(--fg-muted)]">
+              Eventos marcados como &ldquo;Previsto&rdquo; em datas passadas não
+              entram no saldo realizado até você confirmar.
+            </p>
+          </div>
+        </div>
+        <ul className="space-y-2">
+          {unconfirmedPastEvents.map((ev) => (
+            <li
+              key={ev.id}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5"
+            >
+              <div className="min-w-0">
+                <p className="truncate font-semibold text-[var(--fg)]">
+                  {ev.label}
+                </p>
+                <p className="text-[11px] tabular-nums text-[var(--fg-muted)]">
+                  {formatIsoDateBr(ev.adjusted_date)} ·{" "}
+                  <strong className="text-[var(--success)]">
+                    {formatMoney(ev.amount_cents)}
+                  </strong>
+                </p>
+              </div>
+              <Button
+                type="button"
+                disabled={isMutating}
+                onClick={() =>
+                  runAction(() => togglePayEventStatusAction(ev.id, "received"))
+                }
+                className="min-h-8 px-3 text-xs"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Confirmar recebimento
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </section>
+    ) : null;
+
   return (
     <div className="space-y-4 sm:space-y-5">
-      <PageHeader
-        title="Salário e Renda"
-        actions={
-          activeTab === "events" ? (
-            <Button
-              type="button"
-              onClick={() => setShowEventModal(true)}
-              className="min-h-10 px-3.5 text-xs"
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              Novo evento
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              onClick={openNewScheduleModal}
-              className="min-h-10 px-3.5 text-xs"
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              Nova renda
-            </Button>
-          )
-        }
-      />
+      <PageHeader title="Salário e Renda" />
 
       {notice && <Alert variant={notice.variant}>{notice.text}</Alert>}
 
@@ -705,6 +786,7 @@ export function PaymentsManager({
       {/* ABA 1: RESUMO COMPACTO DO CICLO ATUAL */}
       {activeTab === "summary" && (
         <div className="space-y-4">
+          {pendingConfirmationBanner}
           <section
             aria-label="Ciclo atual"
             className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xs"
@@ -885,26 +967,30 @@ export function PaymentsManager({
                           {sched.frequency === "biweekly" &&
                             resolvedCurrent.q1NetCents !== null &&
                             resolvedCurrent.q2NetCents !== null && (
-                              <p className="mt-1 text-sm font-medium tabular-nums text-[var(--fg)]">
-                                1ª quinzena:{" "}
-                                <strong>
-                                  {formatMoney(resolvedCurrent.q1NetCents)}
-                                </strong>{" "}
-                                · 2ª:{" "}
-                                <strong>
-                                  {formatMoney(resolvedCurrent.q2NetCents)}
-                                </strong>
-                              </p>
+                              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm font-medium tabular-nums text-[var(--fg)]">
+                                <span className="whitespace-nowrap">
+                                  1ª quinzena:{" "}
+                                  <strong>
+                                    {formatMoney(resolvedCurrent.q1NetCents)}
+                                  </strong>
+                                </span>
+                                <span className="whitespace-nowrap">
+                                  2ª quinzena:{" "}
+                                  <strong>
+                                    {formatMoney(resolvedCurrent.q2NetCents)}
+                                  </strong>
+                                </span>
+                              </div>
                             )}
 
-                          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-[var(--fg-muted)]">
+                          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--fg-muted)]">
                             {nextPayDate && (
                               <span className="font-semibold text-[var(--accent)] tabular-nums">
                                 Próx. data: {formatIsoDateBr(nextPayDate)}
                               </span>
                             )}
                             <span className="inline-flex items-center gap-0.5 font-medium text-[var(--fg-muted)]">
-                              · {isExpanded ? "Ocultar detalhes" : "Ver detalhes"}
+                              {isExpanded ? "Ocultar detalhes" : "Ver detalhes"}
                               <ChevronDown
                                 className={`h-3.5 w-3.5 transition-transform ${
                                   isExpanded ? "rotate-180" : ""
@@ -976,14 +1062,14 @@ export function PaymentsManager({
                             <div className="flex justify-between text-[var(--fg)]">
                               <span>Salário bruto</span>
                               <strong>
-                                {formatCentsToBrl(sched.gross_amount_cents)}
+                                {formatMoney(sched.gross_amount_cents)}
                               </strong>
                             </div>
                             {sched.inss_cents > 0 && (
                               <div className="flex justify-between text-xs text-[var(--fg-muted)]">
                                 <span>INSS CLT</span>
                                 <span className="text-[var(--danger)]">
-                                  -{formatCentsToBrl(sched.inss_cents)}
+                                  {formatMoney(sched.inss_cents, { prefix: "-" })}
                                 </span>
                               </div>
                             )}
@@ -991,7 +1077,7 @@ export function PaymentsManager({
                               <div className="flex justify-between text-xs text-[var(--fg-muted)]">
                                 <span>IRRF CLT</span>
                                 <span className="text-[var(--danger)]">
-                                  -{formatCentsToBrl(sched.irrf_cents)}
+                                  {formatMoney(sched.irrf_cents, { prefix: "-" })}
                                 </span>
                               </div>
                             )}
@@ -1002,7 +1088,7 @@ export function PaymentsManager({
                               >
                                 <span>{d.label}</span>
                                 <span className="text-[var(--danger)]">
-                                  -{formatCentsToBrl(d.amountCents)}
+                                  {formatMoney(d.amountCents, { prefix: "-" })}
                                 </span>
                               </div>
                             ))}
@@ -1010,14 +1096,14 @@ export function PaymentsManager({
                               <div className="flex justify-between text-xs text-[var(--fg-muted)]">
                                 <span>Empréstimos CLT ativos neste mês</span>
                                 <span className="text-[var(--danger)]">
-                                  -{formatCentsToBrl(resolvedCurrent.activeLoanTotalCents)}
+                                  {formatMoney(resolvedCurrent.activeLoanTotalCents, { prefix: "-" })}
                                 </span>
                               </div>
                             )}
                             <div className="flex justify-between border-t border-[var(--border)] pt-1.5 text-sm font-bold text-[var(--fg)]">
                               <span>Líquido neste mês</span>
                               <span className="text-[var(--success)]">
-                                {formatCentsToBrl(resolvedCurrent.monthlyNetCents)}
+                                {formatMoney(resolvedCurrent.monthlyNetCents)}
                               </span>
                             </div>
                           </div>
@@ -1073,7 +1159,7 @@ export function PaymentsManager({
                                     ) : null}
                                   </span>
                                   <span className="font-bold tabular-nums text-[var(--danger)]">
-                                    -{formatCentsToBrl(loan.totalCents)}/mês
+                                    {formatMoney(loan.totalCents, { prefix: "-" })}/mês
                                   </span>
                                 </div>
                               );
@@ -1100,10 +1186,10 @@ export function PaymentsManager({
                                   <span className="text-[var(--fg)]">
                                     <strong>{adj.label}</strong> (desde{" "}
                                     {formatYmBr(adj.effectiveMonth)} · bruto{" "}
-                                    {formatCentsToBrl(adj.grossSalaryCents)})
+                                    {formatMoney(adj.grossSalaryCents)})
                                   </span>
                                   <span className="font-bold tabular-nums text-[var(--success)]">
-                                    {formatCentsToBrl(
+                                    {formatMoney(
                                       resolvedInAdjMonth.monthlyNetCents,
                                     )}
                                     /mês
@@ -1111,10 +1197,7 @@ export function PaymentsManager({
                                       0 && (
                                       <span className="ml-1 text-[10px] font-normal text-[var(--fg-muted)]">
                                         (base{" "}
-                                        {formatCentsToBrl(
-                                          adj.netBeforeLoansCents,
-                                        )}
-                                        )
+                                        {formatMoney(adj.netBeforeLoansCents)})
                                       </span>
                                     )}
                                   </span>
@@ -1148,6 +1231,7 @@ export function PaymentsManager({
       {/* ABA 3: LISTA DE EVENTOS ESPECIAIS */}
       {activeTab === "events" && (
         <div className="space-y-3">
+          {pendingConfirmationBanner}
           {payEvents.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-8 text-center">
               <p className="text-sm font-semibold text-[var(--fg)]">
@@ -1168,79 +1252,101 @@ export function PaymentsManager({
             </div>
           ) : (
             <ul className="space-y-2.5">
-              {payEvents.map((ev) => (
-                <li
-                  key={ev.id}
-                  className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4"
-                >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="truncate text-sm font-bold text-[var(--fg)]">
-                        {ev.label}
-                      </span>
-                      <span className="rounded-full bg-[var(--surface-muted)] px-2 py-0.5 text-[11px] font-semibold text-[var(--fg-muted)]">
-                        {EVENT_TYPE_LABELS[ev.event_type]}
-                      </span>
+              {payEvents.map((ev) => {
+                const isPastUnconfirmed =
+                  ev.event_type !== "no_salary" &&
+                  ev.status === "expected" &&
+                  ev.amount_cents > 0 &&
+                  ev.adjusted_date < todayIso;
+                return (
+                  <li
+                    key={ev.id}
+                    className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 ${
+                      isPastUnconfirmed
+                        ? "border-amber-500/45 bg-amber-500/5"
+                        : "border-[var(--border)] bg-[var(--surface)]"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="truncate text-sm font-bold text-[var(--fg)]">
+                          {ev.label}
+                        </span>
+                        <span className="rounded-full bg-[var(--surface-muted)] px-2 py-0.5 text-[11px] font-semibold text-[var(--fg-muted)]">
+                          {EVENT_TYPE_LABELS[ev.event_type]}
+                        </span>
+                        {isPastUnconfirmed && (
+                          <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                            Não entrou no saldo · confirme se recebeu
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1 text-sm font-semibold tabular-nums text-[var(--fg)]">
+                        {ev.event_type === "no_salary"
+                          ? "Sem recebimento neste mês"
+                          : formatMoney(ev.amount_cents)}
+                        <span className="ml-2 text-xs font-normal text-[var(--fg-muted)]">
+                          {formatIsoDateBr(ev.adjusted_date)}
+                        </span>
+                      </p>
                     </div>
-                    <p className="mt-1 text-sm font-semibold tabular-nums text-[var(--fg)]">
-                      {ev.event_type === "no_salary"
-                        ? "Sem recebimento neste mês"
-                        : formatCentsToBrl(ev.amount_cents)}
-                      <span className="ml-2 text-xs font-normal text-[var(--fg-muted)]">
-                        {formatIsoDateBr(ev.adjusted_date)}
-                      </span>
-                    </p>
-                  </div>
 
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    {ev.event_type !== "no_salary" && (
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {ev.event_type !== "no_salary" && (
+                        <button
+                          type="button"
+                          disabled={isMutating}
+                          onClick={() =>
+                            runAction(() =>
+                              togglePayEventStatusAction(
+                                ev.id,
+                                ev.status === "received"
+                                  ? "expected"
+                                  : "received",
+                              ),
+                            )
+                          }
+                          className={`inline-flex min-h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold ${
+                            ev.status === "received"
+                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                              : isPastUnconfirmed
+                                ? "bg-[var(--accent)] text-[var(--accent-fg)]"
+                                : "border border-[var(--border)] bg-[var(--bg)] text-[var(--fg-muted)]"
+                          }`}
+                        >
+                          {ev.status === "received" ? (
+                            <CheckCircle2
+                              className="h-3.5 w-3.5"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <CircleDashed
+                              className="h-3.5 w-3.5"
+                              aria-hidden="true"
+                            />
+                          )}
+                          {ev.status === "received"
+                            ? "Recebido"
+                            : isPastUnconfirmed
+                              ? "Confirmar recebimento"
+                              : "Previsto"}
+                        </button>
+                      )}
                       <button
                         type="button"
                         disabled={isMutating}
+                        aria-label={`Excluir evento ${ev.label}`}
                         onClick={() =>
-                          runAction(() =>
-                            togglePayEventStatusAction(
-                              ev.id,
-                              ev.status === "received"
-                                ? "expected"
-                                : "received",
-                            ),
-                          )
+                          runAction(() => deletePayEventAction(ev.id))
                         }
-                        className={`inline-flex min-h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold ${
-                          ev.status === "received"
-                            ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                            : "border border-[var(--border)] bg-[var(--bg)] text-[var(--fg-muted)]"
-                        }`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--danger)] hover:bg-[var(--surface-muted)]"
                       >
-                        {ev.status === "received" ? (
-                          <CheckCircle2
-                            className="h-3.5 w-3.5"
-                            aria-hidden="true"
-                          />
-                        ) : (
-                          <CircleDashed
-                            className="h-3.5 w-3.5"
-                            aria-hidden="true"
-                          />
-                        )}
-                        {ev.status === "received" ? "Recebido" : "Previsto"}
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      disabled={isMutating}
-                      aria-label={`Excluir evento ${ev.label}`}
-                      onClick={() =>
-                        runAction(() => deletePayEventAction(ev.id))
-                      }
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--danger)] hover:bg-[var(--surface-muted)]"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                  </div>
-                </li>
-              ))}
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>
@@ -1252,58 +1358,64 @@ export function PaymentsManager({
           role="dialog"
           aria-modal="true"
           aria-labelledby="schedule-wizard-title"
-          className="anim-overlay fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+          className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-end justify-center p-0 sm:items-center sm:p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowScheduleModal(false);
           }}
         >
-          <div className="anim-sheet max-h-[92dvh] w-full max-w-xl overflow-y-auto rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-2xl sm:rounded-2xl sm:p-6">
-            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[var(--border)] sm:hidden" />
+          <div className="glass-panel anim-sheet flex w-full max-w-xl flex-col overflow-hidden rounded-t-3xl shadow-2xl sm:rounded-2xl">
+            <div className="shrink-0 border-b border-[var(--border)] px-5 pb-3.5 pt-3 sm:px-6 sm:pt-5">
+              <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[var(--border)] sm:hidden" />
 
-            <div className="flex items-center justify-between gap-2">
-              <h2
-                id="schedule-wizard-title"
-                className="text-base font-bold text-[var(--fg)] sm:text-lg"
-              >
-                {editingScheduleId
-                  ? `Editar renda · ${scheduleName}`
-                  : "Nova renda"}
-              </h2>
-              <button
-                type="button"
-                aria-label="Fechar cadastro"
-                onClick={() => setShowScheduleModal(false)}
-                className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
-              >
-                <X className="h-5 w-5" aria-hidden="true" />
-              </button>
-            </div>
-
-            {/* BARRA DE ETAPAS (CLICÁVEL) */}
-            <div className="mt-4 grid grid-cols-3 gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-1 text-xs">
-              {(
-                [
-                  { step: 1, label: "1. Salário" },
-                  { step: 2, label: "2. Descontos" },
-                  { step: 3, label: "3. Data" },
-                ] as const
-              ).map((s) => (
-                <button
-                  key={s.step}
-                  type="button"
-                  onClick={() => setWizardStep(s.step)}
-                  className={`min-h-8 rounded-lg px-2 font-semibold transition-colors ${
-                    wizardStep === s.step
-                      ? "bg-[var(--accent)] text-[var(--accent-fg)]"
-                      : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
-                  }`}
+              <div className="flex items-center justify-between gap-2">
+                <h2
+                  id="schedule-wizard-title"
+                  className="text-base font-bold text-[var(--fg)] sm:text-lg"
                 >
-                  {s.label}
+                  {editingScheduleId
+                    ? `Editar renda · ${scheduleName}`
+                    : "Nova renda"}
+                </h2>
+                <button
+                  type="button"
+                  aria-label="Fechar cadastro"
+                  onClick={() => setShowScheduleModal(false)}
+                  className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
+                >
+                  <X className="h-5 w-5" aria-hidden="true" />
                 </button>
-              ))}
+              </div>
+
+              {/* BARRA DE ETAPAS (CLICÁVEL) */}
+              <div className="mt-3 grid grid-cols-3 gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-1 text-xs">
+                {(
+                  [
+                    { step: 1, label: "1. Salário" },
+                    { step: 2, label: "2. Descontos" },
+                    { step: 3, label: "3. Data" },
+                  ] as const
+                ).map((s) => (
+                  <button
+                    key={s.step}
+                    type="button"
+                    onClick={() => setWizardStep(s.step)}
+                    className={`min-h-8 rounded-lg px-2 font-semibold transition-colors ${
+                      wizardStep === s.step
+                        ? "bg-[var(--accent)] text-[var(--accent-fg)]"
+                        : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                    }`}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            <form action={scheduleAction} className="mt-4 space-y-4">
+            <form
+              action={scheduleAction}
+              className="flex min-h-0 flex-1 flex-col overflow-hidden"
+            >
+              <div className="panel-scroll-body space-y-4 px-5 py-4 sm:px-6">
               <input type="hidden" name="planId" value={planId} />
               <input
                 type="hidden"
@@ -1481,7 +1593,7 @@ export function PaymentsManager({
                           <span className="text-[var(--fg)]">{item.label}</span>
                           <span className="flex items-center gap-2">
                             <span className="font-semibold tabular-nums text-[var(--danger)]">
-                              -{formatCentsToBrl(item.amountCents)}
+                              {formatMoney(item.amountCents, { prefix: "-" })}
                             </span>
                             <button
                               type="button"
@@ -2029,31 +2141,36 @@ export function PaymentsManager({
                     Líquido previsto ({formatYmBr(currentMonthYm)})
                   </span>
                   <strong className="text-sm font-extrabold text-[var(--success)]">
-                    {formatCentsToBrl(cltPreview.netMonthlyCents)}
+                    {formatMoney(cltPreview.netMonthlyCents)}
                   </strong>
                 </div>
                 {frequency === "biweekly" &&
                   cltPreview.q1NetCents !== null &&
                   cltPreview.q2NetCents !== null && (
-                    <p className="mt-1 text-[11px] text-[var(--fg-muted)]">
-                      1ª quinzena:{" "}
-                      <strong className="text-[var(--fg)]">
-                        {formatCentsToBrl(cltPreview.q1NetCents)}
-                      </strong>{" "}
-                      · 2ª quinzena:{" "}
-                      <strong className="text-[var(--fg)]">
-                        {formatCentsToBrl(cltPreview.q2NetCents)}
-                      </strong>
-                    </p>
+                    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-[var(--fg-muted)]">
+                      <span className="whitespace-nowrap">
+                        1ª quinzena:{" "}
+                        <strong className="text-[var(--fg)]">
+                          {formatMoney(cltPreview.q1NetCents)}
+                        </strong>
+                      </span>
+                      <span className="whitespace-nowrap">
+                        2ª quinzena:{" "}
+                        <strong className="text-[var(--fg)]">
+                          {formatMoney(cltPreview.q2NetCents)}
+                        </strong>
+                      </span>
+                    </div>
                   )}
               </div>
 
               {scheduleState?.message && !scheduleState.ok && (
                 <Alert variant="error">{scheduleState.message}</Alert>
               )}
+              </div>
 
-              {/* RODAPÉ DE NAVEGAÇÃO ENTRE ETAPAS */}
-              <div className="flex items-center justify-between gap-2 border-t border-[var(--border)] pt-3">
+              {/* RODAPÉ FIXO DE NAVEGAÇÃO ENTRE ETAPAS */}
+              <div className="shrink-0 flex items-center justify-between gap-2 border-t border-[var(--border)] px-5 py-3.5 sm:px-6">
                 {wizardStep > 1 ? (
                   <Button
                     type="button"
@@ -2110,142 +2227,151 @@ export function PaymentsManager({
           role="dialog"
           aria-modal="true"
           aria-labelledby="event-modal-title"
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+          className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-end justify-center p-0 sm:items-center sm:p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowEventModal(false);
           }}
         >
-          <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-2xl sm:rounded-2xl sm:p-6">
-            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[var(--border)] sm:hidden" />
+          <div className="glass-panel anim-sheet flex w-full max-w-lg flex-col overflow-hidden rounded-t-3xl shadow-2xl sm:rounded-2xl">
+            <div className="shrink-0 border-b border-[var(--border)] px-5 pb-3.5 pt-3 sm:px-6 sm:pt-5">
+              <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[var(--border)] sm:hidden" />
 
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Sparkles
-                  className="h-4 w-4 text-[var(--accent)]"
-                  aria-hidden="true"
-                />
-                <h2
-                  id="event-modal-title"
-                  className="text-base font-bold text-[var(--fg)]"
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Sparkles
+                    className="h-4 w-4 text-[var(--accent)]"
+                    aria-hidden="true"
+                  />
+                  <h2
+                    id="event-modal-title"
+                    className="text-base font-bold text-[var(--fg)]"
+                  >
+                    Novo evento de pagamento
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Fechar"
+                  onClick={() => setShowEventModal(false)}
+                  className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
                 >
-                  Novo evento de pagamento
-                </h2>
+                  <X className="h-5 w-5" aria-hidden="true" />
+                </button>
               </div>
-              <button
-                type="button"
-                aria-label="Fechar"
-                onClick={() => setShowEventModal(false)}
-                className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
-              >
-                <X className="h-5 w-5" aria-hidden="true" />
-              </button>
             </div>
 
-            <form action={eventAction} className="mt-4 space-y-4">
-              <input type="hidden" name="planId" value={planId} />
+            <form
+              action={eventAction}
+              className="flex min-h-0 flex-1 flex-col overflow-hidden"
+            >
+              <div className="panel-scroll-body space-y-4 px-5 py-4 sm:px-6">
+                <input type="hidden" name="planId" value={planId} />
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <CustomSelect
-                  id="event-type"
-                  name="eventType"
-                  label="Tipo de evento"
-                  value={eventType}
-                  onChange={(val) => {
-                    const nextType = val as PayEventRow["event_type"];
-                    setEventType(nextType);
-                    if (nextType === "vacation") {
-                      setSkipNextMonthSalary(true);
-                    }
-                  }}
-                  options={[
-                    { value: "extra", label: "Renda extra" },
-                    { value: "thirteenth", label: "13º salário" },
-                    { value: "vacation", label: "Férias" },
-                    { value: "fgts_birthday", label: "Saque-aniversário" },
-                    { value: "salary", label: "Ajuste de salário no mês" },
-                    { value: "no_salary", label: "Mês sem salário" },
-                  ]}
-                />
-
-                <Input
-                  name="label"
-                  label="Descrição"
-                  placeholder={
-                    eventType === "vacation"
-                      ? "Ex.: Férias anuais"
-                      : "Ex.: 1ª parcela do 13º"
-                  }
-                  required
-                />
-              </div>
-
-              {schedules.length > 0 &&
-                (eventType === "salary" ||
-                  eventType === "no_salary" ||
-                  eventType === "vacation") && (
+                <div className="grid gap-3 sm:grid-cols-2">
                   <CustomSelect
-                    id="event-schedule-id"
-                    name="payScheduleId"
-                    label="Regra afetada (opcional)"
-                    value={eventPayScheduleId}
-                    onChange={setEventPayScheduleId}
+                    id="event-type"
+                    name="eventType"
+                    label="Tipo de evento"
+                    value={eventType}
+                    onChange={(val) => {
+                      const nextType = val as PayEventRow["event_type"];
+                      setEventType(nextType);
+                      if (nextType === "vacation") {
+                        setSkipNextMonthSalary(true);
+                      }
+                    }}
                     options={[
-                      { value: "", label: "Todas as regras do mês" },
-                      ...schedules.map((s) => ({
-                        value: s.id,
-                        label: s.name,
-                      })),
+                      { value: "extra", label: "Renda extra" },
+                      { value: "thirteenth", label: "13º salário" },
+                      { value: "vacation", label: "Férias" },
+                      { value: "fgts_birthday", label: "Saque-aniversário" },
+                      { value: "salary", label: "Ajuste de salário no mês" },
+                      { value: "no_salary", label: "Mês sem salário" },
                     ]}
                   />
-                )}
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <DatePicker
-                  name="adjustedDate"
-                  value={eventAdjustedDate}
-                  onChange={setEventAdjustedDate}
-                  label="Data do pagamento"
-                  required
-                />
-                {eventType !== "no_salary" && (
                   <Input
-                    name="amount"
-                    label="Valor (R$)"
-                    inputMode="decimal"
-                    placeholder="1.200,00"
+                    name="label"
+                    label="Descrição"
+                    placeholder={
+                      eventType === "vacation"
+                        ? "Ex.: Férias anuais"
+                        : "Ex.: 1ª parcela do 13º"
+                    }
                     required
                   />
+                </div>
+
+                {schedules.length > 0 &&
+                  (eventType === "salary" ||
+                    eventType === "no_salary" ||
+                    eventType === "vacation") && (
+                    <CustomSelect
+                      id="event-schedule-id"
+                      name="payScheduleId"
+                      label="Regra afetada (opcional)"
+                      value={eventPayScheduleId}
+                      onChange={setEventPayScheduleId}
+                      options={[
+                        { value: "", label: "Todas as regras do mês" },
+                        ...schedules.map((s) => ({
+                          value: s.id,
+                          label: s.name,
+                        })),
+                      ]}
+                    />
+                  )}
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <DatePicker
+                    name="adjustedDate"
+                    value={eventAdjustedDate}
+                    onChange={setEventAdjustedDate}
+                    label="Data do pagamento"
+                    required
+                  />
+                  {eventType !== "no_salary" && (
+                    <Input
+                      name="amount"
+                      label="Valor (R$)"
+                      inputMode="decimal"
+                      placeholder="1.200,00"
+                      required
+                    />
+                  )}
+                </div>
+
+                {eventType === "vacation" && (
+                  <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 text-xs">
+                    <label className="flex cursor-pointer items-start gap-2 font-semibold text-[var(--fg)]">
+                      <input
+                        type="checkbox"
+                        name="skipNextMonthSalary"
+                        checked={skipNextMonthSalary}
+                        onChange={(e) => setSkipNextMonthSalary(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 rounded accent-[var(--accent)]"
+                      />
+                      <span>Não receber salário no mês seguinte (férias CLT)</span>
+                    </label>
+                  </div>
+                )}
+
+                <Input
+                  name="notes"
+                  label="Observação (opcional)"
+                  placeholder="Detalhes do recebimento"
+                />
+
+                {eventState?.message && !eventState.ok && (
+                  <Alert variant="error">{eventState.message}</Alert>
                 )}
               </div>
 
-              {eventType === "vacation" && (
-                <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 text-xs">
-                  <label className="flex cursor-pointer items-start gap-2 font-semibold text-[var(--fg)]">
-                    <input
-                      type="checkbox"
-                      name="skipNextMonthSalary"
-                      checked={skipNextMonthSalary}
-                      onChange={(e) => setSkipNextMonthSalary(e.target.checked)}
-                      className="mt-0.5 h-4 w-4 rounded accent-[var(--accent)]"
-                    />
-                    <span>Não receber salário no mês seguinte (férias CLT)</span>
-                  </label>
-                </div>
-              )}
-
-              <Input
-                name="notes"
-                label="Observação (opcional)"
-                placeholder="Detalhes do recebimento"
-              />
-
-              {eventState?.message && !eventState.ok && (
-                <Alert variant="error">{eventState.message}</Alert>
-              )}
-
-              <Button type="submit" fullWidth loading={isSavingEvent}>
-                Registrar evento
-              </Button>
+              <div className="shrink-0 border-t border-[var(--border)] px-5 py-3.5 sm:px-6">
+                <Button type="submit" fullWidth loading={isSavingEvent}>
+                  Registrar evento
+                </Button>
+              </div>
             </form>
           </div>
         </div>

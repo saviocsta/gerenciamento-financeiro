@@ -62,16 +62,16 @@ export function CommandPalette({
       role="dialog"
       aria-modal="true"
       aria-label="Paleta de comandos"
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 px-4 pt-20 backdrop-blur-xs"
+      className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-start justify-center px-4 pt-16 sm:pt-20"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <Command
         label="Paleta de comandos do Meu Bolso"
-        className="w-full max-w-lg overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-2xl"
+        className="glass-panel flex w-full max-w-lg flex-col overflow-hidden rounded-2xl shadow-2xl"
       >
-        <div className="flex items-center gap-2 border-b border-[var(--border)] px-4 py-3">
+        <div className="shrink-0 flex items-center gap-2 border-b border-[var(--border)] px-4 py-3">
           <Search className="h-4 w-4 text-[var(--fg-muted)]" aria-hidden="true" />
           <Command.Input
             autoFocus
@@ -88,7 +88,7 @@ export function CommandPalette({
           </button>
         </div>
 
-        <Command.List className="max-h-80 overflow-y-auto p-2 text-sm">
+        <Command.List className="panel-scroll-body max-h-80 p-2 text-sm">
           <Command.Empty className="py-8 text-center text-xs text-[var(--fg-muted)]">
             Nenhum comando encontrado.
           </Command.Empty>
