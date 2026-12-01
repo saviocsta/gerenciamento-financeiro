@@ -63,6 +63,8 @@ export interface DigestMonthExpenseItem {
   amountCents: Cents;
   categoryName: string;
   isMandatory: boolean;
+  status: "paid" | "pending";
+  isFixedInstallment: boolean;
   date: string;
   installmentLabel: string | null;
 }
@@ -85,6 +87,7 @@ export interface DigestRecurringExpenseSummary {
   isMandatory: boolean;
   isInstallment: boolean;
   totalCents: Cents;
+  pendingTotalCents: Cents;
   monthlyAvgCents: Cents;
   occurrences: number;
   months: string[];
@@ -364,7 +367,13 @@ export function buildPlanFinancialDigest(params: {
       tx.category_id,
       (spentByCat.get(tx.category_id) ?? 0) + tx.amount_cents,
     );
-    if (!tx.is_mandatory && !isFixedInstallmentExpense(tx)) {
+    // Sugestões de corte neste mês devem considerar apenas gastos ainda pendentes,
+    // opcionais e que não sejam parcelas fixas / financiamentos já assumidos.
+    if (
+      tx.status === "pending" &&
+      !tx.is_mandatory &&
+      !isFixedInstallmentExpense(tx)
+    ) {
       discretionaryByCat.set(
         tx.category_id,
         (discretionaryByCat.get(tx.category_id) ?? 0) + tx.amount_cents,
@@ -418,7 +427,7 @@ export function buildPlanFinancialDigest(params: {
           !t.is_clt_payroll_loan,
       )
       .sort((a, b) => b.amount_cents - a.amount_cents)
-      .slice(0, 8)
+      .slice(0, 15)
       .map((t) => ({
         description: t.description,
         amountCents: t.amount_cents,
@@ -426,6 +435,8 @@ export function buildPlanFinancialDigest(params: {
           (t.category_id ? categoryNameById.get(t.category_id) : null) ??
           "Sem categoria",
         isMandatory: t.is_mandatory,
+        status: t.status,
+        isFixedInstallment: isFixedInstallmentExpense(t),
         date: t.date,
         installmentLabel:
           t.installment_number && t.installment_total
@@ -456,6 +467,7 @@ export function buildPlanFinancialDigest(params: {
       isMandatory: boolean;
       isInstallment: boolean;
       totalCents: Cents;
+      pendingTotalCents: Cents;
       occurrences: number;
       months: Set<string>;
     }
@@ -471,8 +483,10 @@ export function buildPlanFinancialDigest(params: {
       (tx.category_id ? categoryNameById.get(tx.category_id) : null) ??
       "Sem categoria";
     const txIsInstallment = isFixedInstallmentExpense(tx);
+    const pendingAdd = tx.status === "pending" ? tx.amount_cents : 0;
     if (existing) {
       existing.totalCents += tx.amount_cents;
+      existing.pendingTotalCents += pendingAdd;
       existing.occurrences += 1;
       existing.months.add(ym);
       if (!tx.is_mandatory) existing.isMandatory = false;
@@ -484,6 +498,7 @@ export function buildPlanFinancialDigest(params: {
         isMandatory: tx.is_mandatory,
         isInstallment: txIsInstallment,
         totalCents: tx.amount_cents,
+        pendingTotalCents: pendingAdd,
         occurrences: 1,
         months: new Set([ym]),
       });
@@ -501,6 +516,7 @@ export function buildPlanFinancialDigest(params: {
         isMandatory: item.isMandatory,
         isInstallment: item.isInstallment,
         totalCents: item.totalCents,
+        pendingTotalCents: item.pendingTotalCents,
         monthlyAvgCents: Math.round(
           item.totalCents / Math.max(1, monthsArr.length),
         ),
@@ -550,11 +566,11 @@ export function buildPlanFinancialDigest(params: {
     });
   }
 
-  // Se o usuário marcou quase tudo como obrigatório, sugere foco nas maiores contas variáveis do horizonte
-  // (ignorando sempre parcelas fixas / financiamentos já assumidos)
+  // Se o usuário marcou quase tudo como obrigatório, sugere foco nas maiores contas variáveis
+  // ainda pendentes do horizonte (ignorando sempre gastos já pagos e parcelas fixas assumidas)
   if (savingsSuggestions.length < 2 && topExpensesInHorizon.length > 0) {
     const cardOrVariable = topExpensesInHorizon.filter((item) => {
-      if (item.isInstallment) return false;
+      if (item.isInstallment || item.pendingTotalCents <= 0) return false;
       const catNorm = stripAccents(item.categoryName);
       return (
         !item.isMandatory ||
@@ -564,12 +580,14 @@ export function buildPlanFinancialDigest(params: {
       );
     });
     for (const item of cardOrVariable.slice(0, 2)) {
-      const trim20 = Math.round(item.monthlyAvgCents * 0.2);
+      const trim20 = Math.round(
+        (item.pendingTotalCents / Math.max(1, item.months.length)) * 0.2,
+      );
       if (trim20 < 1000) continue;
       savingsSuggestions.push({
         id: `horizon-${stripAccents(item.description).slice(0, 20)}`,
         title: `Segurar gastos em "${item.description}" (${item.categoryName})`,
-        rationale: `"${item.description}" soma ${formatCentsToBrl(item.totalCents)} nos próximos meses (média de ${formatCentsToBrl(item.monthlyAvgCents)}/mês). Reduzir 20% ou evitar novas compras aí libera cerca de ${formatCentsToBrl(trim20)}/mês.`,
+        rationale: `"${item.description}" ainda soma ${formatCentsToBrl(item.pendingTotalCents)} a pagar nos próximos meses. Reduzir 20% ou evitar novas compras aí libera cerca de ${formatCentsToBrl(trim20)}/mês.`,
         monthlySavingsCents: trim20,
         sixMonthSavingsCents: trim20 * 6,
       });
