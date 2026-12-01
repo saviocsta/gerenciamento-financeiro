@@ -4,6 +4,7 @@
  * resultados exatos em centavos gerados pelo motor financeiro testado.
  */
 
+import { isNeutralForBudgetTotals } from "@/lib/finance/accounts";
 import { computeCategoryBudgetStatus } from "@/lib/finance/categories";
 import {
   addYearMonths,
@@ -276,8 +277,7 @@ export function buildPlanFinancialDigest(params: {
     date: t.date,
     status: t.status,
     isCltPayrollLoan: t.is_clt_payroll_loan,
-    isNeutralTransferOrCardPayment:
-      Boolean(t.transfer_group_id) || Boolean(t.statement_payment_id),
+    isNeutralTransferOrCardPayment: isNeutralForBudgetTotals(t),
     installmentTotal: t.installment_total,
   }));
 
@@ -308,6 +308,7 @@ export function buildPlanFinancialDigest(params: {
     manualEvents: eventInputs,
     transactions: txInputs,
     customHolidays: holidayInputs,
+    todayIso: params.todayIso,
   });
 
   const first6Months = forecast12m.months.slice(0, 6);

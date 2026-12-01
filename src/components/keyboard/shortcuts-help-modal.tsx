@@ -31,13 +31,13 @@ export function ShortcutsHelpModal({
       role="dialog"
       aria-modal="true"
       aria-label="Atalhos de teclado"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+      className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-center justify-center p-4"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="max-h-[85dvh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-2xl">
-        <div className="flex items-start justify-between gap-4 border-b border-[var(--border)] pb-4">
+      <div className="glass-panel anim-sheet flex w-full max-w-2xl flex-col overflow-hidden rounded-2xl shadow-2xl">
+        <div className="shrink-0 flex items-start justify-between gap-4 border-b border-[var(--border)] px-6 pb-4 pt-5">
           <div className="flex items-center gap-2.5">
             <Keyboard className="h-5 w-5 text-[var(--accent)]" aria-hidden="true" />
             <div>
@@ -61,7 +61,7 @@ export function ShortcutsHelpModal({
           </button>
         </div>
 
-        <div className="mt-5 grid gap-5 sm:grid-cols-2">
+        <div className="panel-scroll-body grid gap-5 px-6 py-5 sm:grid-cols-2">
           {groups.map((group) => (
             <div key={group} className="space-y-2">
               <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--accent)]">
@@ -84,7 +84,7 @@ export function ShortcutsHelpModal({
           ))}
         </div>
 
-        <div className="mt-6 flex items-center justify-between border-t border-[var(--border)] pt-4 text-xs text-[var(--fg-muted)]">
+        <div className="shrink-0 flex items-center justify-between border-t border-[var(--border)] px-6 py-4 text-xs text-[var(--fg-muted)]">
           <span>Quer alterar ou desativar os atalhos?</span>
           <Link
             href="/conta"

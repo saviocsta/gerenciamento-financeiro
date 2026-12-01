@@ -7,12 +7,21 @@ import {
   computeAccountBalance,
   computeBalanceAdjustment,
 } from "@/lib/finance/accounts";
-import { computeStatementMonth } from "@/lib/finance/credit-cards";
+import {
+  computeStatementMonth,
+  formatStatementMonthPt,
+  getStatementDates,
+  isIncludedInManualStatementTx,
+  isManualCardStatementTx,
+  MANUAL_STATEMENT_TAG,
+  resolveTransactionStatementMonth,
+} from "@/lib/finance/credit-cards";
 import { formatCentsToBrl } from "@/lib/finance/money";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
   accountSchema,
   adjustAccountBalanceSchema,
+  manualCardStatementSchema,
   payCardStatementSchema,
   transferBetweenAccountsSchema,
 } from "@/lib/validators/etapa3";
@@ -388,7 +397,7 @@ export async function payCardStatementAction(
 
   const { data: card } = await supabase
     .from("credit_cards")
-    .select("id, name, closing_day")
+    .select("id, name, closing_day, due_day")
     .eq("id", parsed.data.cardId)
     .eq("plan_id", parsed.data.planId)
     .eq("user_id", user.id)
@@ -408,10 +417,10 @@ export async function payCardStatementAction(
   const previousPaid = Number(existingStmt?.paid_amount_cents ?? 0);
   const newTotalPaid = previousPaid + parsed.data.paidAmountCents;
 
-  // Busca compras da fatura para saber o total real e marcar como pagas quando quitada
+  // Busca compras e faturas manuais da competência para marcar como pagas quando quitada (liberando limite)
   const { data: cardTxs } = await supabase
     .from("transactions")
-    .select("id, amount_cents, date, statement_month, status, statement_payment_id")
+    .select("id, amount_cents, date, statement_month, status, statement_payment_id, notes")
     .eq("plan_id", parsed.data.planId)
     .eq("credit_card_id", card.id)
     .eq("type", "expense")
@@ -421,11 +430,15 @@ export async function payCardStatementAction(
   let statementTotal = 0;
   for (const tx of cardTxs ?? []) {
     if (tx.statement_payment_id) continue;
-    const ym =
-      tx.statement_month ?? computeStatementMonth(tx.date, card.closing_day);
+    const ym = resolveTransactionStatementMonth(
+      { statementMonth: tx.statement_month, date: tx.date, notes: tx.notes },
+      { closingDay: card.closing_day, dueDay: card.due_day },
+    );
     if (ym === parsed.data.statementMonth) {
       statementTxIds.push(tx.id);
-      statementTotal += Number(tx.amount_cents);
+      if (!isIncludedInManualStatementTx({ notes: tx.notes })) {
+        statementTotal += Number(tx.amount_cents);
+      }
     }
   }
 
@@ -497,7 +510,7 @@ export async function payCardStatementAction(
       statement_payment_id: statementId,
       payment_method: "debit",
       type: "expense",
-      description: `Pagamento fatura ${card.name} (${parsed.data.statementMonth})`,
+      description: `Pagamento fatura ${card.name} (${formatStatementMonthPt(parsed.data.statementMonth)})`,
       amount_cents: parsed.data.paidAmountCents,
       date: parsed.data.paidAt,
       status: "paid",
@@ -509,11 +522,129 @@ export async function payCardStatementAction(
   }
 
   revalidatePhase2Routes();
+  const monthLabel = formatStatementMonthPt(parsed.data.statementMonth);
   return {
     ok: true,
     message: isFullyPaid
-      ? `Fatura ${parsed.data.statementMonth} de "${card.name}" marcada como paga (${formatCentsToBrl(parsed.data.paidAmountCents)}).`
-      : `Pagamento parcial de ${formatCentsToBrl(parsed.data.paidAmountCents)} registrado na fatura ${parsed.data.statementMonth} de "${card.name}".`,
+      ? `Fatura de ${monthLabel} de "${card.name}" marcada como paga (${formatCentsToBrl(parsed.data.paidAmountCents)}).`
+      : `Pagamento parcial de ${formatCentsToBrl(parsed.data.paidAmountCents)} registrado na fatura de ${monthLabel} de "${card.name}".`,
+  };
+}
+
+/**
+ * Informa manualmente o valor de uma fatura futura/atual de cartão pedindo apenas:
+ * cartão, mês de vencimento (YYYY-MM) e valor.
+ * Calcula a data de vencimento automaticamente pelos dados do cartão e nunca reclassifica pelo fechamento.
+ */
+export async function saveManualCardStatementAction(
+  _prevState: ActionResult | null,
+  formData: FormData,
+): Promise<ActionResult> {
+  const parsed = manualCardStatementSchema.safeParse({
+    planId: formData.get("planId"),
+    cardId: formData.get("cardId"),
+    statementMonth: formData.get("statementMonth"),
+    amountCents: formData.get("amount") ?? "0",
+    notes: formData.get("notes") ?? "",
+  });
+
+  if (!parsed.success) {
+    return {
+      ok: false,
+      message:
+        parsed.error.issues[0]?.message ?? "Revise os dados da fatura informada.",
+    };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { ok: false, message: "Sessão expirada." };
+
+  const { data: card } = await supabase
+    .from("credit_cards")
+    .select("id, name, closing_day, due_day")
+    .eq("id", parsed.data.cardId)
+    .eq("plan_id", parsed.data.planId)
+    .eq("user_id", user.id)
+    .single();
+
+  if (!card) return { ok: false, message: "Cartão não encontrado." };
+
+  const { dueDateIso } = getStatementDates(
+    parsed.data.statementMonth,
+    card.closing_day,
+    card.due_day,
+  );
+  const monthLabel = formatStatementMonthPt(parsed.data.statementMonth);
+  const fullNotes = parsed.data.notes
+    ? `${MANUAL_STATEMENT_TAG} ${parsed.data.notes}`
+    : MANUAL_STATEMENT_TAG;
+
+  // Verifica se já existe uma fatura manual nesta competência para atualizar sem duplicar
+  const { data: existingList } = await supabase
+    .from("transactions")
+    .select("id, notes")
+    .eq("plan_id", parsed.data.planId)
+    .eq("credit_card_id", card.id)
+    .eq("statement_month", parsed.data.statementMonth)
+    .eq("type", "expense")
+    .is("deleted_at", null)
+    .is("statement_payment_id", null);
+
+  const existingManual = (existingList ?? []).find((t) =>
+    isManualCardStatementTx({ notes: t.notes }),
+  );
+
+  if (existingManual) {
+    const { error } = await supabase
+      .from("transactions")
+      .update({
+        amount_cents: parsed.data.amountCents,
+        date: dueDateIso,
+        statement_month: parsed.data.statementMonth,
+        description: `Fatura ${card.name} (${monthLabel})`,
+        notes: fullNotes,
+      })
+      .eq("id", existingManual.id)
+      .eq("user_id", user.id);
+
+    if (error) {
+      return { ok: false, message: "Não foi possível atualizar a fatura." };
+    }
+
+    revalidatePhase2Routes();
+    return {
+      ok: true,
+      message: `Fatura de ${monthLabel} (${card.name}) atualizada para ${formatCentsToBrl(parsed.data.amountCents)}.`,
+    };
+  }
+
+  const { error } = await supabase.from("transactions").insert({
+    user_id: user.id,
+    plan_id: parsed.data.planId,
+    credit_card_id: card.id,
+    account_id: null,
+    payment_method: "credit",
+    statement_month: parsed.data.statementMonth,
+    type: "expense",
+    description: `Fatura ${card.name} (${monthLabel})`,
+    amount_cents: parsed.data.amountCents,
+    date: dueDateIso,
+    status: "pending",
+    is_mandatory: true,
+    notes: fullNotes,
+  });
+
+  if (error) {
+    return { ok: false, message: "Não foi possível informar a fatura." };
+  }
+
+  revalidatePhase2Routes();
+  return {
+    ok: true,
+    message: `Fatura de ${monthLabel} (${card.name}) registrada com vencimento em ${dueDateIso.split("-").reverse().join("/")}.`,
   };
 }
 
@@ -534,7 +665,7 @@ export async function linkLegacyTransactionsToCardAction(
 
   const { data: card } = await supabase
     .from("credit_cards")
-    .select("id, name, closing_day")
+    .select("id, name, closing_day, due_day")
     .eq("id", cardId)
     .eq("plan_id", planId)
     .eq("user_id", user.id)
@@ -544,7 +675,7 @@ export async function linkLegacyTransactionsToCardAction(
 
   const { data: txs } = await supabase
     .from("transactions")
-    .select("id, date")
+    .select("id, date, notes")
     .eq("plan_id", planId)
     .eq("user_id", user.id)
     .in("id", transactionIds);
@@ -559,8 +690,11 @@ export async function linkLegacyTransactionsToCardAction(
         .from("transactions")
         .update({
           credit_card_id: card.id,
+          account_id: null,
           payment_method: "credit",
-          statement_month: computeStatementMonth(tx.date, card.closing_day),
+          statement_month: isManualCardStatementTx({ notes: tx.notes })
+            ? tx.date.slice(0, 7)
+            : computeStatementMonth(tx.date, card.closing_day, card.due_day),
         })
         .eq("id", tx.id)
         .eq("user_id", user.id),

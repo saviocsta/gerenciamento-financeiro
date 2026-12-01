@@ -73,7 +73,7 @@ export function SecurityActions() {
             Sessões e dispositivos
           </h3>
           <p className="mt-1 text-xs leading-relaxed text-[var(--fg-muted)]">
-            Encerre apenas este navegador ou desconecte imediatamente todos os
+            Encerre apenas este dispositivo ou desconecte imediatamente todos os
             aparelhos onde sua conta está aberta.
           </p>
           <div className="mt-4 flex flex-col gap-2">

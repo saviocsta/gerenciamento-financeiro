@@ -40,6 +40,7 @@ import { usePrivacy } from "@/components/privacy/privacy-provider";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { isNeutralForBudgetTotals } from "@/lib/finance/accounts";
 import { CategoryIcon } from "@/lib/finance/category-icons";
 import { formatIsoDateBr } from "@/lib/finance/dates";
 import { addYearMonths } from "@/lib/finance/forecast";
@@ -174,8 +175,7 @@ export function ReportsImportExport({
           date: t.date,
           status: t.status,
           isCltPayrollLoan: t.is_clt_payroll_loan,
-      isNeutralTransferOrCardPayment:
-        Boolean(t.transfer_group_id) || Boolean(t.statement_payment_id),
+          isNeutralTransferOrCardPayment: isNeutralForBudgetTotals(t),
           categoryId: t.category_id,
           description: t.description,
           installmentTotal: t.installment_total,
@@ -192,8 +192,9 @@ export function ReportsImportExport({
           scope: h.scope,
           isRecurringAnnual: h.is_recurring_annual,
         })),
+        todayIso,
       }),
-    [summaryMonth, paySchedules, payEvents, transactions, categories, holidays],
+    [summaryMonth, paySchedules, payEvents, transactions, categories, holidays, todayIso],
   );
 
   function openCategoryInTransactions(categoryId: string) {

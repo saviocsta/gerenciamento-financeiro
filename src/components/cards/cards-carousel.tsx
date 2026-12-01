@@ -10,6 +10,7 @@ import { getEntityInitials } from "@/lib/finance/accounts";
 import { getReadableCardColors } from "@/lib/finance/color-contrast";
 import {
   computeCardStatementSummary,
+  formatStatementMonthPt,
   pickBestCardForToday,
 } from "@/lib/finance/credit-cards";
 import type {
@@ -52,6 +53,7 @@ export function CardsCarousel({
         date: t.date,
         status: t.status,
         statementPaymentId: t.statement_payment_id,
+        notes: t.notes,
       })),
     [transactions],
   );
@@ -186,7 +188,7 @@ export function CardsCarousel({
                 key={raw.id}
                 type="button"
                 onClick={() => setSelectedCard(raw)}
-                className="flex w-[80%] shrink-0 snap-start flex-col justify-between gap-3 rounded-2xl p-4 text-left shadow-sm transition hover:opacity-95 sm:w-[276px]"
+                className="flex w-[80%] shrink-0 snap-start flex-col justify-between gap-3 rounded-2xl border border-white/15 p-4 text-left shadow-sm transition hover:opacity-95 sm:w-[276px]"
                 style={{
                   backgroundColor: raw.color,
                   color: palette.textColor,
@@ -240,7 +242,7 @@ export function CardsCarousel({
                       className="text-[11px]"
                       style={{ color: palette.mutedTextColor }}
                     >
-                      Fatura atual
+                      Fatura de {formatStatementMonthPt(statementMonth)}
                     </p>
                     <p className="text-base font-extrabold tabular-nums">
                       <MoneyValue cents={summary.statementTotalCents} />

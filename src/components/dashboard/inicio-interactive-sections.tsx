@@ -318,36 +318,38 @@ export function CanIBuyButton({
           role="dialog"
           aria-modal="true"
           aria-labelledby="can-i-buy-title"
-          className="anim-overlay fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+          className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-end justify-center p-0 sm:items-center sm:p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget) setOpen(false);
           }}
         >
-          <div className="anim-sheet w-full max-w-md rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-2xl sm:rounded-2xl sm:p-6">
-            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[var(--border)] sm:hidden" />
-            <div className="flex items-center justify-between gap-2">
-              <h2
-                id="can-i-buy-title"
-                className="inline-flex items-center gap-2 text-base font-bold text-[var(--fg)]"
-              >
-                <Sparkles className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-                Posso comprar?
-              </h2>
-              <button
-                type="button"
-                aria-label="Fechar"
-                onClick={() => setOpen(false)}
-                className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
-              >
-                <X className="h-5 w-5" aria-hidden="true" />
-              </button>
+          <div className="glass-panel anim-sheet flex w-full max-w-md flex-col overflow-hidden rounded-t-3xl shadow-2xl sm:rounded-2xl">
+            <div className="shrink-0 border-b border-[var(--border)] px-5 pb-3.5 pt-3 sm:px-6 sm:pt-5">
+              <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[var(--border)] sm:hidden" />
+              <div className="flex items-center justify-between gap-2">
+                <h2
+                  id="can-i-buy-title"
+                  className="inline-flex items-center gap-2 text-base font-bold text-[var(--fg)]"
+                >
+                  <Sparkles className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+                  Posso comprar?
+                </h2>
+                <button
+                  type="button"
+                  aria-label="Fechar"
+                  onClick={() => setOpen(false)}
+                  className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
+                >
+                  <X className="h-5 w-5" aria-hidden="true" />
+                </button>
+              </div>
+              <p className="mt-1 text-xs text-[var(--fg-muted)]">
+                Simule na hora o impacto no seu ciclo atual e nos próximos meses
+                sem salvar nada.
+              </p>
             </div>
-            <p className="mt-1 text-xs text-[var(--fg-muted)]">
-              Simule na hora o impacto no seu ciclo atual e nos próximos meses
-              sem salvar nada.
-            </p>
 
-            <div className="mt-4 space-y-3">
+            <div className="panel-scroll-body space-y-3 px-5 py-4 sm:px-6">
               <Input
                 name="canIBuyAmount"
                 label="Valor da compra (R$)"
@@ -423,7 +425,7 @@ export function CanIBuyButton({
               )}
             </div>
 
-            <div className="mt-5 flex justify-end gap-2">
+            <div className="shrink-0 flex justify-end gap-2 border-t border-[var(--border)] px-5 py-3.5 sm:px-6">
               <Button
                 type="button"
                 variant="outline"

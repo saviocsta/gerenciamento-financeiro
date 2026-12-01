@@ -42,6 +42,7 @@ export function buildInstallmentSchedule(params: {
   startDateIso: string;
   amountMode?: "total" | "per_installment";
   creditCardClosingDay?: number | null;
+  creditCardDueDay?: number | null;
 }): InstallmentOccurrence[] {
   const {
     amountCents,
@@ -49,6 +50,7 @@ export function buildInstallmentSchedule(params: {
     startDateIso,
     amountMode = "total",
     creditCardClosingDay = null,
+    creditCardDueDay = null,
   } = params;
 
   assertSafeCents(amountCents);
@@ -71,7 +73,11 @@ export function buildInstallmentSchedule(params: {
     const date = addMonthsClamped(startDateIso, idx);
     const statementMonth =
       creditCardClosingDay !== null
-        ? computeStatementMonth(date, creditCardClosingDay)
+        ? computeStatementMonth(
+            date,
+            creditCardClosingDay,
+            creditCardDueDay ?? undefined,
+          )
         : null;
     return {
       installmentNumber: idx + 1,

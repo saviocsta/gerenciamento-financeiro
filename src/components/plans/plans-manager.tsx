@@ -20,11 +20,11 @@ import {
   toggleArchivePlanAction,
 } from "@/app/actions/plans";
 import { PageHeader } from "@/components/layout/page-header";
+import { usePrivacy } from "@/components/privacy/privacy-provider";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatIsoDateBr } from "@/lib/finance/dates";
-import { formatCentsToBrl } from "@/lib/finance/money";
 import type { PlanRow } from "@/lib/supabase/types";
 import { PlanFormModal } from "./plan-form-modal";
 import { PlanBadge } from "./plan-icon";
@@ -44,6 +44,7 @@ export function PlansManager({
   todayIso,
   openCreateInitially = false,
 }: PlansManagerProps) {
+  const { formatMoney } = usePrivacy();
   const [tab, setTab] = useState<"active" | "archived">("active");
   const [modalMode, setModalMode] = useState<"create" | "edit" | null>(
     openCreateInitially ? "create" : null,
@@ -256,7 +257,7 @@ export function PlansManager({
                             : "text-[var(--danger)]"
                         }`}
                       >
-                        {formatCentsToBrl(plan.initial_balance_cents)}
+                        {formatMoney(plan.initial_balance_cents)}
                       </p>
                     </div>
                     <div>
@@ -373,34 +374,50 @@ export function PlansManager({
           role="dialog"
           aria-modal="true"
           aria-labelledby="delete-plan-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+          className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setDeletingPlan(null);
+              setDeleteConfirmName("");
+            }
+          }}
         >
-          <div className="w-full max-w-md rounded-2xl border border-red-300 bg-[var(--surface)] p-6 shadow-2xl dark:border-red-900/60">
-            <h2
-              id="delete-plan-title"
-              className="text-lg font-bold text-[var(--fg)]"
+          <div className="glass-panel anim-sheet flex w-full max-w-md flex-col overflow-hidden rounded-2xl border-red-300 shadow-2xl dark:border-red-900/60">
+            <div className="shrink-0 border-b border-[var(--border)] px-6 pb-3.5 pt-5">
+              <h2
+                id="delete-plan-title"
+                className="text-lg font-bold text-[var(--fg)]"
+              >
+                Excluir planejamento permanentemente
+              </h2>
+            </div>
+
+            <form
+              onSubmit={handleConfirmDelete}
+              className="flex min-h-0 flex-1 flex-col overflow-hidden"
             >
-              Excluir planejamento permanentemente
-            </h2>
-            <p className="mt-2 text-sm text-[var(--fg-muted)]">
-              Esta ação apaga definitivamente{" "}
-              <strong className="text-[var(--fg)]">{deletingPlan.name}</strong>{" "}
-              e não poderá ser desfeita. Se quiser apenas escondê-lo, use{" "}
-              <strong>Arquivar</strong>.
-            </p>
+              <div className="panel-scroll-body space-y-4 px-6 py-4">
+                <p className="text-sm text-[var(--fg-muted)]">
+                  Esta ação apaga definitivamente{" "}
+                  <strong className="text-[var(--fg)]">
+                    {deletingPlan.name}
+                  </strong>{" "}
+                  e não poderá ser desfeita. Se quiser apenas escondê-lo, use{" "}
+                  <strong>Arquivar</strong>.
+                </p>
 
-            <form onSubmit={handleConfirmDelete} className="mt-5 space-y-4">
-              <Input
-                name="confirmDeleteName"
-                label={`Digite "${deletingPlan.name}" para confirmar`}
-                value={deleteConfirmName}
-                onChange={(event) => setDeleteConfirmName(event.target.value)}
-                placeholder={deletingPlan.name}
-                autoComplete="off"
-                required
-              />
+                <Input
+                  name="confirmDeleteName"
+                  label={`Digite "${deletingPlan.name}" para confirmar`}
+                  value={deleteConfirmName}
+                  onChange={(event) => setDeleteConfirmName(event.target.value)}
+                  placeholder={deletingPlan.name}
+                  autoComplete="off"
+                  required
+                />
+              </div>
 
-              <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <div className="shrink-0 flex flex-col-reverse gap-2 border-t border-[var(--border)] px-6 py-3.5 sm:flex-row sm:justify-end">
                 <Button
                   type="button"
                   variant="outline"

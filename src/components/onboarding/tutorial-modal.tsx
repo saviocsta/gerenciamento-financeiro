@@ -63,10 +63,10 @@ export function TutorialModal({ open, onClose }: TutorialModalProps) {
       role="dialog"
       aria-modal="true"
       aria-label="Tutorial rápido do Meu Bolso"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+      className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-center justify-center p-4"
     >
-      <div className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-2xl">
-        <div className="flex items-start justify-between gap-3">
+      <div className="glass-panel anim-sheet flex w-full max-w-md flex-col overflow-hidden rounded-2xl shadow-2xl">
+        <div className="shrink-0 flex items-start justify-between gap-3 border-b border-[var(--border)] px-6 pb-3.5 pt-5">
           <div className="inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--accent)]/15 text-[var(--accent)]">
             <Icon className="h-5 w-5" aria-hidden="true" />
           </div>
@@ -80,17 +80,19 @@ export function TutorialModal({ open, onClose }: TutorialModalProps) {
           </button>
         </div>
 
-        <p className="mt-4 text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
-          Guia rápido · Passo {step + 1} de {STEPS.length}
-        </p>
-        <h2 className="mt-1 text-lg font-bold text-[var(--fg)]">
-          {current.title}
-        </h2>
-        <p className="mt-2 text-sm leading-relaxed text-[var(--fg-muted)]">
-          {current.body}
-        </p>
+        <div className="panel-scroll-body px-6 py-4">
+          <p className="text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
+            Guia rápido · Passo {step + 1} de {STEPS.length}
+          </p>
+          <h2 className="mt-1 text-lg font-bold text-[var(--fg)]">
+            {current.title}
+          </h2>
+          <p className="mt-2 text-sm leading-relaxed text-[var(--fg-muted)]">
+            {current.body}
+          </p>
+        </div>
 
-        <div className="mt-6 flex items-center justify-between gap-2">
+        <div className="shrink-0 flex items-center justify-between gap-2 border-t border-[var(--border)] px-6 py-3.5">
           <div className="flex gap-1.5">
             {STEPS.map((_, idx) => (
               <span

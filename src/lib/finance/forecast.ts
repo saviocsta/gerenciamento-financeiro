@@ -8,6 +8,7 @@ import { type HolidayEntry } from "./business-days";
 import { assertSafeCents, type Cents } from "./money";
 import {
   buildEffectivePayEvents,
+  isUnconfirmedPastExpectedEvent,
   type CycleTransactionItem,
   type PayEventItem,
   type ResolvedPayScheduleInput,
@@ -150,6 +151,7 @@ export function resolveEffectiveBalanceStartDate(params: {
     consider(tx.date);
   }
   for (const ev of manualEvents) {
+    if (isUnconfirmedPastExpectedEvent(ev, anchorDate)) continue;
     consider(ev.adjustedDate);
   }
   for (const s of schedules) {
@@ -175,6 +177,8 @@ export function calculateMonthlyForecast(params: {
   })[];
   customHolidays?: readonly HolidayEntry[];
   scenario?: ScenarioAdjustments;
+  /** Data de referência (YYYY-MM-DD) usada para filtrar eventos manuais "Previsto" já vencidos no passado */
+  todayIso?: string;
 }): ForecastResult {
   const {
     initialBalanceCents,
@@ -186,6 +190,7 @@ export function calculateMonthlyForecast(params: {
     transactions,
     customHolidays = [],
     scenario,
+    todayIso,
   } = params;
 
   assertSafeCents(initialBalanceCents);
@@ -206,10 +211,12 @@ export function calculateMonthlyForecast(params: {
 
   // Saldo rolado até o início de startMonth (considerando movimentações entre effectiveStartDate e startMonth-01)
   const firstMonthStartIso = `${startMonth}-01`;
+  const realizationCutoffIso =
+    todayIso && todayIso > firstMonthStartIso ? todayIso : firstMonthStartIso;
   const effectiveStartDate = resolveEffectiveBalanceStartDate({
     initialBalanceCents,
     initialBalanceDate,
-    anchorDate: firstMonthStartIso,
+    anchorDate: realizationCutoffIso,
     schedules,
     manualEvents,
     transactions,
@@ -230,6 +237,7 @@ export function calculateMonthlyForecast(params: {
       customHolidays,
     );
     for (const ev of prePayEvents) {
+      if (isUnconfirmedPastExpectedEvent(ev, realizationCutoffIso)) continue;
       if (
         ev.adjustedDate >= effectiveStartDate &&
         ev.adjustedDate < firstMonthStartIso
@@ -259,6 +267,7 @@ export function calculateMonthlyForecast(params: {
   // Pré-indexação por mês
   const payByMonth = new Map<string, number>();
   for (const ev of allPayEvents) {
+    if (isUnconfirmedPastExpectedEvent(ev, todayIso)) continue;
     const ym = ev.adjustedDate.slice(0, 7);
     if (ev.adjustedDate >= effectiveStartDate) {
       payByMonth.set(
@@ -417,6 +426,7 @@ export function calculatePreviousMonthsCarryoverCents(params: {
     installmentTotal?: number | null;
   })[];
   customHolidays?: readonly HolidayEntry[];
+  todayIso?: string;
 }): Cents {
   const {
     targetMonth,
@@ -426,11 +436,13 @@ export function calculatePreviousMonthsCarryoverCents(params: {
     manualEvents,
     transactions,
     customHolidays = [],
+    todayIso,
   } = params;
 
   if (!/^\d{4}-\d{2}$/.test(targetMonth)) return 0;
 
   const targetMonthStartIso = `${targetMonth}-01`;
+  const effectiveTodayIso = todayIso ?? targetMonthStartIso;
   const effectiveStartDate = resolveEffectiveBalanceStartDate({
     initialBalanceCents,
     initialBalanceDate,
@@ -460,6 +472,7 @@ export function calculatePreviousMonthsCarryoverCents(params: {
 
   for (const ev of payEvents) {
     if (ev.amountCents <= 0) continue;
+    if (isUnconfirmedPastExpectedEvent(ev, effectiveTodayIso)) continue;
     if (
       ev.adjustedDate >= effectiveStartDate &&
       ev.adjustedDate < targetMonthStartIso

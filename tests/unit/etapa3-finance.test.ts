@@ -177,22 +177,22 @@ describe("pay-cycles.ts (visão entre pagamentos)", () => {
       ],
     });
 
-    // 2026-11-05 (quinta) até 2026-12-03 (pois 05/12/2026 é sábado -> antecipa p/ 04/12 sexta!)
+    // Considera todas as datas de renda: 2026-11-05 (salário) até 2026-11-26 (véspera do 13º em 27/11)
     expect(summary.cycleStartDate).toBe("2026-11-05");
-    expect(summary.nextPayDate).toBe("2026-12-04");
-    expect(summary.cycleEndDate).toBe("2026-12-03");
+    expect(summary.nextPayDate).toBe("2026-11-27");
+    expect(summary.cycleEndDate).toBe("2026-11-26");
 
     // Saldo inicial do ciclo: 100.000 - 20.000 = 80.000
     expect(summary.openingBalanceCents).toBe(80000);
-    // Entradas no ciclo: Salário (500.000) + 13º (250.000) = 750.000
-    expect(summary.totalInflowsCents).toBe(750000);
+    // Entradas no ciclo: Salário (500.000) em 05/11 (o 13º de 27/11 inicia o ciclo seguinte)
+    expect(summary.totalInflowsCents).toBe(500000);
     // Saídas no ciclo: 130.000
     expect(summary.totalOutflowsCents).toBe(130000);
-    // Sobra: 80.000 + 750.000 - 130.000 = 700.000 (R$ 7.000,00)
-    expect(summary.remainingCents).toBe(700000);
-    // Dias restantes de 16/11 até 03/12 inclusive = 18 dias
-    expect(summary.remainingDays).toBe(18);
-    expect(summary.availablePerDayCents).toBe(Math.trunc(700000 / 18));
+    // Sobra: 80.000 + 500.000 - 130.000 = 450.000 (R$ 4.500,00)
+    expect(summary.remainingCents).toBe(450000);
+    // Dias restantes de 16/11 até 26/11 inclusive = 11 dias
+    expect(summary.remainingDays).toBe(11);
+    expect(summary.availablePerDayCents).toBe(Math.trunc(450000 / 11));
   });
 
   it("respeita mês sem salário (no_salary)", () => {
@@ -240,7 +240,8 @@ describe("credit-cards.ts e categories.ts", () => {
     expect(computeStatementMonth("2026-11-16", 15)).toBe("2026-12");
     expect(computeStatementMonth("2026-12-26", 25)).toBe("2027-01");
 
-    const dates = getStatementDates("2026-12", 25, 5);
+    // Competência definida pela data de vencimento: fatura jan/27 (fecha 25/12, vence 05/01)
+    const dates = getStatementDates("2027-01", 25, 5);
     expect(dates.closingDateIso).toBe("2026-12-25");
     expect(dates.dueDateIso).toBe("2027-01-05");
   });

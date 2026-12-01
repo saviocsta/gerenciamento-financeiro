@@ -2,6 +2,7 @@ package com.saviocsta.meubolso;
 
 import android.Manifest;
 import android.app.AlarmManager;
+import android.app.KeyguardManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
@@ -74,15 +75,85 @@ public class MeuBolsoNativePlugin extends Plugin {
         call.resolve();
     }
 
+    /**
+     * Verifica de forma compatível com Android 9..15 se há impressão digital,
+     * reconhecimento facial ou bloqueio de tela (PIN/padrão/senha) configurado.
+     */
+    public static boolean isDeviceAuthenticationAvailable(Context ctx) {
+        if (ctx == null) {
+            return false;
+        }
+        try {
+            BiometricManager bm = BiometricManager.from(ctx);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                if (
+                    bm.canAuthenticate(
+                        BiometricManager.Authenticators.BIOMETRIC_STRONG |
+                        BiometricManager.Authenticators.BIOMETRIC_WEAK |
+                        BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                    ) == BiometricManager.BIOMETRIC_SUCCESS
+                ) {
+                    return true;
+                }
+                if (
+                    bm.canAuthenticate(
+                        BiometricManager.Authenticators.BIOMETRIC_WEAK |
+                        BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                    ) == BiometricManager.BIOMETRIC_SUCCESS
+                ) {
+                    return true;
+                }
+                if (
+                    bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
+                    BiometricManager.BIOMETRIC_SUCCESS
+                ) {
+                    return true;
+                }
+                if (
+                    bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
+                    BiometricManager.BIOMETRIC_SUCCESS
+                ) {
+                    return true;
+                }
+                if (
+                    bm.canAuthenticate(BiometricManager.Authenticators.DEVICE_CREDENTIAL) ==
+                    BiometricManager.BIOMETRIC_SUCCESS
+                ) {
+                    return true;
+                }
+            } else {
+                if (
+                    bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
+                    BiometricManager.BIOMETRIC_SUCCESS
+                ) {
+                    return true;
+                }
+                if (
+                    bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
+                    BiometricManager.BIOMETRIC_SUCCESS
+                ) {
+                    return true;
+                }
+            }
+        } catch (Exception ignored) {
+            // Segue para a verificação do KeyguardManager como fallback seguro
+        }
+
+        try {
+            KeyguardManager km = (KeyguardManager) ctx.getSystemService(Context.KEYGUARD_SERVICE);
+            if (km != null && km.isDeviceSecure()) {
+                return true;
+            }
+        } catch (Exception ignored) {
+        }
+
+        return false;
+    }
+
     @PluginMethod
     public void getBiometricStatus(PluginCall call) {
         Context ctx = getContext();
-        BiometricManager bm = BiometricManager.from(ctx);
-        int canAuth = bm.canAuthenticate(
-            BiometricManager.Authenticators.BIOMETRIC_WEAK |
-            BiometricManager.Authenticators.DEVICE_CREDENTIAL
-        );
-        boolean available = (canAuth == BiometricManager.BIOMETRIC_SUCCESS);
+        boolean available = isDeviceAuthenticationAvailable(ctx);
         SharedPreferences prefs = ctx.getSharedPreferences(SECURITY_PREFS, Context.MODE_PRIVATE);
         boolean enabled = prefs.getBoolean(KEY_BIOMETRIC_ENABLED, false);
 

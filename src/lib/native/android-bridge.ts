@@ -56,6 +56,7 @@ export async function clearAndroidWidget(): Promise<void> {
 export async function getAndroidBiometricStatus(): Promise<{
   available: boolean;
   enabled: boolean;
+  pluginMissing?: boolean;
 }> {
   if (!isAndroidNativeApp()) {
     return { available: false, enabled: false };
@@ -63,7 +64,7 @@ export async function getAndroidBiometricStatus(): Promise<{
   try {
     return await MeuBolsoNative.getBiometricStatus();
   } catch {
-    return { available: false, enabled: false };
+    return { available: false, enabled: false, pluginMissing: true };
   }
 }
 

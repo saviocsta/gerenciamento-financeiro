@@ -15,6 +15,9 @@ import {
   type CardStatementReminderInput,
 } from "@/lib/reminders/scheduler";
 
+export const LAST_WIDGET_SNAPSHOT_KEY = "meu-bolso:last-widget-snapshot";
+export const LAST_REMINDERS_SNAPSHOT_KEY = "meu-bolso:last-reminders-snapshot";
+
 interface WidgetAndRemindersSyncProps {
   availablePerDayCents: number;
   cycleLabel: string;
@@ -36,15 +39,33 @@ export function WidgetAndRemindersSync({
 
   // Sincroniza widget sempre que o valor ou o modo "ocultar valores" mudar
   useEffect(() => {
+    const availablePerDayText = formatCentsToBrl(availablePerDayCents);
+    try {
+      window.localStorage.setItem(
+        LAST_WIDGET_SNAPSHOT_KEY,
+        JSON.stringify({ availablePerDayText, cycleLabel }),
+      );
+    } catch {
+      // ignora
+    }
     void syncAndroidWidget({
-      availablePerDayText: formatCentsToBrl(availablePerDayCents),
+      availablePerDayText,
       cycleLabel,
       hidden: hideValues,
     });
   }, [availablePerDayCents, cycleLabel, hideValues]);
 
-  // Sincroniza lembretes de contas e faturas (cancelando automaticamente o que já foi pago)
+  // Sincroniza lembretes de contas e faturas (cancelando automaticamente o que já foi pago
+  // e mascarando valores nas notificações quando "Ocultar valores" estiver ativo)
   useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        LAST_REMINDERS_SNAPSHOT_KEY,
+        JSON.stringify({ bills, cardStatements }),
+      );
+    } catch {
+      // ignora
+    }
     const prefs = loadReminderPreferences();
     if (!prefs.enabled) {
       void cancelAllScheduledReminders();
@@ -55,9 +76,10 @@ export function WidgetAndRemindersSync({
       cardStatements,
       preferences: prefs,
       nowMs: Date.now(),
+      hideValues,
     });
     void syncScheduledReminders(items);
-  }, [bills, cardStatements]);
+  }, [bills, cardStatements, hideValues]);
 
   return null;
 }

@@ -12,10 +12,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { setActivePlanAction } from "@/app/actions/plans";
+import { usePrivacy } from "@/components/privacy/privacy-provider";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { formatDateTimeSaoPaulo, formatIsoDateBr } from "@/lib/finance/dates";
-import { formatCentsToBrl } from "@/lib/finance/money";
 import { comparePlans } from "@/lib/finance/plans";
 import type { PlanRow } from "@/lib/supabase/types";
 import { PlanBadge } from "./plan-icon";
@@ -34,6 +34,7 @@ export function PlanComparator({
   initialPlanBId,
 }: PlanComparatorProps) {
   const router = useRouter();
+  const { formatMoney } = usePrivacy();
   const [isPending, startTransition] = useTransition();
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -205,15 +206,14 @@ export function PlanComparator({
                 Diferença de saldo inicial (A − B)
               </p>
               <p className="mt-1 text-2xl font-extrabold tabular-nums text-[var(--fg)]">
-                {comparison.initialBalanceDiffCents > 0 ? "+" : ""}
-                {formatCentsToBrl(comparison.initialBalanceDiffCents)}
+                {formatMoney(comparison.initialBalanceDiffCents, { signed: true })}
               </p>
               <p className="mt-1 text-xs text-[var(--fg-muted)]">
                 {comparison.higherInitialBalance === "equal"
                   ? "Os dois planejamentos começam exatamente com o mesmo saldo inicial."
                   : comparison.higherInitialBalance === "A"
-                    ? `"${comparison.planA.name}" começa ${formatCentsToBrl(comparison.absoluteDiffCents)} acima de "${comparison.planB.name}".`
-                    : `"${comparison.planB.name}" começa ${formatCentsToBrl(comparison.absoluteDiffCents)} acima de "${comparison.planA.name}".`}
+                    ? `"${comparison.planA.name}" começa ${formatMoney(comparison.absoluteDiffCents)} acima de "${comparison.planB.name}".`
+                    : `"${comparison.planB.name}" começa ${formatMoney(comparison.absoluteDiffCents)} acima de "${comparison.planA.name}".`}
               </p>
             </div>
             <div className="rounded-xl bg-[var(--bg)] px-4 py-3 text-xs text-[var(--fg-muted)]">
@@ -282,7 +282,7 @@ export function PlanComparator({
                             : "text-[var(--fg)]"
                         }`}
                       >
-                        {formatCentsToBrl(plan.initial_balance_cents)}
+                        {formatMoney(plan.initial_balance_cents)}
                       </dd>
                     </div>
                     <div className="flex items-center justify-between py-2.5">

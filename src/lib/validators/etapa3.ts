@@ -263,6 +263,18 @@ export const payCardStatementSchema = z.object({
   notes: z.string().trim().max(300).optional().default(""),
 });
 
+export const manualCardStatementSchema = z.object({
+  planId: z.string().uuid(),
+  cardId: z.string().uuid(),
+  statementMonth: z
+    .string()
+    .regex(/^\d{4}-\d{2}$/, "Informe o mês de vencimento (AAAA-MM)."),
+  amountCents: nonNegativeBrlCents.refine((v) => v > 0, {
+    message: "Informe o valor da fatura maior que zero.",
+  }),
+  notes: z.string().trim().max(300).optional().default(""),
+});
+
 export const transactionSchema = z.object({
   planId: z.string().uuid(),
   transactionId: z.string().uuid().optional(),
@@ -290,9 +302,27 @@ export const transactionSchema = z.object({
     .optional()
     .transform((v) => (v && v.trim() ? v.trim() : null)),
   paymentMethod: z
-    .enum(["pix", "debit", "credit", "cash", "transfer", "boleto", "other"])
+    .enum([
+      "pix",
+      "debit",
+      "credit",
+      "pix_credit",
+      "cash",
+      "transfer",
+      "boleto",
+      "other",
+    ])
     .optional()
-    .default("other"),
+    .default("pix"),
+  isCardSubscription: z.boolean().optional().default(false),
+  subscriptionBillingDay: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(31)
+    .optional()
+    .nullable(),
+  includedInManualStatement: z.boolean().optional().default(false),
   notes: z.string().trim().max(500).optional().default(""),
   isRecurring: z.boolean().optional().default(false),
   recurrenceFrequency: z

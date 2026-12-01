@@ -8,7 +8,16 @@ import {
   formatPartsToIso,
   parseIsoParts,
 } from "@/lib/finance/business-days";
-import { computeStatementMonth } from "@/lib/finance/credit-cards";
+import { isCreditCardPaymentMethod } from "@/lib/finance/accounts";
+import {
+  computeStatementMonth,
+  INCLUDED_IN_STATEMENT_TAG,
+  isManualCardStatementTx,
+  MANUAL_STATEMENT_TAG,
+  PIX_CREDIT_TAG,
+  stripCardMetaTags,
+  SUBSCRIPTION_TAG,
+} from "@/lib/finance/credit-cards";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { Json, TransactionRow } from "@/lib/supabase/types";
 import {
@@ -80,7 +89,13 @@ export async function saveTransactionAction(
     categoryId: formData.get("categoryId") ?? "",
     accountId: formData.get("accountId") ?? "",
     creditCardId: formData.get("creditCardId") ?? "",
-    paymentMethod: formData.get("paymentMethod") ?? "other",
+    paymentMethod: formData.get("paymentMethod") ?? "pix",
+    isCardSubscription: formData.get("isCardSubscription") === "on",
+    subscriptionBillingDay: formData.get("subscriptionBillingDay")
+      ? Number(formData.get("subscriptionBillingDay"))
+      : null,
+    includedInManualStatement:
+      formData.get("includedInManualStatement") === "on",
     notes: formData.get("notes") ?? "",
     isRecurring: formData.get("isRecurring") === "on",
     recurrenceFrequency: formData.get("recurrenceFrequency") ?? "monthly",
@@ -102,16 +117,59 @@ export async function saveTransactionAction(
   } = await supabase.auth.getUser();
   if (!user) return { ok: false, message: "Sessão expirada." };
 
+  const wantsCard =
+    parsed.data.type === "expense" &&
+    isCreditCardPaymentMethod(parsed.data.paymentMethod);
+
+  if (wantsCard && !parsed.data.creditCardId) {
+    return {
+      ok: false,
+      fieldErrors: { creditCardId: "Selecione o cartão de crédito." },
+      message: "Escolha qual cartão de crédito foi usado.",
+    };
+  }
+
+  const effectiveCreditCardId = wantsCard ? parsed.data.creditCardId : null;
+  const effectiveAccountId = wantsCard ? null : parsed.data.accountId;
+  const dbPaymentMethod: "pix" | "debit" | "credit" | "cash" | "transfer" | "boleto" | "other" =
+    wantsCard
+      ? "credit"
+      : parsed.data.paymentMethod === "pix_credit"
+        ? "pix"
+        : parsed.data.paymentMethod;
+
   let cardClosingDay: number | null = null;
-  if (parsed.data.creditCardId && parsed.data.type === "expense") {
+  let cardDueDay: number | null = null;
+  if (effectiveCreditCardId) {
     const { data: card } = await supabase
       .from("credit_cards")
-      .select("closing_day")
-      .eq("id", parsed.data.creditCardId)
+      .select("closing_day, due_day")
+      .eq("id", effectiveCreditCardId)
       .eq("plan_id", parsed.data.planId)
       .maybeSingle();
     cardClosingDay = card?.closing_day ?? null;
+    cardDueDay = card?.due_day ?? null;
   }
+
+  const buildNotesWithTags = (
+    preserveManualTag: boolean,
+    includeManualStatementRef = parsed.data.includedInManualStatement,
+  ) => {
+    const clean = stripCardMetaTags(parsed.data.notes);
+    const tags: string[] = [];
+    if (preserveManualTag) tags.push(MANUAL_STATEMENT_TAG);
+    if (wantsCard && parsed.data.paymentMethod === "pix_credit") {
+      tags.push(PIX_CREDIT_TAG);
+    }
+    if (wantsCard && parsed.data.isCardSubscription) {
+      tags.push(SUBSCRIPTION_TAG);
+    }
+    if (wantsCard && includeManualStatementRef) {
+      tags.push(INCLUDED_IN_STATEMENT_TAG);
+    }
+    const combined = [...tags, clean].filter(Boolean).join(" ").trim();
+    return combined.slice(0, 500);
+  };
 
   // Limpa pilha de "refazer" quando uma nova mutação é feita
   await supabase
@@ -136,10 +194,19 @@ export async function saveTransactionAction(
       return { ok: false, message: "Lançamento não encontrado." };
     }
 
-    const statementMonth =
-      cardClosingDay !== null
-        ? computeStatementMonth(parsed.data.date, cardClosingDay)
-        : null;
+    const wasManualStatement = isManualCardStatementTx({ notes: beforeRow.notes });
+    // Faturas manuais nunca são reclassificadas pelo fechamento
+    const statementMonth = !effectiveCreditCardId
+      ? null
+      : wasManualStatement && beforeRow.statement_month
+        ? beforeRow.statement_month
+        : cardClosingDay !== null
+          ? computeStatementMonth(
+              parsed.data.date,
+              cardClosingDay,
+              cardDueDay ?? undefined,
+            )
+          : null;
 
     const { data: updated, error } = await supabase
       .from("transactions")
@@ -161,18 +228,11 @@ export async function saveTransactionAction(
             ? parsed.data.payrollLoanQ2Cents
             : 0,
         category_id: parsed.data.categoryId,
-        account_id:
-          parsed.data.type === "expense" && parsed.data.creditCardId
-            ? null
-            : parsed.data.accountId,
-        credit_card_id:
-          parsed.data.type === "expense" ? parsed.data.creditCardId : null,
-        payment_method:
-          parsed.data.type === "expense" && parsed.data.creditCardId
-            ? "credit"
-            : parsed.data.paymentMethod,
+        account_id: effectiveAccountId,
+        credit_card_id: effectiveCreditCardId,
+        payment_method: dbPaymentMethod,
         statement_month: statementMonth,
-        notes: parsed.data.notes,
+        notes: buildNotesWithTags(wasManualStatement && Boolean(effectiveCreditCardId)),
       })
       .eq("id", beforeRow.id)
       .eq("user_id", user.id)
@@ -198,29 +258,48 @@ export async function saveTransactionAction(
     return { ok: true, message: "Lançamento atualizado." };
   }
 
-  // Novo lançamento (único ou recorrente)
-  const occurrences = parsed.data.isRecurring
-    ? parsed.data.recurrenceOccurrences
+  // Novo lançamento (único, recorrente ou assinatura de cartão)
+  const isSubscriptionSeries =
+    wantsCard && parsed.data.isCardSubscription;
+  const effectiveIsRecurring = parsed.data.isRecurring || isSubscriptionSeries;
+  const effectiveFrequency = isSubscriptionSeries
+    ? "monthly"
+    : parsed.data.recurrenceFrequency;
+  const occurrences = effectiveIsRecurring
+    ? Math.max(2, parsed.data.recurrenceOccurrences)
     : 1;
 
+  // Se for assinatura no cartão com dia de cobrança informado, ajusta o dia base
+  let effectiveStartDate = parsed.data.date;
+  if (isSubscriptionSeries && parsed.data.subscriptionBillingDay) {
+    const { year, month } = parseIsoParts(parsed.data.date);
+    const clampedDay = Math.min(
+      parsed.data.subscriptionBillingDay,
+      daysInMonth(year, month),
+    );
+    effectiveStartDate = formatPartsToIso(year, month, clampedDay);
+  }
+
+  const finalNotesFirst = buildNotesWithTags(false, parsed.data.includedInManualStatement);
+  const finalNotesSubsequent = buildNotesWithTags(false, false);
+
   let recurrenceId: string | null = null;
-  if (parsed.data.isRecurring && occurrences > 1) {
+  if (effectiveIsRecurring && occurrences > 1) {
     const { data: recurrence } = await supabase
       .from("recurrences")
       .insert({
         user_id: user.id,
         plan_id: parsed.data.planId,
         kind: "recurring",
-        frequency: parsed.data.recurrenceFrequency,
+        frequency: effectiveFrequency,
         description: parsed.data.description,
         type: parsed.data.type,
         amount_cents: parsed.data.amountCents,
-        start_date: parsed.data.date,
+        start_date: effectiveStartDate,
         category_id: parsed.data.categoryId,
-        credit_card_id:
-          parsed.data.type === "expense" ? parsed.data.creditCardId : null,
+        credit_card_id: effectiveCreditCardId,
         is_mandatory: parsed.data.isMandatory,
-        notes: parsed.data.notes,
+        notes: finalNotesSubsequent,
       })
       .select("id")
       .single();
@@ -229,29 +308,26 @@ export async function saveTransactionAction(
 
   const rowsToInsert = Array.from({ length: occurrences }, (_, idx) => {
     const occurrenceDate = advanceRecurrenceDate(
-      parsed.data.date,
-      parsed.data.recurrenceFrequency,
+      effectiveStartDate,
+      effectiveFrequency,
       idx,
     );
     const statementMonth =
       cardClosingDay !== null
-        ? computeStatementMonth(occurrenceDate, cardClosingDay)
+        ? computeStatementMonth(
+            occurrenceDate,
+            cardClosingDay,
+            cardDueDay ?? undefined,
+          )
         : null;
 
     return {
       user_id: user.id,
       plan_id: parsed.data.planId,
       category_id: parsed.data.categoryId,
-      account_id:
-        parsed.data.type === "expense" && parsed.data.creditCardId
-          ? null
-          : parsed.data.accountId,
-      credit_card_id:
-        parsed.data.type === "expense" ? parsed.data.creditCardId : null,
-      payment_method:
-        parsed.data.type === "expense" && parsed.data.creditCardId
-          ? "credit"
-          : parsed.data.paymentMethod,
+      account_id: effectiveAccountId,
+      credit_card_id: effectiveCreditCardId,
+      payment_method: dbPaymentMethod,
       recurrence_id: recurrenceId,
       installment_number: occurrences > 1 ? idx + 1 : null,
       installment_total: occurrences > 1 ? occurrences : null,
@@ -272,7 +348,7 @@ export async function saveTransactionAction(
         parsed.data.type === "expense" && parsed.data.isCltPayrollLoan
           ? parsed.data.payrollLoanQ2Cents
           : 0,
-      notes: parsed.data.notes,
+      notes: idx === 0 ? finalNotesFirst : finalNotesSubsequent,
     };
   });
 

@@ -121,6 +121,8 @@ select {
   background-color: rgba(2, 6, 23, 0.68);
   -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);
+  overscroll-behavior: contain;
+  touch-action: none;
 }
 
 .glass-panel {
@@ -130,6 +132,17 @@ select {
   border: 1px solid color-mix(in srgb, var(--border) 92%, transparent);
   max-height: calc(var(--vvh, 100dvh) - 1rem);
   overflow: hidden;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+.panel-scroll-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
 }
 
 @supports ((backdrop-filter: blur(24px)) or (-webkit-backdrop-filter: blur(24px))) {

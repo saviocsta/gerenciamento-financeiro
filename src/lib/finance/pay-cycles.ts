@@ -33,6 +33,22 @@ export interface PayEventItem {
   notes?: string;
 }
 
+/**
+ * Eventos manuais com status "expected" (Previsto) cuja data já passou
+ * (anteriores a `todayIso`) NÃO devem entrar no saldo realizado de meses/dias passados
+ * até que o usuário confirme o recebimento.
+ * Eventos automáticos gerados por regras de salário (`auto-...`) continuam sendo considerados.
+ */
+export function isUnconfirmedPastExpectedEvent(
+  ev: Pick<PayEventItem, "id" | "status" | "adjustedDate" | "eventType">,
+  todayIso?: string | null,
+): boolean {
+  if (!todayIso) return false;
+  if (ev.id.startsWith("auto-")) return false;
+  if (ev.eventType === "no_salary") return false;
+  return ev.status === "expected" && ev.adjustedDate < todayIso;
+}
+
 export interface CycleTransactionItem {
   id: string;
   type: "income" | "expense" | "savings";
@@ -320,21 +336,19 @@ export function calculatePayCycleSummary(params: {
     customHolidays,
   );
 
-  // Datas de pagamento que delimitam ciclos (salários ou marcação de mês sem salário)
-  const salaryDates = Array.from(
+  // Considera TODAS as datas de renda (salários, quinzenas, 13º, férias, saque-aniversário e extras),
+  // ignorando apenas eventos manuais passados com status "Previsto" ainda não confirmados.
+  const validEvents = allEvents.filter(
+    (ev) => !isUnconfirmedPastExpectedEvent(ev, referenceDate),
+  );
+
+  const boundaryDates = Array.from(
     new Set(
-      allEvents
-        .filter(
-          (ev) => ev.eventType === "salary" || ev.eventType === "no_salary",
-        )
+      validEvents
+        .filter((ev) => ev.amountCents > 0 || ev.eventType === "no_salary")
         .map((ev) => ev.adjustedDate),
     ),
   ).sort();
-
-  const boundaryDates =
-    salaryDates.length > 0
-      ? salaryDates
-      : Array.from(new Set(allEvents.map((ev) => ev.adjustedDate))).sort();
 
   let cycleStartDate: string;
   let nextPayDate: string;
@@ -345,8 +359,13 @@ export function calculatePayCycleSummary(params: {
   if (pastOrToday.length > 0 && future.length > 0) {
     cycleStartDate = pastOrToday[pastOrToday.length - 1]!;
     nextPayDate = future[0]!;
+  } else if (future.length > 0) {
+    // Existe próximo pagamento futuro (ex.: 1ª quinzena no dia 05/12), mesmo sem pagamento anterior no histórico
+    const { year, month } = parseIsoParts(referenceDate);
+    cycleStartDate = formatPartsToIso(year, month, 1);
+    nextPayDate = future[0]!;
   } else {
-    // Fallback limpo: mês calendário atual quando usuário ainda não configurou regra de pagamento
+    // Fallback limpo: mês calendário atual quando não há nenhuma data futura cadastrada
     const { year, month } = parseIsoParts(referenceDate);
     cycleStartDate = formatPartsToIso(year, month, 1);
     const nextMonthDt = new Date(Date.UTC(year, month, 1));
@@ -384,6 +403,7 @@ export function calculatePayCycleSummary(params: {
       considerDate(tx.date);
     }
     for (const ev of manualEvents) {
+      if (isUnconfirmedPastExpectedEvent(ev, referenceDate)) continue;
       considerDate(ev.adjustedDate);
     }
     for (const s of schedules) {
@@ -419,6 +439,7 @@ export function calculatePayCycleSummary(params: {
     );
 
     for (const ev of prePayEvents) {
+      if (isUnconfirmedPastExpectedEvent(ev, referenceDate)) continue;
       if (
         ev.adjustedDate >= effectiveStartDate &&
         ev.adjustedDate < cycleStartDate
@@ -445,7 +466,7 @@ export function calculatePayCycleSummary(params: {
     }
   }
 
-  const eventsInCycle = allEvents.filter(
+  const eventsInCycle = validEvents.filter(
     (ev) =>
       ev.adjustedDate >= cycleStartDate &&
       ev.adjustedDate <= cycleEndDate &&

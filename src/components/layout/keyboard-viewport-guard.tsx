@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { lockBackgroundScroll } from "@/lib/hooks/use-body-scroll-lock";
 
 function isFormField(el: EventTarget | null): el is HTMLElement {
   if (!(el instanceof HTMLElement)) return false;
@@ -14,12 +15,12 @@ function isFormField(el: EventTarget | null): el is HTMLElement {
 }
 
 /**
- * Garante que o campo focado continue visível quando o teclado virtual abrir
- * no Android/iOS (APK e navegador mobile):
- * 1) Mantém a variável CSS `--vvh` sincronizada com `window.visualViewport.height`
- *    para que todos os modais e painéis ajustem sua altura máxima acima do teclado.
- * 2) Ao focar um campo de formulário ou quando o viewport redimensiona por abertura
- *    do teclado, rola suavemente o campo para o centro da área visível.
+ * Proteções globais para mobile e APK Android WebView:
+ * 1) Mantém `--vvh` sincronizado com `window.visualViewport.height` quando o teclado abre.
+ * 2) Rola suavemente o campo focado para o centro da área visível acima do teclado.
+ * 3) Trava automaticamente a rolagem do fundo sempre que QUALQUER painel/modal
+ *    (`[role="dialog"][aria-modal="true"]` ou `[data-modal-sheet="true"]`) estiver aberto
+ *    e restaura exatamente a posição de rolagem ao fechar.
  */
 export function KeyboardViewportGuard() {
   useEffect(() => {
@@ -55,18 +56,47 @@ export function KeyboardViewportGuard() {
 
     const handleFocusIn = (event: FocusEvent) => {
       if (!isFormField(event.target)) return;
-      // Dois disparos leves acompanham a animação de subida do teclado Android
       timers.push(window.setTimeout(scrollActiveFieldIntoView, 160));
       timers.push(window.setTimeout(scrollActiveFieldIntoView, 380));
     };
 
+    // Observa qualquer painel/modal aberto no DOM para travar/destravar o scroll do fundo
+    let releaseScrollLock: (() => void) | null = null;
+    const syncModalScrollLock = () => {
+      const hasOpenDialog = Boolean(
+        document.querySelector(
+          '[role="dialog"][aria-modal="true"], [data-modal-sheet="true"]',
+        ),
+      );
+      if (hasOpenDialog && !releaseScrollLock) {
+        releaseScrollLock = lockBackgroundScroll();
+      } else if (!hasOpenDialog && releaseScrollLock) {
+        releaseScrollLock();
+        releaseScrollLock = null;
+      }
+    };
+
+    const observer = new MutationObserver(syncModalScrollLock);
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["aria-modal", "role", "data-modal-sheet"],
+    });
+
     syncViewportHeight();
+    syncModalScrollLock();
     vv?.addEventListener("resize", handleViewportResize);
     vv?.addEventListener("scroll", syncViewportHeight);
     window.addEventListener("resize", syncViewportHeight);
     document.addEventListener("focusin", handleFocusIn, true);
 
     return () => {
+      observer.disconnect();
+      if (releaseScrollLock) {
+        releaseScrollLock();
+        releaseScrollLock = null;
+      }
       for (const id of timers) window.clearTimeout(id);
       vv?.removeEventListener("resize", handleViewportResize);
       vv?.removeEventListener("scroll", syncViewportHeight);

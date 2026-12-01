@@ -23,6 +23,7 @@ import { signOutLocalAction } from "@/app/actions/auth";
 import { Logo } from "@/components/brand/logo";
 import { PlanSwitcher } from "@/components/plans/plan-switcher";
 import { PrivacyToggleButton } from "@/components/privacy/privacy-provider";
+import { isAnyModalOpen } from "@/lib/hooks/use-body-scroll-lock";
 import { clearAllClientCache } from "@/lib/security/client-cache";
 import type { PlanRow } from "@/lib/supabase/types";
 
@@ -166,14 +167,11 @@ export function AppShellNavigation({
 
   useEffect(() => {
     if (!drawerOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
     function handleKey(e: KeyboardEvent) {
       if (e.key === "Escape") setDrawerOpen(false);
     }
     document.addEventListener("keydown", handleKey);
     return () => {
-      document.body.style.overflow = prevOverflow;
       document.removeEventListener("keydown", handleKey);
     };
   }, [drawerOpen]);
@@ -184,7 +182,7 @@ export function AppShellNavigation({
     let startY: number | null = null;
 
     function handleTouchStart(e: TouchEvent) {
-      if (window.innerWidth >= 1024 || drawerOpen) return;
+      if (window.innerWidth >= 1024 || drawerOpen || isAnyModalOpen()) return;
       const touch = e.touches[0];
       if (touch && touch.clientX <= 26) {
         startX = touch.clientX;
@@ -400,7 +398,7 @@ export function AppShellNavigation({
       {/* DRAWER MOBILE EM PÍLULA COM BLUR E ANIMAÇÕES ESTILO TELEGRAM */}
       <AnimatePresence>
         {drawerOpen && (
-          <div className="fixed inset-0 z-50 lg:hidden">
+          <div data-modal-sheet="true" className="fixed inset-0 z-[70] lg:hidden">
             {/* Backdrop suave com blur */}
             <motion.div
               initial={{ opacity: 0 }}
@@ -646,21 +644,114 @@ export function AppShellNavigation({
 export function MobileBottomNav() {
   const pathname = usePathname();
   const prefersReducedMotion = useReducedMotion();
+  const [salaryMenuPath, setSalaryMenuPath] = useState<string | null>(null);
+
   const bottomItems = MOBILE_BOTTOM_HREFS.map((href) =>
     APP_NAV_ITEMS.find((item) => item.href === href),
   ).filter((item): item is (typeof APP_NAV_ITEMS)[number] => Boolean(item));
 
-  const showQuickAddFab =
-    pathname !== "/lancamentos" && pathname !== "/ia";
+  const isInicio = isRouteActive(pathname, "/inicio");
+  const isLancamentos = isRouteActive(pathname, "/lancamentos");
+  const isPagamentos = isRouteActive(pathname, "/pagamentos");
+  const showQuickAddFab = isInicio || isLancamentos || isPagamentos;
+  const salaryMenuOpen = isPagamentos && salaryMenuPath === pathname;
+
+  useEffect(() => {
+    if (!salaryMenuOpen) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setSalaryMenuPath(null);
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [salaryMenuOpen]);
 
   return (
     <>
-      {showQuickAddFab && (
+      {showQuickAddFab && salaryMenuOpen && (
+        <>
+          <div
+            aria-hidden="true"
+            onClick={() => setSalaryMenuPath(null)}
+            className="fixed inset-0 z-20 bg-black/25 backdrop-blur-[2px]"
+          />
+          <div
+            role="menu"
+            aria-label="Adicionar em Salário e Renda"
+            className="glass-panel anim-pop fixed bottom-36 right-4 z-30 flex w-56 flex-col gap-1.5 rounded-2xl p-2 shadow-2xl lg:bottom-22 lg:right-6"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setSalaryMenuPath(null);
+                window.dispatchEvent(new CustomEvent("meubolso:new-salary"));
+              }}
+              className="flex min-h-11 items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
+            >
+              <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                <Banknote className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <span>Nova renda</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setSalaryMenuPath(null);
+                window.dispatchEvent(new CustomEvent("meubolso:new-pay-event"));
+              }}
+              className="flex min-h-11 items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
+            >
+              <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-violet-500/15 text-violet-600 dark:text-violet-400">
+                <Sparkles className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <span>Novo evento extra</span>
+            </button>
+          </div>
+        </>
+      )}
+
+      {showQuickAddFab && isLancamentos && (
+        <button
+          type="button"
+          onClick={() =>
+            window.dispatchEvent(new CustomEvent("meubolso:new-item"))
+          }
+          aria-label="Novo lançamento"
+          title="Novo lançamento"
+          className="anim-pop fixed bottom-20 right-4 z-30 inline-flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-fg)] shadow-lg shadow-black/20 hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 lg:bottom-6 lg:right-6 lg:h-13 lg:w-13"
+        >
+          <Plus className="h-6 w-6" aria-hidden="true" />
+        </button>
+      )}
+
+      {showQuickAddFab && isPagamentos && (
+        <button
+          type="button"
+          onClick={() =>
+            setSalaryMenuPath((prev) => (prev === pathname ? null : pathname))
+          }
+          aria-label="Adicionar renda ou evento extra"
+          aria-expanded={salaryMenuOpen}
+          aria-haspopup="menu"
+          title="Adicionar renda ou evento extra"
+          className="anim-pop fixed bottom-20 right-4 z-30 inline-flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-fg)] shadow-lg shadow-black/20 transition-transform hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 lg:bottom-6 lg:right-6 lg:h-13 lg:w-13"
+        >
+          <Plus
+            className={`h-6 w-6 transition-transform duration-150 ${
+              salaryMenuOpen ? "rotate-45" : ""
+            }`}
+            aria-hidden="true"
+          />
+        </button>
+      )}
+
+      {showQuickAddFab && isInicio && (
         <Link
           href="/lancamentos?novo=1"
           aria-label="Novo lançamento rápido"
           title="Novo lançamento rápido"
-          className="anim-pop fixed bottom-20 right-4 z-20 inline-flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-fg)] shadow-lg shadow-black/20 hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 lg:bottom-6 lg:right-6 lg:h-13 lg:w-13"
+          className="anim-pop fixed bottom-20 right-4 z-30 inline-flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-fg)] shadow-lg shadow-black/20 hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 lg:bottom-6 lg:right-6 lg:h-13 lg:w-13"
         >
           <Plus className="h-6 w-6" aria-hidden="true" />
         </Link>

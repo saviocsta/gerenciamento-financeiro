@@ -245,13 +245,13 @@ export function AppUpdateManager() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="whats-new-title"
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 backdrop-blur-xs sm:items-center sm:p-4"
+          className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-end justify-center p-0 sm:items-center sm:p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget) dismissWhatsNew();
           }}
         >
-          <div className="w-full max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-2xl sm:p-6">
-            <div className="flex items-start justify-between gap-3">
+          <div className="glass-panel anim-sheet flex w-full max-w-lg flex-col overflow-hidden rounded-t-3xl shadow-2xl sm:rounded-2xl">
+            <div className="shrink-0 flex items-start justify-between gap-3 border-b border-[var(--border)] px-5 pb-3.5 pt-4 sm:px-6 sm:pt-5">
               <div className="flex items-start gap-3">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent)]/15 text-[var(--accent)]">
                   <Sparkles className="h-5 w-5" aria-hidden="true" />
@@ -287,19 +287,21 @@ export function AppUpdateManager() {
               </button>
             </div>
 
-            <ul className="mt-4 max-h-72 space-y-2.5 overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-xs text-[var(--fg)] sm:text-sm">
-              {latestRelease.highlights.map((item, idx) => (
-                <li key={idx} className="flex items-start gap-2.5 leading-relaxed">
-                  <CheckCircle2
-                    className="mt-0.5 h-4 w-4 shrink-0 text-[var(--success)]"
-                    aria-hidden="true"
-                  />
-                  <span>{item}</span>
-                </li>
-              ))}
-            </ul>
+            <div className="panel-scroll-body px-5 py-4 sm:px-6">
+              <ul className="space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-xs text-[var(--fg)] sm:text-sm">
+                {latestRelease.highlights.map((item, idx) => (
+                  <li key={idx} className="flex items-start gap-2.5 leading-relaxed">
+                    <CheckCircle2
+                      className="mt-0.5 h-4 w-4 shrink-0 text-[var(--success)]"
+                      aria-hidden="true"
+                    />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
 
-            <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <div className="shrink-0 flex flex-col-reverse gap-2 border-t border-[var(--border)] px-5 py-3.5 sm:flex-row sm:justify-end sm:px-6">
               <Button
                 type="button"
                 onClick={dismissWhatsNew}

@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.webkit.WebBackForwardList;
@@ -72,6 +73,7 @@ public class MainActivity extends BridgeActivity {
         handleIncomingDeepLink(intent);
     }
 
+    @SuppressWarnings("deprecation")
     private void enforceBiometricIfEnabled() {
         SharedPreferences prefs = getSharedPreferences(
             MeuBolsoNativePlugin.SECURITY_PREFS,
@@ -83,13 +85,8 @@ public class MainActivity extends BridgeActivity {
             return;
         }
 
-        BiometricManager bm = BiometricManager.from(this);
-        int canAuth = bm.canAuthenticate(
-            BiometricManager.Authenticators.BIOMETRIC_WEAK |
-            BiometricManager.Authenticators.DEVICE_CREDENTIAL
-        );
-        if (canAuth != BiometricManager.BIOMETRIC_SUCCESS) {
-            // Aparelho não possui biometria/PIN configurado — não trava o usuário
+        if (!MeuBolsoNativePlugin.isDeviceAuthenticationAvailable(this)) {
+            // Aparelho não possui biometria nem bloqueio de tela configurado — não trava o usuário
             setWebViewVisible(true);
             return;
         }
@@ -97,39 +94,50 @@ public class MainActivity extends BridgeActivity {
         setWebViewVisible(false);
         biometricPromptInFlight = true;
 
-        Executor executor = ContextCompat.getMainExecutor(this);
-        BiometricPrompt prompt = new BiometricPrompt(
-            this,
-            executor,
-            new BiometricPrompt.AuthenticationCallback() {
-                @Override
-                public void onAuthenticationSucceeded(@NonNull BiometricPrompt.AuthenticationResult result) {
-                    super.onAuthenticationSucceeded(result);
-                    biometricPromptInFlight = false;
-                    biometricUnlockedThisSession = true;
-                    setWebViewVisible(true);
-                }
+        try {
+            Executor executor = ContextCompat.getMainExecutor(this);
+            BiometricPrompt prompt = new BiometricPrompt(
+                this,
+                executor,
+                new BiometricPrompt.AuthenticationCallback() {
+                    @Override
+                    public void onAuthenticationSucceeded(@NonNull BiometricPrompt.AuthenticationResult result) {
+                        super.onAuthenticationSucceeded(result);
+                        biometricPromptInFlight = false;
+                        biometricUnlockedThisSession = true;
+                        setWebViewVisible(true);
+                    }
 
-                @Override
-                public void onAuthenticationError(int errorCode, @NonNull CharSequence errString) {
-                    super.onAuthenticationError(errorCode, errString);
-                    biometricPromptInFlight = false;
-                    // Se o usuário cancelar, fecha a tela para proteger os dados
-                    finish();
+                    @Override
+                    public void onAuthenticationError(int errorCode, @NonNull CharSequence errString) {
+                        super.onAuthenticationError(errorCode, errString);
+                        biometricPromptInFlight = false;
+                        // Se o usuário cancelar, fecha a tela para proteger os dados
+                        finish();
+                    }
                 }
+            );
+
+            BiometricPrompt.PromptInfo.Builder builder = new BiometricPrompt.PromptInfo.Builder()
+                .setTitle("Desbloquear Meu Bolso")
+                .setSubtitle("Confirme sua identidade para acessar suas finanças");
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                builder.setAllowedAuthenticators(
+                    BiometricManager.Authenticators.BIOMETRIC_WEAK |
+                    BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                );
+            } else {
+                // No Android 9 e 10 (API 28-29), combinar BIOMETRIC_WEAK | DEVICE_CREDENTIAL
+                // lança IllegalArgumentException; setDeviceCredentialAllowed(true) suporta ambos.
+                builder.setDeviceCredentialAllowed(true);
             }
-        );
 
-        BiometricPrompt.PromptInfo promptInfo = new BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Desbloquear Meu Bolso")
-            .setSubtitle("Confirme sua identidade para acessar suas finanças")
-            .setAllowedAuthenticators(
-                BiometricManager.Authenticators.BIOMETRIC_WEAK |
-                BiometricManager.Authenticators.DEVICE_CREDENTIAL
-            )
-            .build();
-
-        prompt.authenticate(promptInfo);
+            prompt.authenticate(builder.build());
+        } catch (Exception e) {
+            biometricPromptInFlight = false;
+            setWebViewVisible(true);
+        }
     }
 
     private boolean canSafelyGoBack(WebView webView) {
