@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ReportsImportExport } from "@/components/reports/reports-import-export";
+import { todayIsoInSaoPaulo } from "@/lib/finance/dates";
 import { getPlanFinancialData } from "@/lib/supabase/etapa3-queries";
 import { getUserPlansContext } from "@/lib/supabase/plans-queries";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -50,8 +51,12 @@ export default async function RelatoriosPage() {
   return (
     <ReportsImportExport
       plan={context.activePlan}
+      todayIso={todayIsoInSaoPaulo()}
       categories={financial.categories}
       transactions={financial.transactions}
+      paySchedules={financial.paySchedules}
+      payEvents={financial.payEvents}
+      holidays={financial.holidays}
       importBatches={batches ?? []}
     />
   );

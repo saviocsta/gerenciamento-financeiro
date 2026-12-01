@@ -4,11 +4,14 @@ import {
   ArrowLeft,
   Banknote,
   CheckCircle2,
+  CheckSquare,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Circle,
+  CopyPlus,
   CreditCard,
+  ListChecks,
   Pencil,
   Plus,
   Redo2,
@@ -16,6 +19,7 @@ import {
   RotateCcw,
   Search,
   SlidersHorizontal,
+  Sparkles,
   Star,
   Trash2,
   Undo2,
@@ -30,11 +34,16 @@ import {
   useState,
   useTransition,
 } from "react";
+import { PageHeader } from "@/components/layout/page-header";
+import { usePrivacy } from "@/components/privacy/privacy-provider";
+import { EmptyState } from "@/components/ui/empty-state";
+import { CategoryBadge, CategoryIcon } from "@/lib/finance/category-icons";
 import {
   addYearMonths,
   calculatePreviousMonthsCarryoverCents,
   parseYearMonth,
 } from "@/lib/finance/forecast";
+import { suggestCategoryLocally } from "@/lib/finance/monthly-summary";
 import { buildEffectivePayEvents } from "@/lib/finance/pay-cycles";
 import { mapPayScheduleRowToResolved } from "@/lib/supabase/pay-schedule-mapper";
 import type { ActionResult } from "@/app/actions/auth";
@@ -80,6 +89,9 @@ interface TransactionsManagerProps {
   initialBalanceCents?: number;
   initialBalanceDate?: string;
   todayIso: string;
+  initialMonth?: string;
+  initialCategoryId?: string;
+  openNewOnMount?: boolean;
   categories: CategoryRow[];
   creditCards: CreditCardRow[];
   transactions: TransactionRow[];
@@ -102,6 +114,9 @@ export function TransactionsManager({
   initialBalanceCents = 0,
   initialBalanceDate,
   todayIso,
+  initialMonth,
+  initialCategoryId,
+  openNewOnMount = false,
   categories,
   creditCards,
   transactions,
@@ -112,19 +127,28 @@ export function TransactionsManager({
   canUndo,
   canRedo,
 }: TransactionsManagerProps) {
+  const { formatMoney } = usePrivacy();
   const [view, setView] = useState<"active" | "trash">("active");
-  const [monthFilter, setMonthFilter] = useState<string>(todayIso.slice(0, 7));
+  const [monthFilter, setMonthFilter] = useState<string>(
+    initialMonth ?? todayIso.slice(0, 7),
+  );
   const [searchQuery, setSearchQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<"all" | TransactionRow["type"]>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "paid" | "pending">("all");
-  const [categoryFilter, setCategoryFilter] = useState<string>("all");
+  const [categoryFilter, setCategoryFilter] = useState<string>(
+    initialCategoryId ?? "all",
+  );
   const [mandatoryOnly, setMandatoryOnly] = useState(false);
 
+  const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkCategoryId, setBulkCategoryId] = useState("");
 
-  const [showModal, setShowModal] = useState(false);
+  const [showModal, setShowModal] = useState(openNewOnMount);
   const [editingTx, setEditingTx] = useState<TransactionRow | null>(null);
+  const [repeatingTx, setRepeatingTx] = useState<TransactionRow | null>(null);
+  const [modalDescDraft, setModalDescDraft] = useState("");
+  const [modalCategoryId, setModalCategoryId] = useState("");
   const [editSeriesScope, setEditSeriesScope] = useState<
     "single" | "this_and_following" | "all"
   >("single");
@@ -142,10 +166,73 @@ export function TransactionsManager({
   const [feedback, setFeedback] = useState<{
     variant: "success" | "error";
     text: string;
+    canUndoToast?: boolean;
   } | null>(null);
   const [isMutating, startMutation] = useTransition();
   const [focusedIndex, setFocusedIndex] = useState<number>(-1);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const touchGestureRef = useRef<{
+    x: number;
+    y: number;
+    txId: string | null;
+    groupKey: string;
+    longPressed: boolean;
+  } | null>(null);
+
+  const showCheckboxes = selectionMode || selectedIds.length > 0;
+
+  // Sugestão local de categoria (sem IA paga) baseada nas descrições anteriores
+  const localCatSuggestion = useMemo(() => {
+    if (!showModal || editingTx || modalCategoryId) return null;
+    return suggestCategoryLocally({
+      description: modalDescDraft,
+      type: txType,
+      history: transactions.map((t) => ({
+        description: t.description,
+        categoryId: t.category_id,
+        type: t.type,
+      })),
+      categories: categories.map((c) => ({
+        id: c.id,
+        name: c.name,
+        kind: c.kind,
+      })),
+    });
+  }, [showModal, editingTx, modalCategoryId, modalDescDraft, txType, transactions, categories]);
+
+  function openNewTransactionModal() {
+    setEditingTx(null);
+    setRepeatingTx(null);
+    setTxType("expense");
+    setModalDescDraft("");
+    setModalCategoryId("");
+    setIsCltPayrollLoan(false);
+    setIsRecurring(false);
+    setShowModal(true);
+  }
+
+  function openEditTransactionModal(tx: TransactionRow) {
+    setEditingTx(tx);
+    setRepeatingTx(null);
+    setTxType(tx.type);
+    setModalDescDraft(tx.description);
+    setModalCategoryId(tx.category_id ?? "");
+    setIsCltPayrollLoan(Boolean(tx.is_clt_payroll_loan));
+    setIsRecurring(false);
+    setShowModal(true);
+  }
+
+  function openRepeatTransactionModal(tx: TransactionRow) {
+    setEditingTx(null);
+    setRepeatingTx(tx);
+    setTxType(tx.type);
+    setModalDescDraft(tx.description);
+    setModalCategoryId(tx.category_id ?? "");
+    setIsCltPayrollLoan(Boolean(tx.is_clt_payroll_loan));
+    setIsRecurring(false);
+    setShowModal(true);
+  }
 
   const [, saveAction, isSaving] = useActionState<
     ActionResult | null,
@@ -170,6 +257,7 @@ export function TransactionsManager({
     if (res.ok) {
       setShowModal(false);
       setEditingTx(null);
+      setRepeatingTx(null);
       setEditSeriesScope("single");
       setIsRecurring(false);
     }
@@ -628,91 +716,97 @@ export function TransactionsManager({
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      {/* CABEÇALHO COMPACTO COM ÍCONE DA LIXEIRA NO TOPO */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--accent)]">
-            Contas do mês, despesas e entradas
-          </p>
-          <h1 className="mt-0.5 text-xl font-bold tracking-tight text-[var(--fg)] sm:text-2xl">
-            Gastos e Entradas
-          </h1>
-        </div>
+      <PageHeader
+        title="Gastos e Entradas"
+        actions={
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isMutating || !canUndo}
+              onClick={() => runAction(() => undoLastTransactionAction(planId))}
+              className="min-h-10 px-2.5 text-xs sm:px-3"
+              title="Desfazer última alteração"
+              aria-label="Desfazer última alteração"
+            >
+              <Undo2 className="h-4 w-4" aria-hidden="true" />
+              <span className="hidden sm:inline">Desfazer</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isMutating || !canRedo}
+              onClick={() => runAction(() => redoLastTransactionAction(planId))}
+              className="min-h-10 px-2.5 text-xs sm:px-3"
+              title="Refazer alteração"
+              aria-label="Refazer alteração"
+            >
+              <Redo2 className="h-4 w-4" aria-hidden="true" />
+              <span className="hidden sm:inline">Refazer</span>
+            </Button>
+            <button
+              type="button"
+              onClick={() =>
+                setView((prev) => (prev === "trash" ? "active" : "trash"))
+              }
+              aria-label={
+                view === "trash"
+                  ? "Voltar aos lançamentos"
+                  : `Abrir lixeira (${trashedTransactions.length})`
+              }
+              aria-pressed={view === "trash"}
+              title={
+                view === "trash"
+                  ? "Voltar aos lançamentos"
+                  : `Lixeira (${trashedTransactions.length})`
+              }
+              className={`relative inline-flex h-10 w-10 items-center justify-center rounded-xl border transition-colors ${
+                view === "trash"
+                  ? "border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]"
+                  : "border-[var(--border)] bg-[var(--surface)] text-[var(--fg-muted)] hover:border-[var(--fg-muted)] hover:text-[var(--fg)]"
+              }`}
+            >
+              <Trash2 className="h-4 w-4" aria-hidden="true" />
+              {trashedTransactions.length > 0 && (
+                <span className="absolute -right-1 -top-1 inline-flex min-h-4 min-w-4 items-center justify-center rounded-full bg-[var(--danger)] px-1 text-[10px] font-bold leading-none text-white tabular-nums">
+                  {trashedTransactions.length > 99
+                    ? "99+"
+                    : trashedTransactions.length}
+                </span>
+              )}
+            </button>
+            <Button
+              type="button"
+              onClick={openNewTransactionModal}
+              className="min-h-10 px-3 text-xs sm:px-4 sm:text-sm"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span className="sm:hidden">Novo</span>
+              <span className="hidden sm:inline">Novo lançamento</span>
+            </Button>
+          </div>
+        }
+      />
 
-        <div className="flex items-center gap-1.5 sm:gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={isMutating || !canUndo}
-            onClick={() => runAction(() => undoLastTransactionAction(planId))}
-            className="min-h-10 px-2.5 text-xs sm:px-3"
-            title="Desfazer última alteração"
-            aria-label="Desfazer última alteração"
-          >
-            <Undo2 className="h-4 w-4" aria-hidden="true" />
-            <span className="hidden sm:inline">Desfazer</span>
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={isMutating || !canRedo}
-            onClick={() => runAction(() => redoLastTransactionAction(planId))}
-            className="min-h-10 px-2.5 text-xs sm:px-3"
-            title="Refazer alteração"
-            aria-label="Refazer alteração"
-          >
-            <Redo2 className="h-4 w-4" aria-hidden="true" />
-            <span className="hidden sm:inline">Refazer</span>
-          </Button>
-          <button
-            type="button"
-            onClick={() =>
-              setView((prev) => (prev === "trash" ? "active" : "trash"))
-            }
-            aria-label={
-              view === "trash"
-                ? "Voltar aos lançamentos"
-                : `Abrir lixeira (${trashedTransactions.length})`
-            }
-            aria-pressed={view === "trash"}
-            title={
-              view === "trash"
-                ? "Voltar aos lançamentos"
-                : `Lixeira (${trashedTransactions.length})`
-            }
-            className={`relative inline-flex h-10 w-10 items-center justify-center rounded-xl border transition-colors ${
-              view === "trash"
-                ? "border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]"
-                : "border-[var(--border)] bg-[var(--surface)] text-[var(--fg-muted)] hover:border-[var(--fg-muted)] hover:text-[var(--fg)]"
-            }`}
-          >
-            <Trash2 className="h-4 w-4" aria-hidden="true" />
-            {trashedTransactions.length > 0 && (
-              <span className="absolute -right-1 -top-1 inline-flex min-h-4 min-w-4 items-center justify-center rounded-full bg-[var(--danger)] px-1 text-[10px] font-bold leading-none text-white tabular-nums">
-                {trashedTransactions.length > 99
-                  ? "99+"
-                  : trashedTransactions.length}
-              </span>
-            )}
-          </button>
-          <Button
-            type="button"
-            onClick={() => {
-              setEditingTx(null);
-              setTxType("expense");
-              setIsRecurring(false);
-              setShowModal(true);
-            }}
-            className="min-h-10 px-3 text-xs sm:px-4 sm:text-sm"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            <span className="sm:hidden">Novo</span>
-            <span className="hidden sm:inline">Novo lançamento</span>
-          </Button>
+      {feedback && (
+        <div className="anim-fade flex items-center justify-between gap-2">
+          <div className="flex-1">
+            <Alert variant={feedback.variant}>{feedback.text}</Alert>
+          </div>
+          {feedback.canUndoToast && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isMutating}
+              onClick={() => runAction(() => undoLastTransactionAction(planId))}
+              className="min-h-10 shrink-0 px-3 text-xs"
+            >
+              <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
+              Desfazer
+            </Button>
+          )}
         </div>
-      </div>
-
-      {feedback && <Alert variant={feedback.variant}>{feedback.text}</Alert>}
+      )}
 
       {view === "active" ? (
         <>
@@ -927,7 +1021,7 @@ export function TransactionsManager({
                       : "text-[var(--fg)]"
                   }`}
                 >
-                  {formatCentsToBrl(effectiveNetCents)}
+                  {formatMoney(effectiveNetCents)}
                 </p>
               </div>
 
@@ -946,8 +1040,8 @@ export function TransactionsManager({
 
             {includePreviousBalance && monthFilter ? (
               <p className="mt-1 text-[11px] tabular-nums text-[var(--fg-muted)]">
-                Mês anterior: {formatCentsToBrl(previousMonthCarryCents)} · Este
-                mês: {formatCentsToBrl(totals.net)}
+                Mês anterior: {formatMoney(previousMonthCarryCents)} · Este mês:{" "}
+                {formatMoney(totals.net)}
               </p>
             ) : effectiveNetCents < 0 ? (
               <p className="mt-1 text-[11px] font-medium text-[var(--danger)]">
@@ -969,7 +1063,7 @@ export function TransactionsManager({
                   />
                 </span>
                 <span className="mt-0.5 block text-sm font-bold tabular-nums text-[var(--success)] sm:text-base">
-                  +{formatCentsToBrl(totals.income)}
+                  {formatMoney(totals.income, { prefix: "+" })}
                 </span>
               </button>
 
@@ -978,11 +1072,11 @@ export function TransactionsManager({
                   Saídas
                 </span>
                 <span className="mt-0.5 block text-sm font-bold tabular-nums text-[var(--danger)] sm:text-base">
-                  -{formatCentsToBrl(totals.expense)}
+                  {formatMoney(totals.expense, { prefix: "-" })}
                 </span>
                 {totals.payrollLoanTotal > 0 && (
                   <span className="mt-0.5 block text-[10px] tabular-nums text-[var(--fg-muted)]">
-                    +{formatCentsToBrl(totals.payrollLoanTotal)} folha
+                    {formatMoney(totals.payrollLoanTotal, { prefix: "+" })} folha
                   </span>
                 )}
               </div>
@@ -992,7 +1086,7 @@ export function TransactionsManager({
                   Guardado
                 </span>
                 <span className="mt-0.5 block text-sm font-bold tabular-nums text-[var(--accent)] sm:text-base">
-                  {formatCentsToBrl(totals.savings)}
+                  {formatMoney(totals.savings)}
                 </span>
               </div>
             </div>
@@ -1073,36 +1167,71 @@ export function TransactionsManager({
             </div>
           )}
 
-          {/* LISTA DE LANÇAMENTOS (ACORDEÃO EXPANSÍVEL) */}
+          {/* LISTA DE LANÇAMENTOS (ACORDEÃO EXPANSÍVEL + LONG-PRESS + GESTOS) */}
           {filteredTransactions.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-10 text-center">
-              <p className="text-sm font-semibold text-[var(--fg)]">
-                Nenhum lançamento encontrado para os filtros atuais
-              </p>
-              <p className="mt-1 text-xs text-[var(--fg-muted)]">
-                Adicione um novo lançamento único ou recorrente para acompanhar
-                suas finanças em tempo real.
-              </p>
-            </div>
+            <EmptyState
+              icon={ListChecks}
+              title="Nenhum lançamento encontrado"
+              description="Adicione um lançamento ou ajuste os filtros para ver suas movimentações neste período."
+              action={
+                <Button
+                  type="button"
+                  onClick={openNewTransactionModal}
+                  className="text-xs"
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  Novo lançamento
+                </Button>
+              }
+            />
           ) : (
             <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg)] px-4 py-2.5 text-xs text-[var(--fg-muted)]">
-                <label className="flex cursor-pointer items-center gap-2 font-medium">
-                  <input
-                    type="checkbox"
-                    checked={
-                      filteredTransactions.length > 0 &&
-                      selectedIds.length === filteredTransactions.length
-                    }
-                    onChange={toggleSelectAll}
-                    className="h-4 w-4 rounded accent-[var(--accent)]"
-                  />
-                  Selecionar todos ({filteredTransactions.length})
-                </label>
+                {showCheckboxes ? (
+                  <div className="flex items-center gap-3">
+                    <label className="flex cursor-pointer items-center gap-2 font-medium text-[var(--fg)]">
+                      <input
+                        type="checkbox"
+                        checked={
+                          filteredTransactions.length > 0 &&
+                          selectedIds.length === filteredTransactions.length
+                        }
+                        onChange={toggleSelectAll}
+                        className="h-4 w-4 rounded accent-[var(--accent)]"
+                      />
+                      Selecionar todos ({filteredTransactions.length})
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectionMode(false);
+                        setSelectedIds([]);
+                      }}
+                      className="font-semibold text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                    >
+                      Concluir
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2.5">
+                    <span className="font-medium">
+                      {filteredTransactions.length}{" "}
+                      {filteredTransactions.length === 1 ? "item" : "itens"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectionMode(true)}
+                      className="hidden items-center gap-1 rounded-lg px-2 py-0.5 font-semibold text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)] sm:inline-flex"
+                    >
+                      <CheckSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                      Selecionar
+                    </button>
+                  </div>
+                )}
 
                 <div className="flex items-center gap-3">
-                  <span className="hidden sm:inline">
-                    Clique em qualquer item para abrir os detalhes e datas
+                  <span className="hidden md:inline text-[11px]">
+                    Segure no celular para selecionar · Deslize para pagar ou excluir
                   </span>
                   <button
                     type="button"
@@ -1142,26 +1271,134 @@ export function TransactionsManager({
                     }
                   }
 
+                  function handleRowTouchStart(e: React.TouchEvent) {
+                    const touch = e.touches[0];
+                    if (!touch) return;
+                    if (longPressTimerRef.current) {
+                      window.clearTimeout(longPressTimerRef.current);
+                    }
+                    touchGestureRef.current = {
+                      x: touch.clientX,
+                      y: touch.clientY,
+                      txId: group.isGroup ? null : primary.id,
+                      groupKey: group.key,
+                      longPressed: false,
+                    };
+                    longPressTimerRef.current = window.setTimeout(() => {
+                      if (touchGestureRef.current?.groupKey === group.key) {
+                        touchGestureRef.current.longPressed = true;
+                        setSelectionMode(true);
+                        toggleGroupSelect();
+                      }
+                    }, 420);
+                  }
+
+                  function handleRowTouchMove(e: React.TouchEvent) {
+                    const touch = e.touches[0];
+                    const state = touchGestureRef.current;
+                    if (!touch || !state) return;
+                    if (
+                      Math.abs(touch.clientX - state.x) > 14 ||
+                      Math.abs(touch.clientY - state.y) > 14
+                    ) {
+                      if (longPressTimerRef.current) {
+                        window.clearTimeout(longPressTimerRef.current);
+                        longPressTimerRef.current = null;
+                      }
+                    }
+                  }
+
+                  function handleRowTouchEnd(e: React.TouchEvent) {
+                    if (longPressTimerRef.current) {
+                      window.clearTimeout(longPressTimerRef.current);
+                      longPressTimerRef.current = null;
+                    }
+                    const state = touchGestureRef.current;
+                    touchGestureRef.current = null;
+                    const touch = e.changedTouches[0];
+                    if (!state || !touch || state.longPressed || group.isGroup) {
+                      return;
+                    }
+                    const dx = touch.clientX - state.x;
+                    const dy = Math.abs(touch.clientY - state.y);
+                    if (Math.abs(dx) >= 72 && dy < 44 && !isMutating) {
+                      if (dx > 0) {
+                        // Deslizar para direita -> alternar pago/pendente com Desfazer
+                        startMutation(async () => {
+                          const res = await toggleTransactionStatusAction(
+                            planId,
+                            primary.id,
+                          );
+                          if (res.message) {
+                            setFeedback({
+                              variant: res.ok ? "success" : "error",
+                              text: res.message,
+                              canUndoToast: res.ok,
+                            });
+                          }
+                        });
+                      } else {
+                        // Deslizar para esquerda -> mover para lixeira com Desfazer
+                        if (primary.recurrence_id) {
+                          setDeletingSeriesTx(primary);
+                        } else {
+                          startMutation(async () => {
+                            const res = await softDeleteTransactionAction(
+                              planId,
+                              primary.id,
+                            );
+                            if (res.message) {
+                              setFeedback({
+                                variant: res.ok ? "success" : "error",
+                                text: res.message,
+                                canUndoToast: res.ok,
+                              });
+                            }
+                          });
+                        }
+                      }
+                    }
+                  }
+
                   return (
                     <li key={group.key} className="bg-[var(--surface)]">
                       {/* CABEÇALHO COMPACTO DO GASTO/ENTRADA (CLIQUE ABRE PARA BAIXO) */}
-                      <div className="flex items-center gap-2.5 px-4 py-3.5 transition-colors hover:bg-[var(--bg)]/60">
-                        <input
-                          type="checkbox"
-                          checked={groupAllSelected}
-                          onChange={toggleGroupSelect}
-                          aria-label={`Selecionar ${primary.description}`}
-                          className="h-4 w-4 shrink-0 rounded accent-[var(--accent)]"
-                        />
+                      <div
+                        onTouchStart={handleRowTouchStart}
+                        onTouchMove={handleRowTouchMove}
+                        onTouchEnd={handleRowTouchEnd}
+                        className={`flex items-center gap-2.5 px-3.5 py-3 transition-colors hover:bg-[var(--bg)]/60 sm:px-4 ${
+                          groupAllSelected ? "bg-[var(--accent)]/8" : ""
+                        }`}
+                      >
+                        {showCheckboxes && (
+                          <input
+                            type="checkbox"
+                            checked={groupAllSelected}
+                            onChange={toggleGroupSelect}
+                            aria-label={`Selecionar ${primary.description}`}
+                            className="anim-fade h-4 w-4 shrink-0 rounded accent-[var(--accent)]"
+                          />
+                        )}
 
                         {!group.isGroup && (
                           <button
                             type="button"
                             disabled={isMutating}
                             onClick={() =>
-                              runAction(() =>
-                                toggleTransactionStatusAction(planId, primary.id),
-                              )
+                              startMutation(async () => {
+                                const res = await toggleTransactionStatusAction(
+                                  planId,
+                                  primary.id,
+                                );
+                                if (res.message) {
+                                  setFeedback({
+                                    variant: res.ok ? "success" : "error",
+                                    text: res.message,
+                                    canUndoToast: res.ok,
+                                  });
+                                }
+                              })
                             }
                             aria-label={
                               primary.status === "paid"
@@ -1181,45 +1418,66 @@ export function TransactionsManager({
                         <button
                           type="button"
                           aria-expanded={isOpen}
-                          onClick={() => toggleExpandGroup(group.key)}
-                          className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left"
+                          onClick={() => {
+                            if (showCheckboxes) {
+                              toggleGroupSelect();
+                            } else {
+                              toggleExpandGroup(group.key);
+                            }
+                          }}
+                          className="flex min-w-0 flex-1 items-center justify-between gap-2.5 text-left"
                         >
                           <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1">
                               <span className="truncate text-sm font-bold text-[var(--fg)]">
                                 {primary.description}
                               </span>
                               {primary.is_mandatory && (
-                                <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-300">
-                                  <Star className="h-2.5 w-2.5" aria-hidden="true" />
-                                  Obrigatório
-                                </span>
+                                <Star
+                                  className="h-3 w-3 shrink-0 fill-amber-500 text-amber-500"
+                                  aria-label="Obrigatório"
+                                />
                               )}
                               {primary.is_clt_payroll_loan && (
-                                <span className="inline-flex items-center rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold text-sky-600 dark:text-sky-300">
-                                  Empréstimo CLT (folha)
+                                <span className="rounded-full bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-600 dark:text-sky-300">
+                                  Folha CLT
                                 </span>
                               )}
                               {group.isGroup ? (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)]/15 px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
+                                <span className="inline-flex items-center gap-0.5 rounded-full bg-[var(--accent)]/15 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-[var(--accent)]">
                                   <Repeat className="h-2.5 w-2.5" aria-hidden="true" />
-                                  {group.items.length} parcelas/meses · {group.paidCount}/{group.items.length} pagas
+                                  {group.paidCount}/{group.items.length}
                                 </span>
                               ) : primary.installment_number && primary.installment_total ? (
-                                <span className="inline-flex items-center rounded-full bg-[var(--accent)]/15 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-[var(--accent)]">
+                                <span className="rounded-full bg-[var(--accent)]/15 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-[var(--accent)]">
                                   {primary.installment_number}/{primary.installment_total}
                                 </span>
                               ) : null}
                             </div>
 
-                            <p className="mt-0.5 text-xs tabular-nums text-[var(--fg-muted)]">
-                              {group.isGroup
-                                ? `${formatIsoDateBr(primary.date)} até ${formatIsoDateBr(group.last.date)} · ${formatCentsToBrl(primary.amount_cents)}/mês${card ? ` · ${card.name}` : ""}`
-                                : `${formatIsoDateBr(primary.date)}${category ? ` · ${category.name}` : ""}${card ? ` · ${card.name}` : ""} · ${primary.status === "paid" ? "Pago" : "Pendente"}`}
-                            </p>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums text-[var(--fg-muted)]">
+                              <span>
+                                {group.isGroup
+                                  ? `${formatIsoDateBr(primary.date).slice(0, 5)}–${formatIsoDateBr(group.last.date).slice(0, 5)}`
+                                  : formatIsoDateBr(primary.date).slice(0, 5)}
+                              </span>
+                              {category && (
+                                <CategoryBadge
+                                  name={category.name}
+                                  icon={category.icon}
+                                  color={category.color}
+                                  compact
+                                />
+                              )}
+                              {card && (
+                                <span className="truncate max-w-[90px] text-[10px] font-medium text-[var(--accent)]">
+                                  {card.name}
+                                </span>
+                              )}
+                            </div>
                           </div>
 
-                          <div className="flex shrink-0 items-center gap-2.5">
+                          <div className="flex shrink-0 items-center gap-2">
                             <div className="text-right">
                               <span
                                 className={`block text-sm font-extrabold tabular-nums sm:text-base ${
@@ -1230,16 +1488,19 @@ export function TransactionsManager({
                                       : "text-[var(--danger)]"
                                 }`}
                               >
-                                {primary.type === "income" ? "+" : "-"}
-                                {formatCentsToBrl(
+                                {formatMoney(
                                   group.isGroup
                                     ? group.totalCents
                                     : primary.amount_cents,
+                                  {
+                                    prefix:
+                                      primary.type === "income" ? "+" : "-",
+                                  },
                                 )}
                               </span>
                               {group.isGroup && (
                                 <span className="block text-[10px] text-[var(--fg-muted)]">
-                                  Total no filtro
+                                  {group.items.length}x
                                 </span>
                               )}
                             </div>
@@ -1256,7 +1517,7 @@ export function TransactionsManager({
 
                       {/* CONTEÚDO EXPANDIDO PARA BAIXO (DATAS, DETALHES E AÇÕES) */}
                       {isOpen && (
-                        <div className="border-t border-[var(--border)] bg-[var(--bg)]/55 px-4 py-3">
+                        <div className="anim-fade border-t border-[var(--border)] bg-[var(--bg)]/55 px-4 py-3">
                           <ul className="divide-y divide-[var(--border)]">
                             {group.items.map((tx) => {
                               const txCat = tx.category_id
@@ -1273,7 +1534,7 @@ export function TransactionsManager({
                                   className="flex flex-col gap-2.5 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
                                 >
                                   <div className="flex min-w-0 items-start gap-2.5">
-                                    {group.isGroup && (
+                                    {group.isGroup && showCheckboxes && (
                                       <input
                                         type="checkbox"
                                         checked={checked}
@@ -1380,20 +1641,34 @@ export function TransactionsManager({
                                   </div>
 
                                   <div className="flex items-center justify-between gap-2 sm:justify-end">
-                                    <span
-                                      className={`text-sm font-bold tabular-nums ${
-                                        tx.type === "income"
-                                          ? "text-[var(--success)]"
-                                          : tx.type === "savings"
-                                            ? "text-[var(--accent)]"
-                                            : "text-[var(--danger)]"
-                                      }`}
-                                    >
-                                      {tx.type === "income" ? "+" : "-"}
-                                      {formatCentsToBrl(tx.amount_cents)}
-                                    </span>
+                                      <span
+                                        className={`text-sm font-bold tabular-nums ${
+                                          tx.type === "income"
+                                            ? "text-[var(--success)]"
+                                            : tx.type === "savings"
+                                              ? "text-[var(--accent)]"
+                                              : "text-[var(--danger)]"
+                                        }`}
+                                      >
+                                        {formatMoney(tx.amount_cents, {
+                                          prefix:
+                                            tx.type === "income" ? "+" : "-",
+                                        })}
+                                      </span>
 
                                     <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        aria-label={`Repetir ${tx.description}`}
+                                        title="Repetir lançamento"
+                                        onClick={() => openRepeatTransactionModal(tx)}
+                                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--accent)]"
+                                      >
+                                        <CopyPlus
+                                          className="h-4 w-4"
+                                          aria-hidden="true"
+                                        />
+                                      </button>
                                       <button
                                         type="button"
                                         disabled={isMutating}
@@ -1420,15 +1695,7 @@ export function TransactionsManager({
                                       <button
                                         type="button"
                                         aria-label={`Editar ${tx.description}`}
-                                        onClick={() => {
-                                          setEditingTx(tx);
-                                          setTxType(tx.type);
-                                          setIsCltPayrollLoan(
-                                            Boolean(tx.is_clt_payroll_loan),
-                                          );
-                                          setIsRecurring(false);
-                                          setShowModal(true);
-                                        }}
+                                        onClick={() => openEditTransactionModal(tx)}
                                         className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
                                       >
                                         <Pencil
@@ -1444,12 +1711,22 @@ export function TransactionsManager({
                                           if (tx.recurrence_id) {
                                             setDeletingSeriesTx(tx);
                                           } else {
-                                            runAction(() =>
-                                              softDeleteTransactionAction(
-                                                planId,
-                                                tx.id,
-                                              ),
-                                            );
+                                            startMutation(async () => {
+                                              const res =
+                                                await softDeleteTransactionAction(
+                                                  planId,
+                                                  tx.id,
+                                                );
+                                              if (res.message) {
+                                                setFeedback({
+                                                  variant: res.ok
+                                                    ? "success"
+                                                    : "error",
+                                                  text: res.message,
+                                                  canUndoToast: res.ok,
+                                                });
+                                              }
+                                            });
                                           }
                                         }}
                                         className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--danger)] hover:bg-[var(--surface-muted)]"
@@ -1570,12 +1847,12 @@ export function TransactionsManager({
           role="dialog"
           aria-modal="true"
           aria-labelledby="filters-sheet-title"
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+          className="anim-overlay fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowFiltersSheet(false);
           }}
         >
-          <div className="max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-2xl sm:rounded-2xl sm:p-6">
+          <div className="anim-sheet max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-2xl sm:rounded-2xl sm:p-6">
             <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[var(--border)] sm:hidden" />
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
@@ -1663,21 +1940,58 @@ export function TransactionsManager({
                 </div>
               </div>
 
-              {/* Categoria */}
-              <CustomSelect
-                id="filters-sheet-category"
-                label="Categoria"
-                value={categoryFilter}
-                onChange={setCategoryFilter}
-                options={[
-                  { value: "all", label: "Todas as categorias" },
-                  ...categories.map((c) => ({
-                    value: c.id,
-                    label: c.name,
-                    dotColor: c.color,
-                  })),
-                ]}
-              />
+              {/* Categoria (mesmo estilo em botões/chips que Tipo e Status) */}
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-[var(--fg-muted)]">
+                  Categoria
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCategoryFilter("all")}
+                    aria-pressed={categoryFilter === "all"}
+                    className={`min-h-9 rounded-xl border px-3 text-xs font-semibold transition-colors ${
+                      categoryFilter === "all"
+                        ? "border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]"
+                        : "border-[var(--border)] bg-[var(--bg)] text-[var(--fg)] hover:border-[var(--fg-muted)]"
+                    }`}
+                  >
+                    Todas
+                  </button>
+                  {categories.map((cat) => {
+                    const selected = categoryFilter === cat.id;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setCategoryFilter(cat.id)}
+                        aria-pressed={selected}
+                        className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors ${
+                          selected
+                            ? "border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]"
+                            : "border-[var(--border)] bg-[var(--bg)] text-[var(--fg)] hover:border-[var(--fg-muted)]"
+                        }`}
+                      >
+                        <span
+                          className="inline-flex h-4 w-4 items-center justify-center rounded-md"
+                          style={{
+                            backgroundColor: `${cat.color}22`,
+                            color: cat.color,
+                          }}
+                          aria-hidden="true"
+                        >
+                          <CategoryIcon
+                            icon={cat.icon}
+                            name={cat.name}
+                            className="h-3 w-3"
+                          />
+                        </span>
+                        <span>{cat.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
               {/* Apenas obrigatórios */}
               <button
@@ -1744,12 +2058,12 @@ export function TransactionsManager({
           role="dialog"
           aria-modal="true"
           aria-labelledby="income-sheet-title"
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+          className="anim-overlay fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowIncomeSheet(false);
           }}
         >
-          <div className="max-h-[85dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-2xl sm:rounded-2xl sm:p-6">
+          <div className="anim-sheet max-h-[85dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-2xl sm:rounded-2xl sm:p-6">
             <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[var(--border)] sm:hidden" />
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5">
@@ -1867,23 +2181,37 @@ export function TransactionsManager({
         </div>
       )}
 
-      {/* MODAL NOVO / EDITAR LANÇAMENTO */}
+      {/* MODAL NOVO / EDITAR / REPETIR LANÇAMENTO */}
       {showModal && (
         <div
           role="dialog"
           aria-modal="true"
           aria-labelledby="tx-modal-title"
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+          className="anim-overlay fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
         >
-          <div className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-2xl sm:rounded-2xl">
+          <div className="anim-sheet max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-2xl sm:rounded-2xl">
             <div className="mb-4 flex items-center justify-between">
-              <h2 id="tx-modal-title" className="text-lg font-bold text-[var(--fg)]">
-                {editingTx ? "Editar lançamento" : "Novo lançamento"}
-              </h2>
+              <div>
+                <h2 id="tx-modal-title" className="text-lg font-bold text-[var(--fg)]">
+                  {editingTx
+                    ? "Editar lançamento"
+                    : repeatingTx
+                      ? "Repetir lançamento"
+                      : "Novo lançamento"}
+                </h2>
+                {repeatingTx && (
+                  <p className="text-xs text-[var(--fg-muted)]">
+                    Confira data e valor antes de salvar.
+                  </p>
+                )}
+              </div>
               <button
                 type="button"
                 aria-label="Fechar"
-                onClick={() => setShowModal(false)}
+                onClick={() => {
+                  setShowModal(false);
+                  setRepeatingTx(null);
+                }}
                 className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
               >
                 <X className="h-5 w-5" />
@@ -1939,26 +2267,50 @@ export function TransactionsManager({
                 </div>
               )}
 
-              <Input
-                name="description"
-                label="Descrição"
-                defaultValue={editingTx?.description ?? ""}
-                placeholder="Ex.: Supermercado, Aluguel, Freela"
-                required
-              />
+              <div className="space-y-2">
+                <Input
+                  name="description"
+                  label="Descrição"
+                  value={modalDescDraft}
+                  onChange={(e) => setModalDescDraft(e.target.value)}
+                  placeholder="Ex.: Supermercado, Aluguel, Freela"
+                  required
+                />
+                {localCatSuggestion && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setModalCategoryId(localCatSuggestion.categoryId)
+                    }
+                    className="anim-fade inline-flex items-center gap-1.5 rounded-full border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-3 py-1 text-[11px] font-semibold text-[var(--accent)] hover:bg-[var(--accent)]/15"
+                  >
+                    <Sparkles className="h-3 w-3" aria-hidden="true" />
+                    <span>
+                      Sugestão:{" "}
+                      <strong>{localCatSuggestion.categoryName}</strong> (toque
+                      para usar)
+                    </span>
+                  </button>
+                )}
+              </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <Input
+                  key={`tx-amt-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
                   name="amount"
                   label="Valor (R$)"
                   defaultValue={
-                    editingTx ? centsToInput(editingTx.amount_cents) : ""
+                    editingTx
+                      ? centsToInput(editingTx.amount_cents)
+                      : repeatingTx
+                        ? centsToInput(repeatingTx.amount_cents)
+                        : ""
                   }
                   placeholder="150,00"
                   required
                 />
                 <DatePicker
-                  key={`tx-date-${editingTx?.id ?? "new"}`}
+                  key={`tx-date-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
                   name="date"
                   defaultValue={editingTx?.date ?? todayIso}
                   label="Data"
@@ -1969,11 +2321,12 @@ export function TransactionsManager({
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <CustomSelect
-                  key={`tx-cat-${editingTx?.id ?? "new"}`}
+                  key={`tx-cat-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
                   id="tx-category"
                   name="categoryId"
                   label="Categoria"
-                  defaultValue={editingTx?.category_id ?? ""}
+                  value={modalCategoryId}
+                  onChange={setModalCategoryId}
                   options={[
                     { value: "", label: "Sem categoria" },
                     ...categories.map((c) => ({
@@ -1985,7 +2338,7 @@ export function TransactionsManager({
                 />
 
                 <CustomSelect
-                  key={`tx-status-${editingTx?.id ?? "new"}`}
+                  key={`tx-status-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
                   id="tx-status"
                   name="status"
                   label="Status"
@@ -2000,11 +2353,15 @@ export function TransactionsManager({
 
               {txType === "expense" && creditCards.length > 0 && (
                 <CustomSelect
-                  key={`tx-card-${editingTx?.id ?? "new"}`}
+                  key={`tx-card-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
                   id="tx-card"
                   name="creditCardId"
                   label="Cartão de crédito (opcional)"
-                  defaultValue={editingTx?.credit_card_id ?? ""}
+                  defaultValue={
+                    editingTx?.credit_card_id ??
+                    repeatingTx?.credit_card_id ??
+                    ""
+                  }
                   options={[
                     { value: "", label: "Conta / Dinheiro / Pix" },
                     ...creditCards.map((card) => ({
@@ -2017,18 +2374,24 @@ export function TransactionsManager({
               )}
 
               <Input
+                key={`tx-notes-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
                 name="notes"
                 label="Observação (opcional)"
-                defaultValue={editingTx?.notes ?? ""}
+                defaultValue={editingTx?.notes ?? repeatingTx?.notes ?? ""}
                 placeholder="Detalhes adicionais"
               />
 
               <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-xs">
                 <label className="flex cursor-pointer items-center gap-2.5">
                   <input
+                    key={`tx-mand-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
                     type="checkbox"
                     name="isMandatory"
-                    defaultChecked={editingTx?.is_mandatory ?? false}
+                    defaultChecked={
+                      editingTx?.is_mandatory ??
+                      repeatingTx?.is_mandatory ??
+                      false
+                    }
                     className="h-4 w-4 rounded accent-[var(--accent)]"
                   />
                   <span>Marcar como gasto/compromisso obrigatório</span>

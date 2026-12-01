@@ -2,11 +2,16 @@
 
 import {
   AlertTriangle,
+  ArrowDownRight,
+  ArrowUpRight,
   BarChart3,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Download,
   FileSpreadsheet,
   FileText,
+  PieChart as PieChartIcon,
   RotateCcw,
   Upload,
 } from "lucide-react";
@@ -30,10 +35,17 @@ import {
   parseImportFileAction,
   undoImportBatchAction,
 } from "@/app/actions/imports";
+import { PageHeader } from "@/components/layout/page-header";
+import { usePrivacy } from "@/components/privacy/privacy-provider";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { CategoryIcon } from "@/lib/finance/category-icons";
 import { formatIsoDateBr } from "@/lib/finance/dates";
-import { formatCentsToBrl, parseBrlToCents, sumCents } from "@/lib/finance/money";
+import { addYearMonths } from "@/lib/finance/forecast";
+import { parseBrlToCents, sumCents } from "@/lib/finance/money";
+import { calculateMonthlySummary } from "@/lib/finance/monthly-summary";
+import { mapPayScheduleRowToResolved } from "@/lib/supabase/pay-schedule-mapper";
 import {
   buildCandidatesFromGrid,
   type ColumnMapping,
@@ -45,15 +57,22 @@ import {
 } from "@/lib/import-export/parse";
 import type {
   CategoryRow,
+  HolidayRow,
   ImportBatchRow,
+  PayEventRow,
+  PayScheduleRow,
   PlanRow,
   TransactionRow,
 } from "@/lib/supabase/types";
 
 interface ReportsImportExportProps {
   plan: PlanRow;
+  todayIso: string;
   categories: CategoryRow[];
   transactions: TransactionRow[];
+  paySchedules?: PayScheduleRow[];
+  payEvents?: PayEventRow[];
+  holidays?: HolidayRow[];
   importBatches: ImportBatchRow[];
 }
 
@@ -64,14 +83,41 @@ interface EditableRow extends ParsedImportCandidate {
   amountInput: string;
 }
 
+const MONTH_NAMES_PT = [
+  "Janeiro",
+  "Fevereiro",
+  "Março",
+  "Abril",
+  "Maio",
+  "Junho",
+  "Julho",
+  "Agosto",
+  "Setembro",
+  "Outubro",
+  "Novembro",
+  "Dezembro",
+] as const;
+
+function formatYmFullPt(ym: string): string {
+  const [y, m] = ym.split("-");
+  const idx = Number(m) - 1;
+  return `${MONTH_NAMES_PT[idx] ?? m} de ${y}`;
+}
+
 export function ReportsImportExport({
   plan,
+  todayIso,
   categories,
   transactions,
+  paySchedules = [],
+  payEvents = [],
+  holidays = [],
   importBatches,
 }: ReportsImportExportProps) {
   const router = useRouter();
+  const { formatMoney, hideValues } = usePrivacy();
   const [tab, setTab] = useState<ActiveTab>("graficos");
+  const [summaryMonth, setSummaryMonth] = useState(todayIso.slice(0, 7));
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     text: string;
@@ -102,6 +148,59 @@ export function ReportsImportExport({
     () => new Map(categories.map((c) => [c.id, c])),
     [categories],
   );
+
+  // Resumo determinístico do mês selecionado (entradas, saídas, sobra, top categorias e comparação)
+  const monthlySummary = useMemo(
+    () =>
+      calculateMonthlySummary({
+        month: summaryMonth,
+        schedules: paySchedules.map(mapPayScheduleRowToResolved),
+        manualEvents: payEvents.map((e) => ({
+          id: e.id,
+          payScheduleId: e.pay_schedule_id,
+          referenceMonth: e.reference_month,
+          eventType: e.event_type,
+          label: e.label,
+          scheduledDate: e.scheduled_date,
+          adjustedDate: e.adjusted_date,
+          amountCents: e.amount_cents,
+          status: e.status,
+          notes: e.notes,
+        })),
+        transactions: transactions.map((t) => ({
+          id: t.id,
+          type: t.type,
+          amountCents: t.amount_cents,
+          date: t.date,
+          status: t.status,
+          isCltPayrollLoan: t.is_clt_payroll_loan,
+          categoryId: t.category_id,
+          description: t.description,
+          installmentTotal: t.installment_total,
+        })),
+        categories: categories.map((c) => ({
+          id: c.id,
+          name: c.name,
+          color: c.color,
+          icon: c.icon,
+        })),
+        customHolidays: holidays.map((h) => ({
+          date: h.date,
+          name: h.name,
+          scope: h.scope,
+          isRecurringAnnual: h.is_recurring_annual,
+        })),
+      }),
+    [summaryMonth, paySchedules, payEvents, transactions, categories, holidays],
+  );
+
+  function openCategoryInTransactions(categoryId: string) {
+    const qs = new URLSearchParams({ mes: summaryMonth });
+    if (categoryId && categoryId !== "sem-categoria") {
+      qs.set("categoria", categoryId);
+    }
+    router.push(`/lancamentos?${qs.toString()}`);
+  }
 
   // Transações filtradas para gráficos e resumo
   const filteredTransactions = useMemo(() => {
@@ -362,54 +461,44 @@ export function ReportsImportExport({
   const duplicateCount = editableRows.filter((r) => r.isDuplicate).length;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
-            Relatórios, Importação e Exportação
-          </p>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-[var(--fg)]">
-            {plan.name}
-          </h1>
-          <p className="mt-1 text-sm text-[var(--fg-muted)]">
-            Analise gráficos por mês e categoria, exporte em XLSX, CSV, PDF ou
-            JSON e importe planilhas ou extratos OFX com prévia editável.
-          </p>
-        </div>
-
-        <div
-          role="tablist"
-          aria-label="Seções de relatórios"
-          className="inline-flex rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1"
-        >
-          {(
-            [
-              { id: "graficos", label: "Gráficos", icon: BarChart3 },
-              { id: "exportar", label: "Exportar", icon: Download },
-              { id: "importar", label: "Importar", icon: Upload },
-            ] as const
-          ).map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={tab === id}
-              onClick={() => {
-                setTab(id);
-                setFeedback(null);
-              }}
-              className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                tab === id
-                  ? "bg-[var(--accent)] text-[var(--accent-fg)]"
-                  : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        title={`Relatórios · ${plan.name}`}
+        actions={
+          <div
+            role="tablist"
+            aria-label="Seções de relatórios"
+            className="inline-flex rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1"
+          >
+            {(
+              [
+                { id: "graficos", label: "Resumo", icon: BarChart3 },
+                { id: "exportar", label: "Exportar", icon: Download },
+                { id: "importar", label: "Importar", icon: Upload },
+              ] as const
+            ).map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={tab === id}
+                onClick={() => {
+                  setTab(id);
+                  setFeedback(null);
+                }}
+                className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  tab === id
+                    ? "bg-[var(--accent)] text-[var(--accent-fg)]"
+                    : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                {label}
+              </button>
+            ))}
+          </div>
+        }
+      />
 
       {feedback && (
         <Alert variant={feedback.type === "success" ? "success" : "error"}>
@@ -472,47 +561,230 @@ export function ReportsImportExport({
         </section>
       )}
 
-      {/* TAB 1: GRÁFICOS */}
+      {/* TAB 1: RESUMO DO MÊS + GRÁFICO DE ROSCA CLICÁVEL + BARRAS */}
       {tab === "graficos" && (
-        <div className="space-y-6">
-          <div className="grid gap-3 sm:grid-cols-4">
-            <article className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
-              <p className="text-xs font-medium text-[var(--fg-muted)]">
-                Entradas ({filteredTransactions.filter((t) => t.type === "income").length})
-              </p>
-              <p className="mt-1 text-lg font-bold tabular-nums text-[var(--success)]">
-                {formatCentsToBrl(totals.income)}
-              </p>
-            </article>
-            <article className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
-              <p className="text-xs font-medium text-[var(--fg-muted)]">
-                Saídas ({filteredTransactions.filter((t) => t.type === "expense").length})
-              </p>
-              <p className="mt-1 text-lg font-bold tabular-nums text-[var(--danger)]">
-                {formatCentsToBrl(totals.expense)}
-              </p>
-            </article>
-            <article className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
-              <p className="text-xs font-medium text-[var(--fg-muted)]">
-                Guardado
-              </p>
-              <p className="mt-1 text-lg font-bold tabular-nums text-[var(--accent)]">
-                {formatCentsToBrl(totals.savings)}
-              </p>
-            </article>
-            <article className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
-              <p className="text-xs font-medium text-[var(--fg-muted)]">
-                Saldo no filtro
-              </p>
-              <p
-                className={`mt-1 text-lg font-bold tabular-nums ${
-                  totals.net < 0 ? "text-[var(--danger)]" : "text-[var(--fg)]"
-                }`}
-              >
-                {formatCentsToBrl(totals.net)}
-              </p>
-            </article>
-          </div>
+        <div className="space-y-5">
+          {/* RESUMO DO MÊS (MESMO MOTOR DETERMINÍSTICO) */}
+          <section
+            aria-label="Resumo do mês"
+            className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-xs sm:p-5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-[var(--fg)]">
+                  Resumo do mês
+                </h2>
+                <p className="text-xs text-[var(--fg-muted)]">
+                  Entradas, saídas, sobra e comparação com{" "}
+                  {formatYmFullPt(monthlySummary.previousMonth)}
+                </p>
+              </div>
+              <div className="inline-flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-1">
+                <button
+                  type="button"
+                  aria-label="Mês anterior no resumo"
+                  onClick={() =>
+                    setSummaryMonth((prev) => addYearMonths(prev, -1))
+                  }
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--fg)] hover:bg-[var(--surface-muted)]"
+                >
+                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                </button>
+                <span className="min-w-[130px] text-center text-xs font-bold text-[var(--fg)]">
+                  {formatYmFullPt(summaryMonth)}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Próximo mês no resumo"
+                  onClick={() =>
+                    setSummaryMonth((prev) => addYearMonths(prev, 1))
+                  }
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--fg)] hover:bg-[var(--surface-muted)]"
+                >
+                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3">
+                <p className="text-[11px] font-medium text-[var(--fg-muted)]">
+                  Entradas
+                </p>
+                <p className="mt-1 text-base font-extrabold tabular-nums text-[var(--success)]">
+                  {formatMoney(monthlySummary.incomeCents, { prefix: "+" })}
+                </p>
+              </div>
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3">
+                <p className="text-[11px] font-medium text-[var(--fg-muted)]">
+                  Saídas
+                </p>
+                <p className="mt-1 text-base font-extrabold tabular-nums text-[var(--danger)]">
+                  {formatMoney(monthlySummary.expenseCents, { prefix: "-" })}
+                </p>
+                {monthlySummary.comparison.expenseDeltaPct !== null && (
+                  <p
+                    className={`mt-0.5 inline-flex items-center gap-0.5 text-[10px] font-semibold tabular-nums ${
+                      monthlySummary.comparison.expenseDeltaCents > 0
+                        ? "text-[var(--danger)]"
+                        : "text-[var(--success)]"
+                    }`}
+                  >
+                    {monthlySummary.comparison.expenseDeltaCents > 0 ? (
+                      <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+                    ) : (
+                      <ArrowDownRight className="h-3 w-3" aria-hidden="true" />
+                    )}
+                    {monthlySummary.comparison.expenseDeltaCents > 0 ? "+" : ""}
+                    {monthlySummary.comparison.expenseDeltaPct}% vs mês anterior
+                  </p>
+                )}
+              </div>
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3">
+                <p className="text-[11px] font-medium text-[var(--fg-muted)]">
+                  Guardado
+                </p>
+                <p className="mt-1 text-base font-extrabold tabular-nums text-[var(--accent)]">
+                  {formatMoney(monthlySummary.savingsCents)}
+                </p>
+              </div>
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3">
+                <p className="text-[11px] font-medium text-[var(--fg-muted)]">
+                  Sobra do mês
+                </p>
+                <p
+                  className={`mt-1 text-base font-extrabold tabular-nums ${
+                    monthlySummary.remainingCents < 0
+                      ? "text-[var(--danger)]"
+                      : "text-[var(--fg)]"
+                  }`}
+                >
+                  {formatMoney(monthlySummary.remainingCents)}
+                </p>
+                <p className="mt-0.5 text-[10px] tabular-nums text-[var(--fg-muted)]">
+                  Mês ant.: {formatMoney(monthlySummary.comparison.prevRemainingCents)}
+                </p>
+              </div>
+            </div>
+
+            {/* GRÁFICO DE ROSCA CLICÁVEL DOS GASTOS DO MÊS */}
+            <div className="mt-5 border-t border-[var(--border)] pt-4">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-[var(--fg)]">
+                  Gastos por categoria em {formatYmFullPt(summaryMonth)}
+                </h3>
+                <span className="text-[11px] text-[var(--fg-muted)]">
+                  Toque numa fatia para abrir em Gastos
+                </span>
+              </div>
+
+              {monthlySummary.topCategories.length === 0 ? (
+                <div className="mt-3">
+                  <EmptyState
+                    compact
+                    icon={PieChartIcon}
+                    title="Sem despesas neste mês"
+                    description="Quando você registrar saídas neste mês, o gráfico de rosca aparece aqui."
+                  />
+                </div>
+              ) : (
+                <div className="mt-3 grid gap-4 sm:grid-cols-2 sm:items-center">
+                  <div className="h-56 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={monthlySummary.topCategories.map((c) => ({
+                            ...c,
+                            value: c.cents / 100,
+                          }))}
+                          dataKey="value"
+                          nameKey="name"
+                          cx="50%"
+                          cy="50%"
+                          innerRadius={52}
+                          outerRadius={84}
+                          paddingAngle={2}
+                          onClick={(entry) => {
+                            const data = entry as unknown as {
+                              categoryId?: string;
+                              payload?: { categoryId?: string };
+                            };
+                            const catId =
+                              data?.categoryId ?? data?.payload?.categoryId;
+                            if (typeof catId === "string") {
+                              openCategoryInTransactions(catId);
+                            }
+                          }}
+                          className="cursor-pointer"
+                        >
+                          {monthlySummary.topCategories.map((entry) => (
+                            <Cell
+                              key={entry.categoryId}
+                              fill={entry.color}
+                              className="cursor-pointer outline-none"
+                            />
+                          ))}
+                        </Pie>
+                        <Tooltip
+                          formatter={(val) =>
+                            hideValues
+                              ? "R$ ••••"
+                              : formatMoney(Math.round(Number(val ?? 0) * 100))
+                          }
+                          contentStyle={{
+                            backgroundColor: "var(--surface)",
+                            borderColor: "var(--border)",
+                            borderRadius: "12px",
+                            fontSize: "12px",
+                          }}
+                        />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  </div>
+
+                  <ul className="space-y-1.5 text-xs">
+                    {monthlySummary.topCategories.slice(0, 7).map((item) => (
+                      <li key={item.categoryId}>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openCategoryInTransactions(item.categoryId)
+                          }
+                          className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-[var(--bg)]"
+                        >
+                          <span className="flex min-w-0 items-center gap-2">
+                            <span
+                              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg"
+                              style={{
+                                backgroundColor: `${item.color}1A`,
+                                color: item.color,
+                              }}
+                              aria-hidden="true"
+                            >
+                              <CategoryIcon
+                                icon={item.icon}
+                                name={item.name}
+                                className="h-3.5 w-3.5"
+                              />
+                            </span>
+                            <span className="truncate font-semibold text-[var(--fg)]">
+                              {item.name}
+                            </span>
+                            <span className="text-[11px] tabular-nums text-[var(--fg-muted)]">
+                              {item.sharePct}%
+                            </span>
+                          </span>
+                          <span className="shrink-0 font-bold tabular-nums text-[var(--fg)]">
+                            {formatMoney(item.cents)}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          </section>
 
           <div className="grid gap-6 lg:grid-cols-2">
             <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
@@ -529,11 +801,22 @@ export function ReportsImportExport({
                     <BarChart data={monthlyChartData}>
                       <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
                       <XAxis dataKey="month" tick={{ fontSize: 11 }} />
-                      <YAxis tick={{ fontSize: 11 }} />
+                      <YAxis
+                        tick={{ fontSize: 11 }}
+                        tickFormatter={(v) => (hideValues ? "•••" : String(v))}
+                      />
                       <Tooltip
                         formatter={(val) =>
-                          formatCentsToBrl(Math.round(Number(val ?? 0) * 100))
+                          hideValues
+                            ? "R$ ••••"
+                            : formatMoney(Math.round(Number(val ?? 0) * 100))
                         }
+                        contentStyle={{
+                          backgroundColor: "var(--surface)",
+                          borderColor: "var(--border)",
+                          borderRadius: "12px",
+                          fontSize: "12px",
+                        }}
                       />
                       <Legend />
                       <Bar dataKey="entradas" name="Entradas" fill="#10B981" radius={[6, 6, 0, 0]} />
@@ -547,60 +830,64 @@ export function ReportsImportExport({
 
             <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
               <h2 className="text-base font-bold text-[var(--fg)]">
-                Despesas por categoria
+                Totais no filtro personalizado
               </h2>
-              {categoryBreakdown.length === 0 ? (
-                <p className="mt-8 text-center text-sm text-[var(--fg-muted)]">
-                  Sem despesas registradas neste filtro.
-                </p>
-              ) : (
-                <div className="mt-4 grid gap-4 sm:grid-cols-2 sm:items-center">
-                  <div className="h-56 w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Pie
-                          data={categoryBreakdown}
-                          dataKey="value"
-                          nameKey="name"
-                          cx="50%"
-                          cy="50%"
-                          innerRadius={42}
-                          outerRadius={78}
-                        >
-                          {categoryBreakdown.map((entry) => (
-                            <Cell key={entry.id} fill={entry.color} />
-                          ))}
-                        </Pie>
-                        <Tooltip
-                          formatter={(val) =>
-                            formatCentsToBrl(Math.round(Number(val ?? 0) * 100))
-                          }
+              <div className="mt-4 grid grid-cols-2 gap-3">
+                <article className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5">
+                  <p className="text-xs font-medium text-[var(--fg-muted)]">
+                    Entradas manuais
+                  </p>
+                  <p className="mt-1 text-base font-bold tabular-nums text-[var(--success)]">
+                    {formatMoney(totals.income)}
+                  </p>
+                </article>
+                <article className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5">
+                  <p className="text-xs font-medium text-[var(--fg-muted)]">
+                    Saídas no filtro
+                  </p>
+                  <p className="mt-1 text-base font-bold tabular-nums text-[var(--danger)]">
+                    {formatMoney(totals.expense)}
+                  </p>
+                </article>
+                <article className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5">
+                  <p className="text-xs font-medium text-[var(--fg-muted)]">
+                    Guardado
+                  </p>
+                  <p className="mt-1 text-base font-bold tabular-nums text-[var(--accent)]">
+                    {formatMoney(totals.savings)}
+                  </p>
+                </article>
+                <article className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5">
+                  <p className="text-xs font-medium text-[var(--fg-muted)]">
+                    Lançamentos
+                  </p>
+                  <p className="mt-1 text-base font-bold tabular-nums text-[var(--fg)]">
+                    {filteredTransactions.length}
+                  </p>
+                </article>
+              </div>
+              {categoryBreakdown.length > 0 && (
+                <ul className="mt-4 space-y-1.5 border-t border-[var(--border)] pt-3 text-xs">
+                  {categoryBreakdown.slice(0, 5).map((item) => (
+                    <li
+                      key={item.id}
+                      className="flex items-center justify-between gap-2"
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: item.color }}
                         />
-                      </PieChart>
-                    </ResponsiveContainer>
-                  </div>
-                  <ul className="space-y-2 text-xs">
-                    {categoryBreakdown.slice(0, 7).map((item) => (
-                      <li
-                        key={item.id}
-                        className="flex items-center justify-between gap-2"
-                      >
-                        <span className="flex min-w-0 items-center gap-2">
-                          <span
-                            className="h-2.5 w-2.5 shrink-0 rounded-full"
-                            style={{ backgroundColor: item.color }}
-                          />
-                          <span className="truncate font-medium text-[var(--fg)]">
-                            {item.name}
-                          </span>
+                        <span className="truncate font-medium text-[var(--fg)]">
+                          {item.name}
                         </span>
-                        <span className="shrink-0 font-semibold tabular-nums text-[var(--fg)]">
-                          {formatCentsToBrl(item.cents)}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+                      </span>
+                      <span className="shrink-0 font-semibold tabular-nums text-[var(--fg)]">
+                        {formatMoney(item.cents)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               )}
             </section>
           </div>
