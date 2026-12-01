@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { shouldShowFirstUseOnboarding } from "@/components/onboarding/first-use-wizard";
+import { shouldShowFirstUseOnboarding } from "@/lib/onboarding/eligibility";
 import {
   computeAccountBalance,
   computeAccountsOverview,

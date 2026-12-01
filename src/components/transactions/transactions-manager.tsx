@@ -169,7 +169,7 @@ export function TransactionsManager({
   const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
   const [showFiltersSheet, setShowFiltersSheet] = useState(false);
   const [showIncomeSheet, setShowIncomeSheet] = useState(false);
-  const [includePreviousBalance, setIncludePreviousBalance] = useState(false);
+  const [includePreviousBalance, setIncludePreviousBalance] = useState(true);
 
   const [feedback, setFeedback] = useState<{
     variant: "success" | "error";
@@ -480,11 +480,6 @@ export function TransactionsManager({
     holidays,
   ]);
 
-  const effectiveNetCents =
-    includePreviousBalance && monthFilter
-      ? totals.net + previousMonthCarryCents
-      : totals.net;
-
   const activeFiltersCount = countActiveTransactionFilters({
     typeFilter,
     statusFilter,
@@ -492,9 +487,19 @@ export function TransactionsManager({
     mandatoryOnly,
   });
 
+  const applyPreviousBalance =
+    includePreviousBalance &&
+    Boolean(monthFilter) &&
+    activeFiltersCount === 0 &&
+    !searchQuery.trim();
+
+  const effectiveNetCents = applyPreviousBalance
+    ? totals.net + previousMonthCarryCents
+    : totals.net;
+
   const balanceLabel = getPeriodBalanceLabel({
     statusFilter,
-    includePreviousBalance,
+    includePreviousBalance: applyPreviousBalance,
     monthFilter,
   });
 
@@ -1068,11 +1073,11 @@ export function TransactionsManager({
                 </p>
               </div>
 
-              {includePreviousBalance && monthFilter && (
+              {applyPreviousBalance && (
                 <button
                   type="button"
                   onClick={() => setIncludePreviousBalance(false)}
-                  title="Toque para desativar a soma do mês anterior"
+                  title="Toque para ver apenas o saldo isolado deste mês"
                   className="inline-flex items-center gap-1 rounded-full border border-[var(--accent)]/40 bg-[var(--accent)]/12 px-2.5 py-1 text-[11px] font-semibold text-[var(--accent)]"
                 >
                   <span>+ saldo anterior</span>
@@ -1081,7 +1086,7 @@ export function TransactionsManager({
               )}
             </div>
 
-            {includePreviousBalance && monthFilter ? (
+            {applyPreviousBalance ? (
               <p className="mt-1 text-[11px] tabular-nums text-[var(--fg-muted)]">
                 Mês anterior: {formatMoney(previousMonthCarryCents)} · Este mês:{" "}
                 {formatMoney(totals.net)}
@@ -2230,9 +2235,9 @@ export function TransactionsManager({
           role="dialog"
           aria-modal="true"
           aria-labelledby="tx-modal-title"
-          className="anim-overlay fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+          className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-end justify-center p-0 sm:items-center sm:p-4"
         >
-          <div className="anim-sheet max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-2xl sm:rounded-2xl">
+          <div className="glass-panel anim-sheet w-full max-w-lg overflow-y-auto rounded-t-3xl p-6 shadow-2xl sm:rounded-2xl">
             <div className="mb-4 flex items-center justify-between">
               <div>
                 <h2 id="tx-modal-title" className="text-lg font-bold text-[var(--fg)]">

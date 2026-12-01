@@ -380,7 +380,7 @@ export function calculatePayCycleSummary(params: {
     };
 
     for (const tx of transactions) {
-      if (tx.isCltPayrollLoan) continue;
+      if (tx.isCltPayrollLoan || tx.isNeutralTransferOrCardPayment) continue;
       considerDate(tx.date);
     }
     for (const ev of manualEvents) {

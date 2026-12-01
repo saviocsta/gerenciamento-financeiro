@@ -6,6 +6,9 @@ import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
+import android.webkit.WebBackForwardList;
+import android.webkit.WebHistoryItem;
+import android.webkit.WebSettings;
 import android.webkit.WebView;
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
@@ -25,16 +28,23 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(MeuBolsoNativePlugin.class);
         super.onCreate(savedInstanceState);
 
+        WebView initialWebView = getBridge() != null ? getBridge().getWebView() : null;
+        if (initialWebView != null) {
+            WebSettings settings = initialWebView.getSettings();
+            String currentUa = settings.getUserAgentString();
+            if (currentUa != null && !currentUa.contains("MeuBolsoAndroid")) {
+                settings.setUserAgentString(currentUa + " MeuBolsoAndroid");
+            }
+        }
+
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
                 WebView webView = getBridge() != null ? getBridge().getWebView() : null;
-                if (webView != null && webView.canGoBack()) {
+                if (webView != null && canSafelyGoBack(webView)) {
                     webView.goBack();
                 } else {
-                    setEnabled(false);
-                    getOnBackPressedDispatcher().onBackPressed();
-                    setEnabled(true);
+                    moveTaskToBack(true);
                 }
             }
         });
@@ -120,6 +130,32 @@ public class MainActivity extends BridgeActivity {
             .build();
 
         prompt.authenticate(promptInfo);
+    }
+
+    private boolean canSafelyGoBack(WebView webView) {
+        if (!webView.canGoBack()) {
+            return false;
+        }
+        String currentUrl = webView.getUrl();
+        if (currentUrl != null) {
+            Uri currentUri = Uri.parse(currentUrl);
+            String currentPath = currentUri.getPath();
+            if ("/inicio".equals(currentPath) || "/entrar".equals(currentPath)) {
+                return false;
+            }
+        }
+        WebBackForwardList history = webView.copyBackForwardList();
+        int prevIndex = history.getCurrentIndex() - 1;
+        if (prevIndex >= 0) {
+            WebHistoryItem prevItem = history.getItemAtIndex(prevIndex);
+            if (prevItem != null && prevItem.getUrl() != null) {
+                String prevPath = Uri.parse(prevItem.getUrl()).getPath();
+                if (prevPath == null || prevPath.isEmpty() || "/".equals(prevPath)) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     private void setWebViewVisible(boolean visible) {

@@ -19,16 +19,14 @@ import {
 } from "@/components/dashboard/inicio-interactive-sections";
 import { ReorderableDashboard } from "@/components/dashboard/reorderable-dashboard";
 import { WidgetAndRemindersSync } from "@/components/native/widget-and-reminders-sync";
-import {
-  FirstUseWizard,
-  shouldShowFirstUseOnboarding,
-} from "@/components/onboarding/first-use-wizard";
+import { FirstUseWizard } from "@/components/onboarding/first-use-wizard";
 import { PlanBadge } from "@/components/plans/plan-icon";
 import { MoneyValue } from "@/components/privacy/privacy-provider";
 import { Alert } from "@/components/ui/alert";
 import { EmptyState } from "@/components/ui/empty-state";
 import { computeAccountsOverview } from "@/lib/finance/accounts";
 import { computeCardStatementSummary } from "@/lib/finance/credit-cards";
+import { shouldShowFirstUseOnboarding } from "@/lib/onboarding/eligibility";
 import { computeCategoryBudgetStatus } from "@/lib/finance/categories";
 import { resolveCategoryIconId } from "@/lib/finance/category-icons";
 import { todayIsoInSaoPaulo } from "@/lib/finance/dates";

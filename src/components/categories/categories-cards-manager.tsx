@@ -18,6 +18,7 @@ import {
 import { useActionState, useMemo, useState, useTransition } from "react";
 import { AccountsManager } from "@/components/accounts/accounts-manager";
 import { CardDetailModal } from "@/components/cards/card-detail-modal";
+import { CreditCardFormModal } from "@/components/cards/credit-card-form-modal";
 import type { ActionResult } from "@/app/actions/auth";
 import {
   deleteCategoryAction,
@@ -25,7 +26,6 @@ import {
   mergeCategoriesAction,
   reorderCategoryAction,
   saveCategoryAction,
-  saveCreditCardAction,
 } from "@/app/actions/categories-cards";
 import { PageHeader } from "@/components/layout/page-header";
 import { usePrivacy } from "@/components/privacy/privacy-provider";
@@ -39,6 +39,8 @@ import {
   CategoryIcon,
   resolveCategoryIconId,
 } from "@/lib/finance/category-icons";
+import { getEntityInitials } from "@/lib/finance/accounts";
+import { getReadableCardColors } from "@/lib/finance/color-contrast";
 import {
   computeCardStatementSummary,
   pickBestCardForToday,
@@ -101,7 +103,6 @@ export function CategoriesCardsManager({
 
   const [editingCard, setEditingCard] = useState<CreditCardRow | null>(null);
   const [showCardModal, setShowCardModal] = useState(false);
-  const [cardColor, setCardColor] = useState("#1D4ED8");
 
   const [feedback, setFeedback] = useState<{
     variant: "success" | "error";
@@ -117,21 +118,6 @@ export function CategoriesCardsManager({
     if (res.ok) {
       setShowCategoryModal(false);
       setEditingCategory(null);
-    }
-    if (res.message) {
-      setFeedback({ variant: res.ok ? "success" : "error", text: res.message });
-    }
-    return res;
-  }, null);
-
-  const [, cardAction, isSavingCard] = useActionState<
-    ActionResult | null,
-    FormData
-  >(async (prev, fd) => {
-    const res = await saveCreditCardAction(prev, fd);
-    if (res.ok) {
-      setShowCardModal(false);
-      setEditingCard(null);
     }
     if (res.message) {
       setFeedback({ variant: res.ok ? "success" : "error", text: res.message });
@@ -295,7 +281,6 @@ export function CategoriesCardsManager({
                 className="min-h-10 px-3.5 text-xs"
                 onClick={() => {
                   setEditingCard(null);
-                  setCardColor("#1D4ED8");
                   setShowCardModal(true);
                 }}
               >
@@ -549,7 +534,6 @@ export function CategoriesCardsManager({
                 className="mt-4"
                 onClick={() => {
                   setEditingCard(null);
-                  setCardColor("#1D4ED8");
                   setShowCardModal(true);
                 }}
               >
@@ -564,31 +548,42 @@ export function CategoriesCardsManager({
                   (c) => c.id === summary.card.id,
                 )!;
                 const usageClamped = Math.min(100, summary.limitUsagePct);
+                const palette = getReadableCardColors(summary.card.color);
 
                 return (
                   <article
                     key={summary.card.id}
-                    className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xs"
+                    className="rounded-2xl p-5 shadow-sm"
+                    style={{
+                      backgroundColor: summary.card.color,
+                      color: palette.textColor,
+                    }}
                   >
                     <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
                         <span
-                          className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-white"
-                          style={{ backgroundColor: summary.card.color }}
+                          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-xs font-bold"
+                          style={{ backgroundColor: palette.chipBg }}
                           aria-hidden="true"
                         >
-                          <CreditCard className="h-5 w-5" />
+                          {getEntityInitials(summary.card.name)}
                         </span>
-                        <div>
-                          <h2 className="font-bold text-[var(--fg)]">
+                        <div className="min-w-0">
+                          <h2 className="truncate font-bold">
                             {summary.card.name}
                             {summary.card.last4 && (
-                              <span className="ml-1.5 font-mono text-xs font-normal text-[var(--fg-muted)]">
+                              <span
+                                className="ml-1.5 font-mono text-xs font-normal"
+                                style={{ color: palette.mutedTextColor }}
+                              >
                                 •••• {summary.card.last4}
                               </span>
                             )}
                           </h2>
-                          <p className="text-xs text-[var(--fg-muted)] tabular-nums">
+                          <p
+                            className="text-xs tabular-nums"
+                            style={{ color: palette.mutedTextColor }}
+                          >
                             Fecha dia {summary.card.closingDay} (
                             {formatIsoDateBr(summary.closingDateIso)}) · Vence
                             dia {summary.card.dueDay} (
@@ -598,59 +593,82 @@ export function CategoriesCardsManager({
                       </div>
                     </div>
 
-                    <div className="mt-4 grid grid-cols-2 gap-3 rounded-xl bg-[var(--bg)] p-3.5">
+                    <div
+                      className="mt-4 grid grid-cols-2 gap-3 rounded-xl p-3.5"
+                      style={{ backgroundColor: palette.chipBg }}
+                    >
                       <div>
-                        <p className="text-[11px] font-medium text-[var(--fg-muted)]">
+                        <p
+                          className="text-[11px] font-medium"
+                          style={{ color: palette.mutedTextColor }}
+                        >
                           Fatura ({selectedMonth})
                         </p>
-                        <p className="mt-0.5 text-lg font-extrabold tabular-nums text-[var(--fg)]">
+                        <p className="mt-0.5 text-lg font-extrabold tabular-nums">
                           {formatMoney(summary.statementTotalCents)}
                         </p>
-                        <p className="text-[11px] text-[var(--fg-muted)]">
+                        <p
+                          className="text-[11px]"
+                          style={{ color: palette.mutedTextColor }}
+                        >
                           {summary.transactionCount} lançamento
                           {summary.transactionCount === 1 ? "" : "s"}
                         </p>
                       </div>
                       <div>
-                        <p className="text-[11px] font-medium text-[var(--fg-muted)]">
+                        <p
+                          className="text-[11px] font-medium"
+                          style={{ color: palette.mutedTextColor }}
+                        >
                           Limite disponível
                         </p>
-                        <p
-                          className={`mt-0.5 text-lg font-extrabold tabular-nums ${
-                            summary.availableLimitCents < 0
-                              ? "text-[var(--danger)]"
-                              : "text-[var(--success)]"
-                          }`}
-                        >
+                        <p className="mt-0.5 text-lg font-extrabold tabular-nums">
                           {formatMoney(summary.availableLimitCents)}
                         </p>
-                        <p className="text-[11px] tabular-nums text-[var(--fg-muted)]">
-                          de {formatMoney(summary.card.limitCents)} (
-                          {summary.limitUsagePct}% usado)
+                        <p
+                          className="text-[11px] tabular-nums"
+                          style={{ color: palette.mutedTextColor }}
+                        >
+                          de {formatMoney(summary.card.limitCents)}
                         </p>
                       </div>
                     </div>
 
-                    <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-[var(--surface-muted)]">
+                    {/* Barra de limite usado e disponível */}
+                    <div className="mt-3 space-y-1">
                       <div
-                        className="h-full rounded-full"
-                        style={{
-                          width: `${usageClamped}%`,
-                          backgroundColor:
-                            summary.limitUsagePct >= 90
-                              ? "#dc2626"
-                              : summary.card.color,
-                        }}
-                      />
+                        className="flex items-center justify-between text-[11px] tabular-nums"
+                        style={{ color: palette.mutedTextColor }}
+                      >
+                        <span>
+                          Usado: {formatMoney(summary.usedLimitCents)} (
+                          {summary.limitUsagePct}%)
+                        </span>
+                        <span>
+                          Livre: {formatMoney(summary.availableLimitCents)}
+                        </span>
+                      </div>
+                      <div
+                        className="h-2 w-full overflow-hidden rounded-full"
+                        style={{ backgroundColor: palette.trackBg }}
+                      >
+                        <div
+                          className="h-full rounded-full transition-all duration-200"
+                          style={{
+                            width: `${usageClamped}%`,
+                            backgroundColor:
+                              summary.limitUsagePct >= 100
+                                ? "#FCA5A5"
+                                : palette.fillColor,
+                          }}
+                        />
+                      </div>
                     </div>
 
                     {summary.effectiveAlertLevel !== "none" && (
                       <div
-                        className={`mt-2.5 flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold ${
-                          summary.effectiveAlertLevel === "exceeded_100"
-                            ? "bg-rose-500/15 text-rose-600 dark:text-rose-400"
-                            : "bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                        }`}
+                        className="mt-2.5 flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold"
+                        style={{ backgroundColor: palette.chipBg }}
                       >
                         <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                         <span>
@@ -663,48 +681,57 @@ export function CategoriesCardsManager({
 
                     {bestCardToday?.card.id === rawCard.id &&
                       creditCards.length > 1 && (
-                        <div className="mt-2 inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                        <div
+                          className="mt-2 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+                          style={{ backgroundColor: palette.chipBg }}
+                        >
                           <Sparkles className="h-3 w-3" />
                           Melhor cartão hoje ({bestCardToday.reason})
                         </div>
                       )}
 
-                    <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-3">
-                      <Button
+                    <div
+                      className="mt-4 flex flex-wrap items-center gap-2 border-t pt-3"
+                      style={{ borderColor: palette.trackBg }}
+                    >
+                      <button
                         type="button"
-                        className="min-h-8 px-3 py-1 text-xs"
                         onClick={() => setDetailCard(rawCard)}
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition hover:opacity-90"
+                        style={{
+                          backgroundColor: palette.fillColor,
+                          color: palette.isLightBg ? "#FFFFFF" : "#0F172A",
+                        }}
                       >
                         <Receipt className="h-3.5 w-3.5" aria-hidden="true" />
                         Fatura e pagar
-                      </Button>
-                      <Button
+                      </button>
+                      <button
                         type="button"
-                        variant="outline"
-                        className="min-h-8 px-3 py-1 text-xs"
                         onClick={() => {
                           setEditingCard(rawCard);
-                          setCardColor(rawCard.color);
                           setShowCardModal(true);
                         }}
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition hover:opacity-90"
+                        style={{ backgroundColor: palette.chipBg }}
                       >
                         <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                         Editar
-                      </Button>
-                      <Button
+                      </button>
+                      <button
                         type="button"
-                        variant="ghost"
                         disabled={isMutating}
                         onClick={() =>
                           runAction(() =>
                             deleteCreditCardAction(planId, rawCard.id),
                           )
                         }
-                        className="ml-auto min-h-8 px-2.5 py-1 text-xs text-[var(--danger)]"
+                        className="ml-auto inline-flex min-h-9 items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition hover:opacity-90"
+                        style={{ backgroundColor: palette.chipBg }}
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                         Excluir
-                      </Button>
+                      </button>
                     </div>
                   </article>
                 );
@@ -720,9 +747,9 @@ export function CategoriesCardsManager({
           role="dialog"
           aria-modal="true"
           aria-labelledby="cat-modal-title"
-          className="anim-overlay fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+          className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-end justify-center p-0 sm:items-center sm:p-4"
         >
-          <div className="anim-sheet max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-2xl sm:rounded-2xl">
+          <div className="glass-panel anim-sheet w-full max-w-md overflow-y-auto rounded-t-3xl p-6 shadow-2xl sm:rounded-2xl">
             <div className="mb-4 flex items-center justify-between">
               <h2 id="cat-modal-title" className="text-lg font-bold text-[var(--fg)]">
                 {editingCategory ? "Editar categoria" : "Nova categoria"}
@@ -934,132 +961,17 @@ export function CategoriesCardsManager({
         </div>
       )}
 
-      {/* MODAL CARTÃO */}
+      {/* FORMULÁRIO ÚNICO DE CARTÃO */}
       {showCardModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="card-modal-title"
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
-        >
-          <div className="w-full max-w-md rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-2xl sm:rounded-2xl">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 id="card-modal-title" className="text-lg font-bold text-[var(--fg)]">
-                {editingCard ? "Editar cartão" : "Novo cartão de crédito"}
-              </h2>
-              <button
-                type="button"
-                aria-label="Fechar"
-                onClick={() => setShowCardModal(false)}
-                className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <form action={cardAction} className="space-y-4">
-              <input type="hidden" name="planId" value={planId} />
-              {editingCard && (
-                <input type="hidden" name="cardId" value={editingCard.id} />
-              )}
-              <input type="hidden" name="color" value={cardColor} />
-
-              <Input
-                name="name"
-                label="Nome do cartão"
-                defaultValue={editingCard?.name ?? ""}
-                placeholder="Ex.: Nubank, Inter, Itaú"
-                required
-              />
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Input
-                  name="limit"
-                  label="Limite total (R$)"
-                  defaultValue={centsToInput(editingCard?.limit_cents ?? 0)}
-                  placeholder="5.000,00"
-                  required
-                />
-                <Input
-                  name="personalLimit"
-                  label="Teto pessoal mensal (opcional)"
-                  defaultValue={centsToInput(
-                    editingCard?.personal_limit_cents ?? null,
-                  )}
-                  placeholder="Ex.: 1.500,00"
-                  hint="Alerta automático em 80% e 100%."
-                />
-              </div>
-
-              <Input
-                name="last4"
-                label="4 últimos dígitos (opcional)"
-                defaultValue={editingCard?.last4 ?? ""}
-                maxLength={4}
-                placeholder="1234"
-                hint="Nunca informe número completo, validade ou CVV."
-              />
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Input
-                  name="closingDay"
-                  type="number"
-                  min={1}
-                  max={31}
-                  defaultValue={editingCard?.closing_day ?? 15}
-                  label="Dia de fechamento"
-                  required
-                />
-                <Input
-                  name="dueDay"
-                  type="number"
-                  min={1}
-                  max={31}
-                  defaultValue={editingCard?.due_day ?? 22}
-                  label="Dia de vencimento"
-                  required
-                />
-              </div>
-
-              <div className="space-y-2">
-                <span className="block text-sm font-medium text-[var(--fg)]">
-                  Cor do cartão
-                </span>
-                <div className="flex flex-wrap gap-2">
-                  {PLAN_COLOR_OPTIONS.map((c) => (
-                    <button
-                      key={c.hex}
-                      type="button"
-                      aria-label={`Cor ${c.label}`}
-                      onClick={() => setCardColor(c.hex)}
-                      className="h-8 w-8 rounded-full border-2"
-                      style={{
-                        backgroundColor: c.hex,
-                        borderColor:
-                          cardColor.toUpperCase() === c.hex
-                            ? "var(--fg)"
-                            : "transparent",
-                      }}
-                    />
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setShowCardModal(false)}
-                >
-                  Cancelar
-                </Button>
-                <Button type="submit" loading={isSavingCard}>
-                  Salvar cartão
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <CreditCardFormModal
+          planId={planId}
+          editingCard={editingCard}
+          onClose={() => {
+            setShowCardModal(false);
+            setEditingCard(null);
+          }}
+          onSaved={(msg) => setFeedback({ variant: "success", text: msg })}
+        />
       )}
 
       {detailCard && (
