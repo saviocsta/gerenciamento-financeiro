@@ -28,8 +28,15 @@ import {
   saveCategoryAction,
 } from "@/app/actions/categories-cards";
 import { PageHeader } from "@/components/layout/page-header";
-import { usePrivacy } from "@/components/privacy/privacy-provider";
-import { Alert } from "@/components/ui/alert";
+import {
+  AnimatedProgressBar,
+  AnimatedTabBar,
+  DirectionalSlide,
+  FloatingToast,
+  MotionSheet,
+  StaggerCard,
+} from "@/components/motion/primitives";
+import { MoneyValue, usePrivacy } from "@/components/privacy/privacy-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { computeCategoryBudgetStatus } from "@/lib/finance/categories";
@@ -90,8 +97,18 @@ export function CategoriesCardsManager({
 }: CategoriesCardsManagerProps) {
   const { formatMoney } = usePrivacy();
   const [tab, setTab] = useState<"accounts" | "cards" | "categories">(initialTab);
+  const [tabDir, setTabDir] = useState<1 | -1 | 0>(0);
+  const CAT_TABS = ["accounts", "cards", "categories"] as const;
+  function selectTab(next: "accounts" | "cards" | "categories") {
+    const prevIdx = CAT_TABS.indexOf(tab);
+    const nextIdx = CAT_TABS.indexOf(next);
+    setTabDir(nextIdx > prevIdx ? 1 : nextIdx < prevIdx ? -1 : 0);
+    setTab(next);
+  }
   const [selectedMonth, setSelectedMonth] = useState(currentMonth);
   const [detailCard, setDetailCard] = useState<CreditCardRow | null>(null);
+  const [lastDetailCard, setLastDetailCard] = useState<CreditCardRow | null>(null);
+  const [lastMergingSource, setLastMergingSource] = useState<CategoryRow | null>(null);
 
   const [editingCategory, setEditingCategory] = useState<CategoryRow | null>(null);
   const [showCategoryModal, setShowCategoryModal] = useState(false);
@@ -294,57 +311,39 @@ export function CategoriesCardsManager({
         }
       />
 
-      {feedback && <Alert variant={feedback.variant}>{feedback.text}</Alert>}
+      <FloatingToast
+        message={feedback?.text ?? null}
+        variant={feedback?.variant ?? "success"}
+        onDismiss={() => setFeedback(null)}
+      />
 
-      <div
-        role="tablist"
-        aria-label="Alternar entre contas, cartões e categorias"
-        className="flex w-full gap-1 overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1 sm:inline-flex sm:w-auto"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "accounts"}
-          onClick={() => setTab("accounts")}
-          className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors sm:text-sm ${
-            tab === "accounts"
-              ? "bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs"
-              : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
-          }`}
-        >
-          <Landmark className="h-4 w-4" aria-hidden="true" />
-          Contas ({accounts.length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "cards"}
-          onClick={() => setTab("cards")}
-          className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors sm:text-sm ${
-            tab === "cards"
-              ? "bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs"
-              : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
-          }`}
-        >
-          <CreditCard className="h-4 w-4" aria-hidden="true" />
-          Cartões ({creditCards.length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "categories"}
-          onClick={() => setTab("categories")}
-          className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors sm:text-sm ${
-            tab === "categories"
-              ? "bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs"
-              : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
-          }`}
-        >
-          <Tag className="h-4 w-4" aria-hidden="true" />
-          Categorias ({categories.length})
-        </button>
-      </div>
+      <AnimatedTabBar
+        layoutId="cats-cards-main-tabs"
+        ariaLabel="Alternar entre contas, cartões e categorias"
+        scrollable
+        activeId={tab}
+        onSelect={selectTab}
+        className="w-full sm:inline-flex sm:w-auto"
+        items={[
+          {
+            id: "accounts",
+            label: `Contas (${accounts.length})`,
+            icon: <Landmark className="h-4 w-4" aria-hidden="true" />,
+          },
+          {
+            id: "cards",
+            label: `Cartões (${creditCards.length})`,
+            icon: <CreditCard className="h-4 w-4" aria-hidden="true" />,
+          },
+          {
+            id: "categories",
+            label: `Categorias (${categories.length})`,
+            icon: <Tag className="h-4 w-4" aria-hidden="true" />,
+          },
+        ]}
+      />
 
+      <DirectionalSlide slideKey={tab} direction={tabDir}>
       {tab === "accounts" ? (
         <AccountsManager
           planId={planId}
@@ -365,8 +364,10 @@ export function CategoriesCardsManager({
             const pctClamped = Math.min(100, budget.usagePct ?? 0);
 
             return (
-              <article
+              <StaggerCard
                 key={cat.id}
+                index={index}
+                onceKey={`cat-card:${cat.id}`}
                 className="flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-xs"
               >
                 <div>
@@ -446,20 +447,19 @@ export function CategoriesCardsManager({
                   {cat.monthly_limit_cents !== null &&
                     cat.monthly_limit_cents > 0 && (
                       <div className="mt-3">
-                        <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--surface-muted)]">
-                          <div
-                            className="h-full rounded-full transition-all"
-                            style={{
-                              width: `${pctClamped}%`,
-                              backgroundColor:
-                                budget.level === "exceeded"
-                                  ? "#dc2626"
-                                  : budget.level === "warning_80"
-                                    ? "#d97706"
-                                    : cat.color,
-                            }}
-                          />
-                        </div>
+                        <AnimatedProgressBar
+                          percent={pctClamped}
+                          ariaLabel={`Uso do limite de ${cat.name}`}
+                          fillClassName="bg-transparent"
+                          fillStyle={{
+                            backgroundColor:
+                              budget.level === "exceeded"
+                                ? "#dc2626"
+                                : budget.level === "warning_80"
+                                  ? "#d97706"
+                                  : cat.color,
+                          }}
+                        />
                       </div>
                     )}
                 </div>
@@ -487,6 +487,7 @@ export function CategoriesCardsManager({
                       variant="ghost"
                       className="min-h-8 px-2.5 py-1 text-xs"
                       onClick={() => {
+                        setLastMergingSource(cat);
                         setMergingSource(cat);
                         const firstOther = categories.find(
                           (c) => c.id !== cat.id,
@@ -512,16 +513,16 @@ export function CategoriesCardsManager({
                     <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                   </Button>
                 </div>
-              </article>
+              </StaggerCard>
             );
           })}
         </div>
       ) : (
         <div className="space-y-4">
           {cardSummaries.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-8 text-center">
+            <div className="anim-rise rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-8 text-center">
               <CreditCard
-                className="mx-auto h-8 w-8 text-[var(--accent)]"
+                className="anim-float mx-auto h-8 w-8 text-[var(--accent)]"
                 aria-hidden="true"
               />
               <h2 className="mt-3 text-base font-bold text-[var(--fg)]">
@@ -545,7 +546,7 @@ export function CategoriesCardsManager({
             </div>
           ) : (
             <div className="grid gap-4 md:grid-cols-2">
-              {cardSummaries.map((summary) => {
+              {cardSummaries.map((summary, cardIdx) => {
                 const rawCard = creditCards.find(
                   (c) => c.id === summary.card.id,
                 )!;
@@ -553,8 +554,12 @@ export function CategoriesCardsManager({
                 const palette = getReadableCardColors(summary.card.color);
 
                 return (
-                  <article
+                  <StaggerCard
                     key={summary.card.id}
+                    index={cardIdx}
+                    onceKey={`cc-card:${summary.card.id}`}
+                  >
+                  <article
                     className="rounded-2xl border border-white/15 p-5 shadow-sm"
                     style={{
                       backgroundColor: summary.card.color,
@@ -607,7 +612,7 @@ export function CategoriesCardsManager({
                           Fatura de {formatStatementMonthPt(validMonth)}
                         </p>
                         <p className="mt-0.5 text-lg font-extrabold tabular-nums">
-                          {formatMoney(summary.statementTotalCents)}
+                          <MoneyValue cents={summary.statementTotalCents} />
                         </p>
                         <p
                           className="text-[11px]"
@@ -625,7 +630,7 @@ export function CategoriesCardsManager({
                           Limite disponível
                         </p>
                         <p className="mt-0.5 text-lg font-extrabold tabular-nums">
-                          {formatMoney(summary.availableLimitCents)}
+                          <MoneyValue cents={summary.availableLimitCents} />
                         </p>
                         <p
                           className="text-[11px] tabular-nums"
@@ -650,21 +655,19 @@ export function CategoriesCardsManager({
                           Livre: {formatMoney(summary.availableLimitCents)}
                         </span>
                       </div>
-                      <div
-                        className="h-2 w-full overflow-hidden rounded-full"
-                        style={{ backgroundColor: palette.trackBg }}
-                      >
-                        <div
-                          className="h-full rounded-full transition-all duration-200"
-                          style={{
-                            width: `${usageClamped}%`,
-                            backgroundColor:
-                              summary.limitUsagePct >= 100
-                                ? "#FCA5A5"
-                                : palette.fillColor,
-                          }}
-                        />
-                      </div>
+                      <AnimatedProgressBar
+                        percent={usageClamped}
+                        ariaLabel={`Uso do limite do cartão ${summary.card.name}`}
+                        trackClassName="h-2 bg-transparent"
+                        trackStyle={{ backgroundColor: palette.trackBg }}
+                        fillClassName="bg-transparent"
+                        fillStyle={{
+                          backgroundColor:
+                            summary.limitUsagePct >= 100
+                              ? "#FCA5A5"
+                              : palette.fillColor,
+                        }}
+                      />
                     </div>
 
                     {summary.effectiveAlertLevel !== "none" && (
@@ -698,7 +701,10 @@ export function CategoriesCardsManager({
                     >
                       <button
                         type="button"
-                        onClick={() => setDetailCard(rawCard)}
+                        onClick={() => {
+                          setLastDetailCard(rawCard);
+                          setDetailCard(rawCard);
+                        }}
                         className="inline-flex min-h-9 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition hover:opacity-90"
                         style={{
                           backgroundColor: palette.fillColor,
@@ -736,38 +742,35 @@ export function CategoriesCardsManager({
                       </button>
                     </div>
                   </article>
+                  </StaggerCard>
                 );
               })}
             </div>
           )}
         </div>
       )}
+      </DirectionalSlide>
 
       {/* MODAL CATEGORIA */}
-      {showCategoryModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="cat-modal-title"
-          className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-end justify-center p-0 sm:items-center sm:p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowCategoryModal(false);
-          }}
-        >
-          <div className="glass-panel anim-sheet flex w-full max-w-md flex-col overflow-hidden rounded-t-3xl shadow-2xl sm:rounded-2xl">
-            <div className="shrink-0 flex items-center justify-between border-b border-[var(--border)] px-5 pb-3.5 pt-4 sm:px-6 sm:pt-5">
-              <h2 id="cat-modal-title" className="text-lg font-bold text-[var(--fg)]">
-                {editingCategory ? "Editar categoria" : "Nova categoria"}
-              </h2>
-              <button
-                type="button"
-                aria-label="Fechar"
-                onClick={() => setShowCategoryModal(false)}
-                className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
+      <MotionSheet
+        open={showCategoryModal}
+        onClose={() => setShowCategoryModal(false)}
+        ariaLabelledBy="cat-modal-title"
+        maxWidthClass="max-w-md"
+      >
+        <div className="shrink-0 flex items-center justify-between border-b border-[var(--border)] px-5 pb-3.5 pt-4 sm:px-6 sm:pt-5">
+          <h2 id="cat-modal-title" className="text-lg font-bold text-[var(--fg)]">
+            {editingCategory ? "Editar categoria" : "Nova categoria"}
+          </h2>
+          <button
+            type="button"
+            aria-label="Fechar"
+            onClick={() => setShowCategoryModal(false)}
+            className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
 
             <form
               action={catAction}
@@ -910,25 +913,21 @@ export function CategoriesCardsManager({
                 </Button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </MotionSheet>
 
       {/* MODAL MESCLAR CATEGORIAS */}
-      {mergingSource && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="merge-modal-title"
-          className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-center justify-center p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setMergingSource(null);
-          }}
-        >
-          <div className="glass-panel anim-sheet flex w-full max-w-md flex-col overflow-hidden rounded-2xl shadow-2xl">
+      <MotionSheet
+        open={Boolean(mergingSource)}
+        onClose={() => setMergingSource(null)}
+        ariaLabelledBy="merge-modal-title"
+        align="center"
+        maxWidthClass="max-w-md"
+      >
+        {(mergingSource ?? lastMergingSource) && (
+          <>
             <div className="shrink-0 border-b border-[var(--border)] px-6 pb-3.5 pt-5">
               <h2 id="merge-modal-title" className="text-lg font-bold text-[var(--fg)]">
-                Mesclar categoria &ldquo;{mergingSource.name}&rdquo;
+                Mesclar categoria &ldquo;{(mergingSource ?? lastMergingSource)!.name}&rdquo;
               </h2>
             </div>
             <form
@@ -937,9 +936,11 @@ export function CategoriesCardsManager({
             >
               <div className="panel-scroll-body space-y-4 px-6 py-4">
                 <p className="text-xs text-[var(--fg-muted)]">
-                  Todos os lançamentos de <strong>{mergingSource.name}</strong>{" "}
+                  Todos os lançamentos de{" "}
+                  <strong>{(mergingSource ?? lastMergingSource)!.name}</strong>{" "}
                   serão movidos para a categoria de destino e{" "}
-                  <strong>{mergingSource.name}</strong> será removida.
+                  <strong>{(mergingSource ?? lastMergingSource)!.name}</strong>{" "}
+                  será removida.
                 </p>
                 <div className="space-y-1.5">
                   <label
@@ -955,7 +956,9 @@ export function CategoriesCardsManager({
                     className="block min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--fg)]"
                   >
                     {categories
-                      .filter((c) => c.id !== mergingSource.id)
+                      .filter(
+                        (c) => c.id !== (mergingSource ?? lastMergingSource)!.id,
+                      )
                       .map((c) => (
                         <option key={c.id} value={c.id}>
                           {c.name}
@@ -977,29 +980,31 @@ export function CategoriesCardsManager({
                 </Button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </MotionSheet>
 
       {/* FORMULÁRIO ÚNICO DE CARTÃO */}
-      {showCardModal && (
-        <CreditCardFormModal
-          planId={planId}
-          editingCard={editingCard}
-          onClose={() => {
-            setShowCardModal(false);
-            setEditingCard(null);
-          }}
-          onSaved={(msg) => setFeedback({ variant: "success", text: msg })}
-        />
-      )}
+      <CreditCardFormModal
+        key={editingCard?.id ?? (showCardModal ? "new-open" : "new-closed")}
+        open={showCardModal}
+        planId={planId}
+        editingCard={editingCard}
+        onClose={() => {
+          setShowCardModal(false);
+          setEditingCard(null);
+        }}
+        onSaved={(msg) => setFeedback({ variant: "success", text: msg })}
+      />
 
-      {detailCard && (
+      {(detailCard ?? lastDetailCard) && (
         <CardDetailModal
+          key={(detailCard ?? lastDetailCard)!.id}
+          open={Boolean(detailCard)}
           planId={planId}
           todayIso={todayIso}
           initialStatementMonth={validMonth}
-          card={detailCard}
+          card={(detailCard ?? lastDetailCard)!}
           accounts={accounts}
           statements={creditCardStatements}
           transactions={transactions}

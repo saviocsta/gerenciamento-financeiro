@@ -1,5 +1,6 @@
 "use client";
 
+import { AnimatePresence, motion } from "framer-motion";
 import { Eye, EyeOff } from "lucide-react";
 import {
   createContext,
@@ -10,7 +11,10 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useAnimatedCents } from "@/components/motion/animated-number";
+import { useAppReducedMotion } from "@/components/motion/motion-provider";
 import { formatCentsToBrl, type Cents } from "@/lib/finance/money";
+import { DURATION, EASE_ENTER, EASE_EXIT } from "@/lib/motion";
 import {
   syncAndroidWidget,
   syncScheduledReminders,
@@ -177,17 +181,42 @@ export function MoneyValue({
   signed = false,
   prefix,
   className = "",
+  animate = true,
 }: {
   cents: Cents;
   signed?: boolean;
   prefix?: string;
   className?: string;
+  animate?: boolean;
 }) {
-  const { formatMoney } = usePrivacy();
+  const { hideValues, formatMoney } = usePrivacy();
+  const reducedMotion = useAppReducedMotion();
+  const animatedCents = useAnimatedCents(cents, hideValues || !animate);
+
+  if (hideValues) {
+    return (
+      <motion.span
+        key="masked"
+        initial={reducedMotion ? false : { opacity: 0.4 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: DURATION.fast, ease: EASE_ENTER }}
+        className={`tabular-nums ${className}`}
+      >
+        {MASKED_CURRENCY_TEXT}
+      </motion.span>
+    );
+  }
+
   return (
-    <span className={`tabular-nums ${className}`}>
-      {formatMoney(cents, { signed, prefix })}
-    </span>
+    <motion.span
+      key="visible"
+      initial={reducedMotion ? false : { opacity: 0.4 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: DURATION.fast, ease: EASE_ENTER }}
+      className={`tabular-nums ${className}`}
+    >
+      {formatMoney(animatedCents, { signed, prefix })}
+    </motion.span>
   );
 }
 
@@ -199,6 +228,7 @@ export function PrivacyToggleButton({
   className?: string;
 }) {
   const { hideValues, toggleHideValues } = usePrivacy();
+  const reducedMotion = useAppReducedMotion();
 
   return (
     <button
@@ -211,11 +241,49 @@ export function PrivacyToggleButton({
         compact ? "h-9 w-9 shrink-0" : "min-h-9 px-3 text-xs font-semibold"
       } ${className}`}
     >
-      {hideValues ? (
-        <EyeOff className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-      ) : (
-        <Eye className="h-4 w-4 text-[var(--fg-muted)]" aria-hidden="true" />
-      )}
+      <AnimatePresence mode="wait" initial={false}>
+        {hideValues ? (
+          <motion.span
+            key="eye-off"
+            initial={reducedMotion ? false : { opacity: 0, scale: 0.72, rotate: -18 }}
+            animate={{ opacity: 1, scale: 1, rotate: 0 }}
+            exit={
+              reducedMotion
+                ? { opacity: 0, transition: { duration: 0.01 } }
+                : {
+                    opacity: 0,
+                    scale: 0.72,
+                    rotate: 18,
+                    transition: { duration: DURATION.exit, ease: EASE_EXIT },
+                  }
+            }
+            transition={{ duration: DURATION.fast, ease: EASE_ENTER }}
+            className="inline-flex items-center justify-center"
+          >
+            <EyeOff className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+          </motion.span>
+        ) : (
+          <motion.span
+            key="eye-on"
+            initial={reducedMotion ? false : { opacity: 0, scale: 0.72, rotate: 18 }}
+            animate={{ opacity: 1, scale: 1, rotate: 0 }}
+            exit={
+              reducedMotion
+                ? { opacity: 0, transition: { duration: 0.01 } }
+                : {
+                    opacity: 0,
+                    scale: 0.72,
+                    rotate: -18,
+                    transition: { duration: DURATION.exit, ease: EASE_EXIT },
+                  }
+            }
+            transition={{ duration: DURATION.fast, ease: EASE_ENTER }}
+            className="inline-flex items-center justify-center"
+          >
+            <Eye className="h-4 w-4 text-[var(--fg-muted)]" aria-hidden="true" />
+          </motion.span>
+        )}
+      </AnimatePresence>
       {!compact && <span>{hideValues ? "Mostrar" : "Ocultar"}</span>}
     </button>
   );

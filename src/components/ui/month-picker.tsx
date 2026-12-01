@@ -2,6 +2,7 @@
 
 import { Calendar, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { DirectionalSlide, MotionPopover } from "@/components/motion/primitives";
 import { cn } from "@/lib/utils";
 
 const MONTHS_SHORT = [
@@ -101,6 +102,7 @@ export function MonthPicker({
 
   const [open, setOpen] = useState(false);
   const [viewYear, setViewYear] = useState(parsedYear);
+  const [yearDirection, setYearDirection] = useState<1 | -1 | 0>(0);
 
   useEffect(() => {
     if (!open) return;
@@ -208,102 +210,112 @@ export function MonthPicker({
         )}
       </div>
 
-      {open && (
-        <div
-          role="dialog"
-          aria-label="Seletor de mês e ano"
-          className={cn(
-            "absolute z-50 mt-1.5 w-64 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/98 p-3 shadow-xl shadow-black/15 backdrop-blur-xl dark:shadow-black/45",
-            align === "right" ? "right-0" : "left-0",
-          )}
+      <MotionPopover
+        open={open}
+        role="dialog"
+        ariaLabel="Seletor de mês e ano"
+        className={cn(
+          "absolute z-50 mt-1.5 w-64 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/98 p-3 shadow-xl shadow-black/15 backdrop-blur-xl dark:shadow-black/45",
+          align === "right" ? "right-0" : "left-0",
+        )}
+      >
+        <div className="flex items-center justify-between gap-2 pb-2.5">
+          <button
+            type="button"
+            aria-label="Ano anterior"
+            onClick={() => {
+              setYearDirection(-1);
+              setViewYear((y) => y - 1);
+            }}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg)] text-[var(--fg-muted)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--fg)]"
+          >
+            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+          </button>
+          <span className="text-sm font-bold tabular-nums text-[var(--fg)]">
+            {viewYear}
+          </span>
+          <button
+            type="button"
+            aria-label="Próximo ano"
+            onClick={() => {
+              setYearDirection(1);
+              setViewYear((y) => y + 1);
+            }}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg)] text-[var(--fg-muted)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--fg)]"
+          >
+            <ChevronRight className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <DirectionalSlide
+          slideKey={viewYear}
+          direction={yearDirection}
+          distance={14}
+          className="grid grid-cols-3 gap-1.5"
         >
-          <div className="flex items-center justify-between gap-2 pb-2.5">
-            <button
-              type="button"
-              aria-label="Ano anterior"
-              onClick={() => setViewYear((y) => y - 1)}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg)] text-[var(--fg-muted)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--fg)]"
-            >
-              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-            </button>
-            <span className="text-sm font-bold tabular-nums text-[var(--fg)]">
-              {viewYear}
-            </span>
-            <button
-              type="button"
-              aria-label="Próximo ano"
-              onClick={() => setViewYear((y) => y + 1)}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg)] text-[var(--fg-muted)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--fg)]"
-            >
-              <ChevronRight className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
+          {MONTHS_SHORT.map((shortName, idx) => {
+            const ymCandidate = `${viewYear}-${String(idx + 1).padStart(2, "0")}`;
+            const isSelected =
+              parsedYear === viewYear && parsedMonth === idx + 1 && Boolean(value);
+            const isToday = ymCandidate === fallbackTodayYm;
 
-          <div className="grid grid-cols-3 gap-1.5">
-            {MONTHS_SHORT.map((shortName, idx) => {
-              const ymCandidate = `${viewYear}-${String(idx + 1).padStart(2, "0")}`;
-              const isSelected =
-                parsedYear === viewYear && parsedMonth === idx + 1 && Boolean(value);
-              const isToday = ymCandidate === fallbackTodayYm;
+            return (
+              <button
+                key={shortName}
+                type="button"
+                onClick={() => handleSelectMonth(idx)}
+                className={cn(
+                  "min-h-9 rounded-xl px-2 py-1.5 text-xs font-semibold transition-colors",
+                  isSelected
+                    ? "bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs"
+                    : isToday
+                      ? "border border-[var(--accent)]/50 bg-[var(--accent)]/10 text-[var(--accent)] hover:bg-[var(--accent)]/20"
+                      : "text-[var(--fg)] hover:bg-[var(--surface-muted)]",
+                )}
+              >
+                {shortName}
+              </button>
+            );
+          })}
+        </DirectionalSlide>
 
-              return (
-                <button
-                  key={shortName}
-                  type="button"
-                  onClick={() => handleSelectMonth(idx)}
-                  className={cn(
-                    "min-h-9 rounded-xl px-2 py-1.5 text-xs font-semibold transition-all",
-                    isSelected
-                      ? "bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs"
-                      : isToday
-                        ? "border border-[var(--accent)]/50 bg-[var(--accent)]/10 text-[var(--accent)] hover:bg-[var(--accent)]/20"
-                        : "text-[var(--fg)] hover:bg-[var(--surface-muted)]",
-                  )}
-                >
-                  {shortName}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="mt-2.5 flex items-center justify-between border-t border-[var(--border)] pt-2">
+        <div className="mt-2.5 flex items-center justify-between border-t border-[var(--border)] pt-2">
+          <button
+            type="button"
+            onClick={() => {
+              onChange(fallbackTodayYm);
+              setOpen(false);
+            }}
+            className="rounded-lg px-2 py-1 text-[11px] font-semibold text-[var(--accent)] hover:bg-[var(--accent)]/10"
+          >
+            {todayLabel}
+          </button>
+          {allowClear && (
             <button
               type="button"
               onClick={() => {
-                onChange(fallbackTodayYm);
+                onChange("");
                 setOpen(false);
               }}
-              className="rounded-lg px-2 py-1 text-[11px] font-semibold text-[var(--accent)] hover:bg-[var(--accent)]/10"
+              className="rounded-lg px-2 py-1 text-[11px] font-medium text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
             >
-              {todayLabel}
+              {clearLabel}
             </button>
-            {allowClear && (
-              <button
-                type="button"
-                onClick={() => {
-                  onChange("");
-                  setOpen(false);
-                }}
-                className="rounded-lg px-2 py-1 text-[11px] font-medium text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
-              >
-                {clearLabel}
-              </button>
-            )}
-          </div>
-
-          {footerExtra && (
-            <div className="mt-2 border-t border-[var(--border)] pt-2">
-              {footerExtra}
-            </div>
           )}
         </div>
-      )}
+
+        {footerExtra && (
+          <div className="mt-2 border-t border-[var(--border)] pt-2">
+            {footerExtra}
+          </div>
+        )}
+      </MotionPopover>
 
       {hint && !error && (
         <p className="text-xs text-[var(--fg-muted)]">{hint}</p>
       )}
       {error && (
-        <p role="alert" className="text-xs font-medium text-[var(--danger)]">
+        <p role="alert" className="anim-shake text-xs font-medium text-[var(--danger)]">
           {error}
         </p>
       )}

@@ -16,7 +16,10 @@ export function AuthShell({ title, subtitle, children, footer }: AuthShellProps)
       </header>
 
       <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center">
-        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-sm sm:p-8">
+        <div
+          style={{ ["--i" as string]: 0 }}
+          className="anim-rise rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-sm sm:p-8"
+        >
           <div className="mb-6 space-y-1.5">
             <h1 className="text-2xl font-bold tracking-tight text-[var(--fg)]">
               {title}

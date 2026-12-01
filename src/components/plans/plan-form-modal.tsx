@@ -7,6 +7,7 @@ import {
   updatePlanAction,
   type PlanActionResult,
 } from "@/app/actions/plans";
+import { MotionSheet } from "@/components/motion/primitives";
 import { usePrivacy } from "@/components/privacy/privacy-provider";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -19,6 +20,7 @@ import type { PlanIconId, PlanRow } from "@/lib/supabase/types";
 import { PlanBadge, PlanIcon } from "./plan-icon";
 
 interface PlanFormModalProps {
+  open?: boolean;
   mode: "create" | "edit";
   plan?: PlanRow | null;
   defaultDate: string;
@@ -35,6 +37,7 @@ function centsToInputBrl(cents: number): string {
 }
 
 export function PlanFormModal({
+  open = true,
   mode,
   plan,
   defaultDate,
@@ -76,17 +79,13 @@ export function PlanFormModal({
   }, [onClose]);
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="plan-modal-title"
-      className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-end justify-center p-0 sm:items-center sm:p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <MotionSheet
+      open={open}
+      onClose={onClose}
+      ariaLabelledBy="plan-modal-title"
+      maxWidthClass="max-w-lg"
     >
-      <div className="glass-panel anim-sheet flex w-full max-w-lg flex-col overflow-hidden rounded-t-3xl shadow-2xl sm:rounded-2xl">
-        <div className="shrink-0 flex items-center justify-between gap-3 border-b border-[var(--border)] px-5 pb-3.5 pt-4 sm:px-6 sm:pt-5">
+      <div className="shrink-0 flex items-center justify-between gap-3 border-b border-[var(--border)] px-5 pb-3.5 pt-4 sm:px-6 sm:pt-5">
           <div>
             <h2
               id="plan-modal-title"
@@ -270,7 +269,6 @@ export function PlanFormModal({
             </Button>
           </div>
         </form>
-      </div>
-    </div>
+    </MotionSheet>
   );
 }

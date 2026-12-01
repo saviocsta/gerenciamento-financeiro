@@ -1,5 +1,6 @@
 "use client";
 
+import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowLeft,
   Banknote,
@@ -8,7 +9,6 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Circle,
   CopyPlus,
   CreditCard,
   ListChecks,
@@ -36,7 +36,17 @@ import {
 } from "react";
 import { CardsCarousel } from "@/components/cards/cards-carousel";
 import { PageHeader } from "@/components/layout/page-header";
-import { usePrivacy } from "@/components/privacy/privacy-provider";
+import { useAppReducedMotion } from "@/components/motion/motion-provider";
+import {
+  AnimatedCheckIcon,
+  AnimatedSwitch,
+  AnimatedTabBar,
+  CollapsibleSection,
+  DirectionalSlide,
+  FloatingToast,
+  MotionSheet,
+} from "@/components/motion/primitives";
+import { MoneyValue, usePrivacy } from "@/components/privacy/privacy-provider";
 import { EmptyState } from "@/components/ui/empty-state";
 import {
   isCreditCardPaymentMethod,
@@ -83,14 +93,14 @@ import {
   softDeleteSeriesTransactionsAction,
   updateSeriesTransactionsAction,
 } from "@/app/actions/planning";
-import { Alert } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Button, type ButtonFeedbackState } from "@/components/ui/button";
 import { CustomSelect } from "@/components/ui/custom-select";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { MonthPicker } from "@/components/ui/month-picker";
 import { formatIsoDateBr } from "@/lib/finance/dates";
 import { sumCents } from "@/lib/finance/money";
+import { DURATION, EASE_ENTER, EASE_EXIT } from "@/lib/motion";
 import {
   countActiveTransactionFilters,
   getPeriodBalanceLabel,
@@ -154,10 +164,23 @@ export function TransactionsManager({
   canRedo,
 }: TransactionsManagerProps) {
   const { formatMoney } = usePrivacy();
+  const reducedMotion = useAppReducedMotion();
   const [view, setView] = useState<"active" | "trash">("active");
   const [monthFilter, setMonthFilter] = useState<string>(
     initialMonth ?? todayIso.slice(0, 7),
   );
+  const [monthDir, setMonthDir] = useState<1 | -1 | 0>(0);
+
+  function changeMonth(nextYm: string, explicitDir?: 1 | -1 | 0) {
+    if (explicitDir !== undefined) {
+      setMonthDir(explicitDir);
+    } else if (nextYm && monthFilter) {
+      setMonthDir(nextYm > monthFilter ? 1 : nextYm < monthFilter ? -1 : 0);
+    } else {
+      setMonthDir(0);
+    }
+    setMonthFilter(nextYm);
+  }
   const [searchQuery, setSearchQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<"all" | TransactionRow["type"]>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "paid" | "pending">("all");
@@ -180,6 +203,14 @@ export function TransactionsManager({
   >("single");
   const [deletingSeriesTx, setDeletingSeriesTx] =
     useState<TransactionRow | null>(null);
+  const [lastDeletingSeriesTx, setLastDeletingSeriesTx] =
+    useState<TransactionRow | null>(null);
+  const [saveFeedback, setSaveFeedback] = useState<ButtonFeedbackState>("idle");
+  const [swipePreview, setSwipePreview] = useState<{
+    key: string;
+    dx: number;
+  } | null>(null);
+  const [justToggledTxId, setJustToggledTxId] = useState<string | null>(null);
   const [txType, setTxType] = useState<TransactionRow["type"]>("expense");
   const [modalPaymentMethod, setModalPaymentMethod] =
     useState<FormPaymentMethod>("pix");
@@ -409,6 +440,7 @@ export function TransactionsManager({
     ActionResult | null,
     FormData
   >(async (prev, fd) => {
+    setSaveFeedback("idle");
     let res: ActionResult;
     if (editingTx && editingTx.recurrence_id && editSeriesScope !== "single") {
       res = await updateSeriesTransactionsAction({
@@ -426,11 +458,18 @@ export function TransactionsManager({
       res = await saveTransactionAction(prev, fd);
     }
     if (res.ok) {
-      setShowModal(false);
-      setEditingTx(null);
-      setRepeatingTx(null);
-      setEditSeriesScope("single");
-      setIsRecurring(false);
+      setSaveFeedback("success");
+      window.setTimeout(() => {
+        setSaveFeedback("idle");
+        setShowModal(false);
+        setEditingTx(null);
+        setRepeatingTx(null);
+        setEditSeriesScope("single");
+        setIsRecurring(false);
+      }, 280);
+    } else {
+      setSaveFeedback("error");
+      window.setTimeout(() => setSaveFeedback("idle"), 380);
     }
     if (res.message) {
       setFeedback({ variant: res.ok ? "success" : "error", text: res.message });
@@ -770,12 +809,24 @@ export function TransactionsManager({
     }
 
     const onPrevMonth = () =>
-      setMonthFilter((prev) =>
-        addYearMonths(prev && /^\d{4}-\d{2}$/.test(prev) ? prev : todayIso.slice(0, 7), -1),
+      changeMonth(
+        addYearMonths(
+          monthFilter && /^\d{4}-\d{2}$/.test(monthFilter)
+            ? monthFilter
+            : todayIso.slice(0, 7),
+          -1,
+        ),
+        -1,
       );
     const onNextMonth = () =>
-      setMonthFilter((prev) =>
-        addYearMonths(prev && /^\d{4}-\d{2}$/.test(prev) ? prev : todayIso.slice(0, 7), 1),
+      changeMonth(
+        addYearMonths(
+          monthFilter && /^\d{4}-\d{2}$/.test(monthFilter)
+            ? monthFilter
+            : todayIso.slice(0, 7),
+          1,
+        ),
+        1,
       );
     const onFocusSearch = () => searchInputRef.current?.focus();
     const onNewItem = () => {
@@ -826,6 +877,7 @@ export function TransactionsManager({
       const tx = activeFocusedTx();
       if (!tx) return;
       if (tx.recurrence_id) {
+        setLastDeletingSeriesTx(tx);
         setDeletingSeriesTx(tx);
         return;
       }
@@ -952,25 +1004,24 @@ export function TransactionsManager({
         }
       />
 
-      {feedback && (
-        <div className="anim-fade flex items-center justify-between gap-2">
-          <div className="flex-1">
-            <Alert variant={feedback.variant}>{feedback.text}</Alert>
-          </div>
-          {feedback.canUndoToast && (
-            <Button
+      <FloatingToast
+        message={feedback?.text ?? null}
+        variant={feedback?.variant ?? "success"}
+        onDismiss={() => setFeedback(null)}
+        action={
+          feedback?.canUndoToast ? (
+            <button
               type="button"
-              variant="outline"
               disabled={isMutating}
               onClick={() => runAction(() => undoLastTransactionAction(planId))}
-              className="min-h-10 shrink-0 px-3 text-xs"
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[var(--surface)] px-2.5 py-1 text-[11px] font-bold text-[var(--fg)] shadow-xs hover:bg-[var(--surface-muted)]"
             >
-              <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <Undo2 className="h-3 w-3" aria-hidden="true" />
               Desfazer
-            </Button>
-          )}
-        </div>
-      )}
+            </button>
+          ) : undefined
+        }
+      />
 
       {view === "active" ? (
         <>
@@ -983,13 +1034,14 @@ export function TransactionsManager({
                   type="button"
                   aria-label="Mês anterior"
                   onClick={() =>
-                    setMonthFilter((prev) =>
+                    changeMonth(
                       addYearMonths(
-                        prev && /^\d{4}-\d{2}$/.test(prev)
-                          ? prev
+                        monthFilter && /^\d{4}-\d{2}$/.test(monthFilter)
+                          ? monthFilter
                           : todayIso.slice(0, 7),
                         -1,
                       ),
+                      -1,
                     )
                   }
                   className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
@@ -1000,7 +1052,7 @@ export function TransactionsManager({
                 <MonthPicker
                   ariaLabel="Escolher mês e opções do período"
                   value={monthFilter}
-                  onChange={setMonthFilter}
+                  onChange={(ym) => changeMonth(ym)}
                   referenceTodayYm={todayIso.slice(0, 7)}
                   placeholder="Todos os meses"
                   todayLabel="Mês atual"
@@ -1011,32 +1063,16 @@ export function TransactionsManager({
                   className="min-w-0 flex-1 lg:min-w-[200px]"
                   footerExtra={
                     monthFilter ? (
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={includePreviousBalance}
-                        onClick={() =>
-                          setIncludePreviousBalance((prev) => !prev)
-                        }
-                        className="flex w-full items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-left text-xs font-medium text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
-                      >
+                      <div className="flex w-full items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-left text-xs font-medium text-[var(--fg)]">
                         <span>Somar mês anterior</span>
-                        <span
-                          className={`inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors ${
-                            includePreviousBalance
-                              ? "bg-[var(--accent)]"
-                              : "bg-[var(--border)]"
-                          }`}
-                        >
-                          <span
-                            className={`h-4 w-4 rounded-full bg-white shadow-xs transition-transform ${
-                              includePreviousBalance
-                                ? "translate-x-4"
-                                : "translate-x-0"
-                            }`}
-                          />
-                        </span>
-                      </button>
+                        <AnimatedSwitch
+                          checked={includePreviousBalance}
+                          onToggle={() =>
+                            setIncludePreviousBalance((prev) => !prev)
+                          }
+                          ariaLabel="Somar mês anterior"
+                        />
+                      </div>
                     ) : undefined
                   }
                 />
@@ -1045,13 +1081,14 @@ export function TransactionsManager({
                   type="button"
                   aria-label="Próximo mês"
                   onClick={() =>
-                    setMonthFilter((prev) =>
+                    changeMonth(
                       addYearMonths(
-                        prev && /^\d{4}-\d{2}$/.test(prev)
-                          ? prev
+                        monthFilter && /^\d{4}-\d{2}$/.test(monthFilter)
+                          ? monthFilter
                           : todayIso.slice(0, 7),
                         1,
                       ),
+                      1,
                     )
                   }
                   className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
@@ -1181,6 +1218,13 @@ export function TransactionsManager({
             />
           )}
 
+          {/* CONTEÚDO DO PERÍODO COM DESLIZAMENTO DIRECIONAL AO TROCAR DE MÊS */}
+          <DirectionalSlide
+            slideKey={monthFilter || "all"}
+            direction={monthDir}
+            distance={18}
+            className="space-y-4 sm:space-y-5"
+          >
           {/* CARD UNIFICADO DE RESUMO (SALDO GRANDE + ENTRADAS / SAÍDAS / GUARDADO) */}
           <section
             aria-label="Resumo do período"
@@ -1202,7 +1246,7 @@ export function TransactionsManager({
                       : "text-[var(--fg)]"
                   }`}
                 >
-                  {formatMoney(effectiveNetCents)}
+                  <MoneyValue cents={effectiveNetCents} />
                 </p>
               </div>
 
@@ -1221,8 +1265,8 @@ export function TransactionsManager({
 
             {applyPreviousBalance ? (
               <p className="mt-1 text-[11px] tabular-nums text-[var(--fg-muted)]">
-                Mês anterior: {formatMoney(previousMonthCarryCents)} · Este mês:{" "}
-                {formatMoney(totals.net)}
+                Mês anterior: <MoneyValue cents={previousMonthCarryCents} /> · Este mês:{" "}
+                <MoneyValue cents={totals.net} />
               </p>
             ) : effectiveNetCents < 0 ? (
               <p className="mt-1 text-[11px] font-medium text-[var(--danger)]">
@@ -1244,7 +1288,7 @@ export function TransactionsManager({
                   />
                 </span>
                 <span className="mt-0.5 block text-sm font-bold tabular-nums text-[var(--success)] sm:text-base">
-                  {formatMoney(totals.income, { prefix: "+" })}
+                  <MoneyValue cents={totals.income} prefix="+" />
                 </span>
               </button>
 
@@ -1253,11 +1297,11 @@ export function TransactionsManager({
                   Saídas
                 </span>
                 <span className="mt-0.5 block text-sm font-bold tabular-nums text-[var(--danger)] sm:text-base">
-                  {formatMoney(totals.expense, { prefix: "-" })}
+                  <MoneyValue cents={totals.expense} prefix="-" />
                 </span>
                 {totals.payrollLoanTotal > 0 && (
                   <span className="mt-0.5 block text-[10px] tabular-nums text-[var(--fg-muted)]">
-                    {formatMoney(totals.payrollLoanTotal, { prefix: "+" })} folha
+                    <MoneyValue cents={totals.payrollLoanTotal} prefix="+" /> folha
                   </span>
                 )}
               </div>
@@ -1267,7 +1311,7 @@ export function TransactionsManager({
                   Guardado
                 </span>
                 <span className="mt-0.5 block text-sm font-bold tabular-nums text-[var(--accent)] sm:text-base">
-                  {formatMoney(totals.savings)}
+                  <MoneyValue cents={totals.savings} />
                 </span>
               </div>
             </div>
@@ -1425,6 +1469,7 @@ export function TransactionsManager({
               </div>
 
               <ul className="divide-y divide-[var(--border)]">
+                <AnimatePresence initial={false}>
                 {displayGroups.map((group) => {
                   const isOpen = Boolean(expandedKeys[group.key]);
                   const primary = group.primary;
@@ -1434,6 +1479,9 @@ export function TransactionsManager({
                   const card = primary.credit_card_id
                     ? cardMap.get(primary.credit_card_id)
                     : null;
+                  const activeSwipeDx =
+                    swipePreview?.key === group.key ? swipePreview.dx : 0;
+                  const isRowFlash = justToggledTxId === primary.id;
 
                   const groupAllSelected = group.items.every((it) =>
                     selectedIds.includes(it.id),
@@ -1450,6 +1498,24 @@ export function TransactionsManager({
                         Array.from(new Set([...prev, ...ids])),
                       );
                     }
+                  }
+
+                  function triggerStatusToggle(targetId: string) {
+                    setJustToggledTxId(targetId);
+                    window.setTimeout(() => setJustToggledTxId(null), 360);
+                    startMutation(async () => {
+                      const res = await toggleTransactionStatusAction(
+                        planId,
+                        targetId,
+                      );
+                      if (res.message) {
+                        setFeedback({
+                          variant: res.ok ? "success" : "error",
+                          text: res.message,
+                          canUndoToast: res.ok,
+                        });
+                      }
+                    });
                   }
 
                   function handleRowTouchStart(e: React.TouchEvent) {
@@ -1477,6 +1543,7 @@ export function TransactionsManager({
                     longPressTimerRef.current = window.setTimeout(() => {
                       if (touchGestureRef.current?.groupKey === group.key) {
                         touchGestureRef.current.longPressed = true;
+                        setSwipePreview(null);
                         setSelectionMode(true);
                         toggleGroupSelect();
                       }
@@ -1492,19 +1559,29 @@ export function TransactionsManager({
                       Boolean(deletingSeriesTx)
                     ) {
                       touchGestureRef.current = null;
+                      setSwipePreview(null);
                       return;
                     }
                     const touch = e.touches[0];
                     const state = touchGestureRef.current;
                     if (!touch || !state) return;
-                    if (
-                      Math.abs(touch.clientX - state.x) > 14 ||
-                      Math.abs(touch.clientY - state.y) > 14
-                    ) {
+                    const dx = touch.clientX - state.x;
+                    const dy = touch.clientY - state.y;
+                    if (Math.abs(dx) > 14 || Math.abs(dy) > 14) {
                       if (longPressTimerRef.current) {
                         window.clearTimeout(longPressTimerRef.current);
                         longPressTimerRef.current = null;
                       }
+                    }
+                    // Mostra ações coloridas ao deslizar horizontalmente um lançamento individual
+                    if (
+                      !group.isGroup &&
+                      !state.longPressed &&
+                      Math.abs(dx) > 12 &&
+                      Math.abs(dx) > Math.abs(dy) * 1.25
+                    ) {
+                      const clamped = Math.max(-110, Math.min(110, dx));
+                      setSwipePreview({ key: group.key, dx: clamped });
                     }
                   }
 
@@ -1515,6 +1592,7 @@ export function TransactionsManager({
                     }
                     const state = touchGestureRef.current;
                     touchGestureRef.current = null;
+                    setSwipePreview(null);
                     if (
                       isAnyModalOpen() ||
                       showModal ||
@@ -1532,23 +1610,10 @@ export function TransactionsManager({
                     const dy = Math.abs(touch.clientY - state.y);
                     if (Math.abs(dx) >= 72 && dy < 44 && !isMutating) {
                       if (dx > 0) {
-                        // Deslizar para direita -> alternar pago/pendente com Desfazer
-                        startMutation(async () => {
-                          const res = await toggleTransactionStatusAction(
-                            planId,
-                            primary.id,
-                          );
-                          if (res.message) {
-                            setFeedback({
-                              variant: res.ok ? "success" : "error",
-                              text: res.message,
-                              canUndoToast: res.ok,
-                            });
-                          }
-                        });
+                        triggerStatusToggle(primary.id);
                       } else {
-                        // Deslizar para esquerda -> mover para lixeira com Desfazer
                         if (primary.recurrence_id) {
+                          setLastDeletingSeriesTx(primary);
                           setDeletingSeriesTx(primary);
                         } else {
                           startMutation(async () => {
@@ -1570,14 +1635,71 @@ export function TransactionsManager({
                   }
 
                   return (
-                    <li key={group.key} className="bg-[var(--surface)]">
+                    <motion.li
+                      key={group.key}
+                      layout={reducedMotion || activeSwipeDx !== 0 ? false : "position"}
+                      initial={reducedMotion ? false : { opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={
+                        reducedMotion
+                          ? { opacity: 0, transition: { duration: 0.01 } }
+                          : {
+                              opacity: 0,
+                              x: -24,
+                              transition: { duration: DURATION.exit, ease: EASE_EXIT },
+                            }
+                      }
+                      transition={{ duration: DURATION.base, ease: EASE_ENTER }}
+                      className="relative overflow-hidden bg-[var(--surface)]"
+                    >
+                      {/* AÇÕES COLORIDAS REVELADAS AO DESLIZAR */}
+                      {!group.isGroup && activeSwipeDx !== 0 && (
+                        <div
+                          aria-hidden="true"
+                          className={`pointer-events-none absolute inset-0 flex items-center px-5 text-xs font-bold text-white ${
+                            activeSwipeDx > 0
+                              ? "justify-start bg-emerald-600"
+                              : "justify-end bg-rose-600"
+                          }`}
+                        >
+                          {activeSwipeDx > 0 ? (
+                            <span className="inline-flex items-center gap-1.5">
+                              <CheckCircle2 className="h-4 w-4" />
+                              {primary.status === "paid"
+                                ? "Marcar pendente"
+                                : "Marcar pago"}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5">
+                              Excluir
+                              <Trash2 className="h-4 w-4" />
+                            </span>
+                          )}
+                        </div>
+                      )}
+
                       {/* CABEÇALHO COMPACTO DO GASTO/ENTRADA (CLIQUE ABRE PARA BAIXO) */}
                       <div
                         onTouchStart={handleRowTouchStart}
                         onTouchMove={handleRowTouchMove}
                         onTouchEnd={handleRowTouchEnd}
-                        className={`flex items-center gap-2.5 px-3.5 py-3 transition-colors hover:bg-[var(--bg)]/60 sm:px-4 ${
-                          groupAllSelected ? "bg-[var(--accent)]/8" : ""
+                        onTouchCancel={() => setSwipePreview(null)}
+                        style={{
+                          transform:
+                            activeSwipeDx !== 0
+                              ? `translate3d(${activeSwipeDx}px, 0, 0)`
+                              : undefined,
+                          transition:
+                            activeSwipeDx !== 0
+                              ? "none"
+                              : "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)",
+                        }}
+                        className={`relative z-10 flex items-center gap-2.5 bg-[var(--surface)] px-3.5 py-3 transition-colors hover:bg-[var(--bg)]/60 sm:px-4 ${
+                          groupAllSelected
+                            ? "bg-[var(--accent)]/8"
+                            : isRowFlash
+                              ? "bg-emerald-500/12"
+                              : ""
                         }`}
                       >
                         {showCheckboxes && (
@@ -1594,33 +1716,22 @@ export function TransactionsManager({
                           <button
                             type="button"
                             disabled={isMutating}
-                            onClick={() =>
-                              startMutation(async () => {
-                                const res = await toggleTransactionStatusAction(
-                                  planId,
-                                  primary.id,
-                                );
-                                if (res.message) {
-                                  setFeedback({
-                                    variant: res.ok ? "success" : "error",
-                                    text: res.message,
-                                    canUndoToast: res.ok,
-                                  });
-                                }
-                              })
-                            }
+                            onClick={() => triggerStatusToggle(primary.id)}
                             aria-label={
                               primary.status === "paid"
                                 ? `Marcar ${primary.description} como pendente`
                                 : `Marcar ${primary.description} como pago`
                             }
-                            className="shrink-0 text-[var(--accent)]"
+                            className={`shrink-0 transition-colors ${
+                              primary.status === "paid"
+                                ? "text-[var(--success)]"
+                                : "text-[var(--fg-muted)] hover:text-[var(--accent)]"
+                            }`}
                           >
-                            {primary.status === "paid" ? (
-                              <CheckCircle2 className="h-5 w-5 text-[var(--success)]" />
-                            ) : (
-                              <Circle className="h-5 w-5 text-[var(--fg-muted)]" />
-                            )}
+                            <AnimatedCheckIcon
+                              checked={primary.status === "paid"}
+                              size={20}
+                            />
                           </button>
                         )}
 
@@ -1724,9 +1835,9 @@ export function TransactionsManager({
                         </button>
                       </div>
 
-                      {/* CONTEÚDO EXPANDIDO PARA BAIXO (DATAS, DETALHES E AÇÕES) */}
-                      {isOpen && (
-                        <div className="anim-fade border-t border-[var(--border)] bg-[var(--bg)]/55 px-4 py-3">
+                      {/* CONTEÚDO EXPANDIDO PARA BAIXO COM ALTURA ANIMADA */}
+                      <CollapsibleSection open={isOpen}>
+                        <div className="border-t border-[var(--border)] bg-[var(--bg)]/55 px-4 py-3">
                           <ul className="divide-y divide-[var(--border)]">
                             {group.items.map((tx) => {
                               const txCat = tx.category_id
@@ -1769,13 +1880,16 @@ export function TransactionsManager({
                                           ? `Marcar ${tx.description} como pendente`
                                           : `Marcar ${tx.description} como pago`
                                       }
-                                      className="mt-0.5 shrink-0 text-[var(--accent)]"
+                                      className={`mt-0.5 shrink-0 transition-colors ${
+                                        tx.status === "paid"
+                                          ? "text-[var(--success)]"
+                                          : "text-[var(--fg-muted)] hover:text-[var(--accent)]"
+                                      }`}
                                     >
-                                      {tx.status === "paid" ? (
-                                        <CheckCircle2 className="h-4 w-4 text-[var(--success)]" />
-                                      ) : (
-                                        <Circle className="h-4 w-4 text-[var(--fg-muted)]" />
-                                      )}
+                                      <AnimatedCheckIcon
+                                        checked={tx.status === "paid"}
+                                        size={17}
+                                      />
                                     </button>
 
                                     <div className="min-w-0 text-xs">
@@ -1938,6 +2052,7 @@ export function TransactionsManager({
                                         aria-label={`Mover ${tx.description} para lixeira`}
                                         onClick={() => {
                                           if (tx.recurrence_id) {
+                                            setLastDeletingSeriesTx(tx);
                                             setDeletingSeriesTx(tx);
                                           } else {
                                             startMutation(async () => {
@@ -1972,13 +2087,15 @@ export function TransactionsManager({
                             })}
                           </ul>
                         </div>
-                      )}
-                    </li>
+                      </CollapsibleSection>
+                    </motion.li>
                   );
                 })}
+                </AnimatePresence>
               </ul>
             </div>
           )}
+          </DirectionalSlide>
         </>
       ) : (
         /* VISÃO LIXEIRA (ABERTA PELO ÍCONE DO TOPO) */
@@ -2071,43 +2188,37 @@ export function TransactionsManager({
       )}
 
       {/* PAINEL DE FILTROS (DE BAIXO PARA CIMA) */}
-      {showFiltersSheet && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="filters-sheet-title"
-          className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-end justify-center p-0 sm:items-center sm:p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowFiltersSheet(false);
-          }}
-        >
-          <div className="glass-panel anim-sheet flex w-full max-w-md flex-col overflow-hidden rounded-t-3xl shadow-2xl sm:rounded-2xl">
-            <div className="shrink-0 border-b border-[var(--border)] px-5 pb-3.5 pt-3 sm:px-6 sm:pt-5">
-              <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[var(--border)] sm:hidden" />
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <SlidersHorizontal
-                    className="h-4 w-4 text-[var(--accent)]"
-                    aria-hidden="true"
-                  />
-                  <h2
-                    id="filters-sheet-title"
-                    className="text-base font-bold text-[var(--fg)]"
-                  >
-                    Filtros
-                    {activeFiltersCount > 0 ? ` (${activeFiltersCount})` : ""}
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  aria-label="Fechar filtros"
-                  onClick={() => setShowFiltersSheet(false)}
-                  className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
-                >
-                  <X className="h-5 w-5" aria-hidden="true" />
-                </button>
-              </div>
+      <MotionSheet
+        open={showFiltersSheet}
+        onClose={() => setShowFiltersSheet(false)}
+        ariaLabelledBy="filters-sheet-title"
+        maxWidthClass="max-w-md"
+      >
+        <div className="shrink-0 border-b border-[var(--border)] px-5 pb-3.5 pt-3 sm:px-6 sm:pt-5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <SlidersHorizontal
+                className="h-4 w-4 text-[var(--accent)]"
+                aria-hidden="true"
+              />
+              <h2
+                id="filters-sheet-title"
+                className="text-base font-bold text-[var(--fg)]"
+              >
+                Filtros
+                {activeFiltersCount > 0 ? ` (${activeFiltersCount})` : ""}
+              </h2>
             </div>
+            <button
+              type="button"
+              aria-label="Fechar filtros"
+              onClick={() => setShowFiltersSheet(false)}
+              className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
+            >
+              <X className="h-5 w-5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
 
             <div className="panel-scroll-body space-y-5 px-5 py-4 sm:px-6">
               {/* Tipo */}
@@ -2225,11 +2336,7 @@ export function TransactionsManager({
               </div>
 
               {/* Apenas obrigatórios */}
-              <button
-                type="button"
-                role="switch"
-                aria-checked={mandatoryOnly}
-                onClick={() => setMandatoryOnly((prev) => !prev)}
+              <div
                 className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors ${
                   mandatoryOnly
                     ? "border-amber-500/50 bg-amber-500/10"
@@ -2247,18 +2354,13 @@ export function TransactionsManager({
                   />
                   Apenas gastos obrigatórios
                 </span>
-                <span
-                  className={`inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors ${
-                    mandatoryOnly ? "bg-amber-500" : "bg-[var(--border)]"
-                  }`}
-                >
-                  <span
-                    className={`h-4 w-4 rounded-full bg-white shadow-xs transition-transform ${
-                      mandatoryOnly ? "translate-x-4" : "translate-x-0"
-                    }`}
-                  />
-                </span>
-              </button>
+                <AnimatedSwitch
+                  checked={mandatoryOnly}
+                  onToggle={() => setMandatoryOnly((prev) => !prev)}
+                  ariaLabel="Apenas gastos obrigatórios"
+                  activeColorClass="bg-amber-500"
+                />
+              </div>
             </div>
 
             <div className="shrink-0 flex items-center gap-2.5 border-t border-[var(--border)] px-5 py-3.5 sm:px-6">
@@ -2279,51 +2381,43 @@ export function TransactionsManager({
                 Ver resultados ({filteredTransactions.length})
               </Button>
             </div>
-          </div>
-        </div>
-      )}
+      </MotionSheet>
 
       {/* PAINEL DE DETALHES DAS ENTRADAS (ABRE AO TOCAR EM "ENTRADAS ›") */}
-      {showIncomeSheet && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="income-sheet-title"
-          className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-end justify-center p-0 sm:items-center sm:p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowIncomeSheet(false);
-          }}
-        >
-          <div className="glass-panel anim-sheet flex w-full max-w-lg flex-col overflow-hidden rounded-t-3xl shadow-2xl sm:rounded-2xl">
-            <div className="shrink-0 border-b border-[var(--border)] px-5 pb-3.5 pt-3 sm:px-6 sm:pt-5">
-              <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[var(--border)] sm:hidden" />
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-[var(--success)]">
-                    <Banknote className="h-5 w-5" aria-hidden="true" />
-                  </div>
-                  <div>
-                    <h2
-                      id="income-sheet-title"
-                      className="text-base font-bold text-[var(--fg)]"
-                    >
-                      Detalhes das Entradas
-                    </h2>
-                    <p className="text-xs font-semibold tabular-nums text-[var(--success)]">
-                      Total no período: {formatMoney(totals.income, { prefix: "+" })}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  aria-label="Fechar detalhes das entradas"
-                  onClick={() => setShowIncomeSheet(false)}
-                  className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
+      <MotionSheet
+        open={showIncomeSheet}
+        onClose={() => setShowIncomeSheet(false)}
+        ariaLabelledBy="income-sheet-title"
+        maxWidthClass="max-w-lg"
+      >
+        <div className="shrink-0 border-b border-[var(--border)] px-5 pb-3.5 pt-3 sm:px-6 sm:pt-5">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-[var(--success)]">
+                <Banknote className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div>
+                <h2
+                  id="income-sheet-title"
+                  className="text-base font-bold text-[var(--fg)]"
                 >
-                  <X className="h-5 w-5" aria-hidden="true" />
-                </button>
+                  Detalhes das Entradas
+                </h2>
+                <p className="text-xs font-semibold tabular-nums text-[var(--success)]">
+                  Total no período: {formatMoney(totals.income, { prefix: "+" })}
+                </p>
               </div>
             </div>
+            <button
+              type="button"
+              aria-label="Fechar detalhes das entradas"
+              onClick={() => setShowIncomeSheet(false)}
+              className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
+            >
+              <X className="h-5 w-5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
 
             <div className="panel-scroll-body space-y-4 px-5 py-4 sm:px-6">
               {automaticIncomeEvents.length > 0 ? (
@@ -2410,52 +2504,45 @@ export function TransactionsManager({
                 Fechar
               </Button>
             </div>
-          </div>
-        </div>
-      )}
+      </MotionSheet>
 
       {/* MODAL NOVO / EDITAR / REPETIR LANÇAMENTO */}
-      {showModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="tx-modal-title"
-          className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-end justify-center p-0 sm:items-center sm:p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
+      <MotionSheet
+        open={showModal}
+        onClose={() => {
+          setShowModal(false);
+          setRepeatingTx(null);
+        }}
+        ariaLabelledBy="tx-modal-title"
+        maxWidthClass="max-w-lg"
+      >
+        <div className="shrink-0 flex items-center justify-between border-b border-[var(--border)] px-5 pb-3.5 pt-3 sm:px-6 sm:pt-5">
+          <div>
+            <h2 id="tx-modal-title" className="text-lg font-bold text-[var(--fg)]">
+              {editingTx
+                ? "Editar lançamento"
+                : repeatingTx
+                  ? "Repetir lançamento"
+                  : "Novo lançamento"}
+            </h2>
+            {repeatingTx && (
+              <p className="text-xs text-[var(--fg-muted)]">
+                Confira data e valor antes de salvar.
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            aria-label="Fechar"
+            onClick={() => {
               setShowModal(false);
               setRepeatingTx(null);
-            }
-          }}
-        >
-          <div className="glass-panel anim-sheet flex w-full max-w-lg flex-col overflow-hidden rounded-t-3xl shadow-2xl sm:rounded-2xl">
-            <div className="shrink-0 flex items-center justify-between border-b border-[var(--border)] px-5 pb-3.5 pt-4 sm:px-6 sm:pt-5">
-              <div>
-                <h2 id="tx-modal-title" className="text-lg font-bold text-[var(--fg)]">
-                  {editingTx
-                    ? "Editar lançamento"
-                    : repeatingTx
-                      ? "Repetir lançamento"
-                      : "Novo lançamento"}
-                </h2>
-                {repeatingTx && (
-                  <p className="text-xs text-[var(--fg-muted)]">
-                    Confira data e valor antes de salvar.
-                  </p>
-                )}
-              </div>
-              <button
-                type="button"
-                aria-label="Fechar"
-                onClick={() => {
-                  setShowModal(false);
-                  setRepeatingTx(null);
-                }}
-                className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
+            }}
+            className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
 
             <form
               action={saveAction}
@@ -2471,31 +2558,23 @@ export function TransactionsManager({
                   />
                 )}
 
-                <div className="grid grid-cols-3 gap-2">
-                  {(
-                    [
+                <div>
+                  <AnimatedTabBar
+                    layoutId="tx-type-pill"
+                    ariaLabel="Tipo de lançamento"
+                    activeId={txType}
+                    onSelect={handleTxTypeChange}
+                    className="bg-[var(--bg)]"
+                    items={[
                       { id: "expense", label: "Saída" },
                       { id: "income", label: "Entrada" },
                       { id: "savings", label: "Guardado" },
-                    ] as const
-                  ).map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => handleTxTypeChange(item.id)}
-                      className={`min-h-10 rounded-xl border text-xs font-semibold transition-colors ${
-                        txType === item.id
-                          ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]"
-                          : "border-[var(--border)] bg-[var(--bg)] text-[var(--fg)]"
-                      }`}
-                    >
-                      {item.label}
-                    </button>
-                  ))}
+                    ]}
+                  />
                   <input type="hidden" name="type" value={txType} />
                 </div>
 
-                {txType === "income" && (
+                <CollapsibleSection open={txType === "income"}>
                   <div className="rounded-xl border border-[var(--accent)]/30 bg-[var(--accent)]/10 p-3 text-xs text-[var(--fg)]">
                     <strong>Dica:</strong> seu salário mensal, 13º e férias
                     cadastrados em{" "}
@@ -2508,7 +2587,7 @@ export function TransactionsManager({
                     já entram automaticamente. Use <strong>Entrada</strong> aqui
                     apenas para dinheiro avulso extra.
                   </div>
-                )}
+                </CollapsibleSection>
 
                 <div className="space-y-2">
                   <Input
@@ -2671,7 +2750,8 @@ export function TransactionsManager({
                   <input type="hidden" name="accountId" value="" />
                 )}
 
-                {isCardPaymentSelected && selectedModalCard && (
+                <CollapsibleSection open={isCardPaymentSelected && Boolean(selectedModalCard)}>
+                  {selectedModalCard && (
                   <div className="space-y-2.5 rounded-xl border border-[var(--accent)]/30 bg-[var(--accent)]/8 p-3.5 text-xs">
                     {predictedStatementMonth && (
                       <p className="text-[11px] font-medium text-[var(--fg)]">
@@ -2714,8 +2794,8 @@ export function TransactionsManager({
                           </span>
                         </label>
 
-                        {modalIsCardSub && (
-                          <div className="grid gap-2.5 sm:grid-cols-2">
+                        <CollapsibleSection open={modalIsCardSub}>
+                          <div className="grid gap-2.5 pt-1 sm:grid-cols-2">
                             <Input
                               name="subscriptionBillingDay"
                               type="number"
@@ -2725,7 +2805,7 @@ export function TransactionsManager({
                               onChange={(e) => setModalBillingDay(e.target.value)}
                               label="Dia da cobrança (1 a 31)"
                               placeholder="Ex.: 7"
-                              required
+                              required={modalIsCardSub}
                             />
                             {!editingTx && (
                               <Input
@@ -2741,11 +2821,11 @@ export function TransactionsManager({
                               />
                             )}
                           </div>
-                        )}
+                        </CollapsibleSection>
                       </div>
                     )}
 
-                    {(matchingManualStatementTx || modalIncludedInManual) && (
+                    <CollapsibleSection open={Boolean(matchingManualStatementTx || modalIncludedInManual)}>
                       <div className="rounded-xl border border-amber-500/40 bg-amber-500/12 p-3 text-xs">
                         <label className="flex cursor-pointer items-start gap-2.5">
                           <input
@@ -2775,9 +2855,10 @@ export function TransactionsManager({
                           </span>
                         </label>
                       </div>
-                    )}
+                    </CollapsibleSection>
                   </div>
-                )}
+                  )}
+                </CollapsibleSection>
 
                 <Input
                   key={`tx-notes-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
@@ -2830,7 +2911,7 @@ export function TransactionsManager({
                         </span>
                       </label>
 
-                      {isCltPayrollLoan && (
+                      <CollapsibleSection open={isCltPayrollLoan}>
                         <div className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3">
                           <p className="text-[11px] font-medium text-[var(--fg-muted)]">
                             Se você recebe por quinzena, informe quanto é
@@ -2859,7 +2940,7 @@ export function TransactionsManager({
                             />
                           </div>
                         </div>
-                      )}
+                      </CollapsibleSection>
                     </div>
                   )}
 
@@ -2876,7 +2957,7 @@ export function TransactionsManager({
                     </label>
                   )}
 
-                  {!editingTx && !modalIsCardSub && isRecurring && (
+                  <CollapsibleSection open={!editingTx && !modalIsCardSub && isRecurring}>
                     <div className="mt-2 space-y-2 pt-2">
                       <div className="grid gap-3 sm:grid-cols-2">
                         <CustomSelect
@@ -2922,7 +3003,7 @@ export function TransactionsManager({
                         </p>
                       )}
                     </div>
-                  )}
+                  </CollapsibleSection>
                 </div>
               </div>
 
@@ -2955,27 +3036,32 @@ export function TransactionsManager({
                 >
                   Cancelar
                 </Button>
-                <Button type="submit" loading={isSaving}>
-                  {editingTx ? "Salvar alterações" : "Salvar lançamento"}
+                <Button
+                  type="submit"
+                  loading={isSaving}
+                  feedbackState={saveFeedback}
+                >
+                  {saveFeedback === "success"
+                    ? "Salvo"
+                    : editingTx
+                      ? "Salvar alterações"
+                      : "Salvar lançamento"}
                 </Button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </MotionSheet>
 
       {/* MODAL ESCOPO EXCLUSÃO EM SÉRIE */}
-      {deletingSeriesTx && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="series-delete-title"
-          className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-center justify-center p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setDeletingSeriesTx(null);
-          }}
-        >
-          <div className="glass-panel anim-sheet flex w-full max-w-sm flex-col overflow-hidden rounded-2xl p-6 shadow-2xl">
+      <MotionSheet
+        open={Boolean(deletingSeriesTx)}
+        onClose={() => setDeletingSeriesTx(null)}
+        ariaLabelledBy="series-delete-title"
+        align="center"
+        maxWidthClass="max-w-sm"
+        panelClassName="p-6"
+      >
+        {(deletingSeriesTx ?? lastDeletingSeriesTx) && (
+          <>
             <h2
               id="series-delete-title"
               className="text-base font-bold text-[var(--fg)]"
@@ -2984,8 +3070,8 @@ export function TransactionsManager({
             </h2>
             <p className="mt-1 text-xs text-[var(--fg-muted)]">
               Escolha quais ocorrências de{" "}
-              <strong>{deletingSeriesTx.description}</strong> deseja mover para
-              a lixeira:
+              <strong>{(deletingSeriesTx ?? lastDeletingSeriesTx)!.description}</strong>{" "}
+              deseja mover para a lixeira:
             </p>
             <div className="mt-4 space-y-2">
               {(
@@ -3002,7 +3088,8 @@ export function TransactionsManager({
                   fullWidth
                   disabled={isMutating}
                   onClick={() => {
-                    const target = deletingSeriesTx;
+                    const target = deletingSeriesTx ?? lastDeletingSeriesTx;
+                    if (!target) return;
                     setDeletingSeriesTx(null);
                     runAction(() =>
                       softDeleteSeriesTransactionsAction(
@@ -3025,9 +3112,9 @@ export function TransactionsManager({
                 Cancelar
               </Button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </MotionSheet>
     </div>
   );
 }

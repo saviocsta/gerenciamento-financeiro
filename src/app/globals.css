@@ -15,15 +15,22 @@
   --danger: #b91c1c;
   --success: #047857;
 
-  /* Padrão único de animação do Meu Bolso (curva, tempos e distâncias) */
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Padrão único de animação do Meu Bolso (alinhado com src/lib/motion.ts) */
+  --ease-enter: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ease-out: var(--ease-enter);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
-  --dur-fast: 150ms;
-  --dur-base: 220ms;
-  --dur-slow: 320ms;
+  --dur-tap: 120ms;
+  --dur-fast: 140ms;
+  --dur-exit: 160ms;
+  --dur-base: 240ms;
+  --dur-panel: 280ms;
+  --dur-slow: 300ms;
+  --dur-chart: 550ms;
+  --stagger-step: 40ms;
   --move-sm: 6px;
-  --move-md: 10px;
-  --move-lg: 28px;
+  --move-md: 12px;
+  --move-lg: 32px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -216,26 +223,113 @@ select {
   }
 }
 
+@keyframes mb-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes mb-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes mb-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  18% {
+    transform: translateX(-6px);
+  }
+  36% {
+    transform: translateX(6px);
+  }
+  54% {
+    transform: translateX(-4px);
+  }
+  72% {
+    transform: translateX(4px);
+  }
+  88% {
+    transform: translateX(-2px);
+  }
+}
+
+@keyframes mb-typing-dot {
+  0%,
+  80%,
+  100% {
+    transform: translateY(0) scale(0.85);
+    opacity: 0.45;
+  }
+  40% {
+    transform: translateY(-4px) scale(1);
+    opacity: 1;
+  }
+}
+
 .anim-fade {
-  animation: mb-fade var(--dur-base) var(--ease-out) both;
+  animation: mb-fade var(--dur-base) var(--ease-enter) both;
 }
 
 .anim-overlay {
-  animation: mb-fade var(--dur-base) var(--ease-out) both;
+  animation: mb-fade var(--dur-base) var(--ease-enter) both;
 }
 
 .anim-rise {
-  animation: mb-rise var(--dur-slow) var(--ease-out) both;
-  animation-delay: calc(min(var(--i, 0), 8) * 32ms);
+  animation: mb-rise var(--dur-base) var(--ease-enter) both;
+  animation-delay: min(calc(var(--i, 0) * var(--stagger-step)), 300ms);
 }
 
 .anim-pop {
   transform-origin: top center;
-  animation: mb-pop var(--dur-base) var(--ease-out) both;
+  animation: mb-pop var(--dur-base) var(--ease-enter) both;
 }
 
 .anim-sheet {
-  animation: mb-sheet-up var(--dur-slow) var(--ease-out) both;
+  animation: mb-sheet-up var(--dur-panel) var(--ease-enter) both;
+}
+
+.anim-shake {
+  animation: mb-shake 320ms var(--ease-enter) both;
+}
+
+.anim-float {
+  animation: mb-float 3.2s ease-in-out infinite;
+}
+
+.mb-typing-dot {
+  animation: mb-typing-dot 1.15s ease-in-out infinite;
+}
+
+/* Skeleton com brilho deslizante em GPU (60fps) */
+.skeleton-shimmer {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--surface-muted);
+}
+
+.skeleton-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--surface) 65%, transparent) 50%,
+    transparent 100%
+  );
+  animation: mb-shimmer 1.35s var(--ease-in-out) infinite;
 }
 
 @media (min-width: 640px) {
@@ -245,20 +339,31 @@ select {
   }
 }
 
-@layer base {
-  button,
-  [role="button"],
-  a {
-    transition-property: color, background-color, border-color, opacity,
-      box-shadow, transform;
-    transition-duration: var(--dur-fast);
-    transition-timing-function: var(--ease-out);
-  }
+/* Feedback tátil universal (120ms, escala 0.97 em todo botão, card e linha clicável) */
+button:not(:disabled):not([data-no-press]),
+[role="button"]:not([data-no-press]),
+a[href]:not([data-no-press]),
+.pressable {
+  transition-property: scale, color, background-color, border-color, opacity,
+    box-shadow, transform;
+  transition-duration: var(--dur-tap);
+  transition-timing-function: var(--ease-enter);
+}
 
-  button:not(:disabled):active,
-  [role="button"]:active {
-    transform: scale(0.97);
-  }
+button:not(:disabled):not([data-no-press]):active,
+[role="button"]:not([data-no-press]):active,
+a[href]:not([data-no-press]):active,
+.pressable:active {
+  scale: 0.97;
+}
+
+/* Destaque suave de foco em campos de formulário */
+input:not([type="checkbox"]):not([type="radio"]),
+textarea,
+select {
+  transition: border-color var(--dur-fast) var(--ease-enter),
+    box-shadow var(--dur-fast) var(--ease-enter),
+    background-color var(--dur-fast) var(--ease-enter);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -270,6 +375,9 @@ select {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+  .skeleton-shimmer::after {
+    display: none !important;
+  }
 }
 
 :root[data-reduced-motion="true"] *,
@@ -279,4 +387,8 @@ select {
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
   scroll-behavior: auto !important;
+}
+
+:root[data-reduced-motion="true"] .skeleton-shimmer::after {
+  display: none !important;
 }

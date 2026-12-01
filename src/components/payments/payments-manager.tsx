@@ -36,9 +36,19 @@ import {
   type PayScheduleActionResult,
 } from "@/app/actions/payments";
 import { PageHeader } from "@/components/layout/page-header";
-import { usePrivacy } from "@/components/privacy/privacy-provider";
+import {
+  AnimatedCheckIcon,
+  AnimatedProgressBar,
+  AnimatedTabBar,
+  CollapsibleSection,
+  DirectionalSlide,
+  FloatingToast,
+  MotionSheet,
+  StaggerCard,
+} from "@/components/motion/primitives";
+import { MoneyValue, usePrivacy } from "@/components/privacy/privacy-provider";
 import { Alert } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Button, type ButtonFeedbackState } from "@/components/ui/button";
 import { CustomSelect } from "@/components/ui/custom-select";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
@@ -171,10 +181,22 @@ export function PaymentsManager({
   const [activeTab, setActiveTab] = useState<"summary" | "incomes" | "events">(
     initialTab,
   );
+  const [tabDir, setTabDir] = useState<1 | -1 | 0>(0);
+  const TAB_ORDER = ["summary", "incomes", "events"] as const;
+  function selectTab(next: "summary" | "incomes" | "events") {
+    const prevIdx = TAB_ORDER.indexOf(activeTab);
+    const nextIdx = TAB_ORDER.indexOf(next);
+    setTabDir(nextIdx > prevIdx ? 1 : nextIdx < prevIdx ? -1 : 0);
+    setActiveTab(next);
+  }
   const [showScheduleModal, setShowScheduleModal] = useState(false);
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
   const [showAdvancedOptions, setShowAdvancedOptions] = useState(false);
   const [showEventModal, setShowEventModal] = useState(false);
+  const [scheduleSaveFeedback, setScheduleSaveFeedback] =
+    useState<ButtonFeedbackState>("idle");
+  const [eventSaveFeedback, setEventSaveFeedback] =
+    useState<ButtonFeedbackState>("idle");
   const [expandedScheduleIds, setExpandedScheduleIds] = useState<
     Record<string, boolean>
   >({});
@@ -564,14 +586,22 @@ export function PaymentsManager({
     PayScheduleActionResult | null,
     FormData
   >(async (prev, fd) => {
+    setScheduleSaveFeedback("idle");
     const res = await createPayScheduleAction(prev, fd);
     if (res.message) {
       setNotice({ variant: res.ok ? "success" : "error", text: res.message });
     }
     if (res.ok) {
-      setShowScheduleModal(false);
-      resetScheduleForm();
-      setActiveTab("incomes");
+      setScheduleSaveFeedback("success");
+      window.setTimeout(() => {
+        setScheduleSaveFeedback("idle");
+        setShowScheduleModal(false);
+        resetScheduleForm();
+        selectTab("incomes");
+      }, 280);
+    } else {
+      setScheduleSaveFeedback("error");
+      window.setTimeout(() => setScheduleSaveFeedback("idle"), 380);
     }
     return res;
   }, null);
@@ -580,13 +610,21 @@ export function PaymentsManager({
     ActionResult | null,
     FormData
   >(async (prev, fd) => {
+    setEventSaveFeedback("idle");
     const res = await createPayEventAction(prev, fd);
     if (res.message) {
       setNotice({ variant: res.ok ? "success" : "error", text: res.message });
     }
     if (res.ok) {
-      setShowEventModal(false);
-      setActiveTab("events");
+      setEventSaveFeedback("success");
+      window.setTimeout(() => {
+        setEventSaveFeedback("idle");
+        setShowEventModal(false);
+        selectTab("events");
+      }, 280);
+    } else {
+      setEventSaveFeedback("error");
+      window.setTimeout(() => setEventSaveFeedback("idle"), 380);
     }
     return res;
   }, null);
@@ -747,42 +785,37 @@ export function PaymentsManager({
       </section>
     ) : null;
 
+  const safeCycleTotalDays = Math.max(1, cycleSummary.totalDays);
+  const cycleElapsedPct = Math.round(
+    (Math.max(0, Math.min(safeCycleTotalDays, safeCycleTotalDays - cycleSummary.remainingDays)) /
+      safeCycleTotalDays) *
+      100,
+  );
+
   return (
     <div className="space-y-4 sm:space-y-5">
       <PageHeader title="Salário e Renda" />
 
-      {notice && <Alert variant={notice.variant}>{notice.text}</Alert>}
+      <FloatingToast
+        message={notice?.text ?? null}
+        variant={notice?.variant ?? "success"}
+        onDismiss={() => setNotice(null)}
+      />
 
       {/* ABAS: RESUMO | RENDAS | EVENTOS */}
-      <div
-        role="tablist"
-        aria-label="Seções de salário e renda"
-        className="grid grid-cols-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1"
-      >
-        {(
-          [
-            { id: "summary", label: "Resumo" },
-            { id: "incomes", label: `Rendas (${schedules.length})` },
-            { id: "events", label: `Eventos (${payEvents.length})` },
-          ] as const
-        ).map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === item.id}
-            onClick={() => setActiveTab(item.id)}
-            className={`min-h-9 rounded-lg px-2 text-xs font-semibold transition-colors sm:text-sm ${
-              activeTab === item.id
-                ? "bg-[var(--accent)] text-[var(--accent-fg)]"
-                : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
-            }`}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+      <AnimatedTabBar
+        layoutId="payments-main-tabs"
+        ariaLabel="Seções de salário e renda"
+        activeId={activeTab}
+        onSelect={selectTab}
+        items={[
+          { id: "summary", label: "Resumo" },
+          { id: "incomes", label: `Rendas (${schedules.length})` },
+          { id: "events", label: `Eventos (${payEvents.length})` },
+        ]}
+      />
 
+      <DirectionalSlide slideKey={activeTab} direction={tabDir}>
       {/* ABA 1: RESUMO COMPACTO DO CICLO ATUAL */}
       {activeTab === "summary" && (
         <div className="space-y-4">
@@ -819,7 +852,7 @@ export function PaymentsManager({
                       : "text-[var(--fg)]"
                   }`}
                 >
-                  {formatMoney(cycleSummary.availablePerDayCents)}
+                  <MoneyValue cents={cycleSummary.availablePerDayCents} />
                 </p>
               </div>
 
@@ -835,10 +868,18 @@ export function PaymentsManager({
                         : "text-[var(--fg)]"
                     }`}
                   >
-                    {formatMoney(cycleSummary.remainingCents)}
+                    <MoneyValue cents={cycleSummary.remainingCents} />
                   </p>
                 </div>
               )}
+            </div>
+
+            <div className="mt-3">
+              <AnimatedProgressBar
+                percent={Math.max(4, cycleElapsedPct)}
+                trackClassName="h-1.5"
+                ariaLabel="Progresso do ciclo de pagamento"
+              />
             </div>
 
             <div className="mt-4 grid grid-cols-2 gap-3 border-t border-[var(--border)] pt-3.5 sm:grid-cols-3">
@@ -847,7 +888,7 @@ export function PaymentsManager({
                   Entradas
                 </p>
                 <p className="mt-0.5 text-sm font-bold tabular-nums text-[var(--success)] sm:text-base">
-                  {formatMoney(cycleSummary.totalInflowsCents, { prefix: "+" })}
+                  <MoneyValue cents={cycleSummary.totalInflowsCents} prefix="+" />
                 </p>
               </div>
               <div className="border-l border-[var(--border)] pl-3">
@@ -855,7 +896,7 @@ export function PaymentsManager({
                   Saídas
                 </p>
                 <p className="mt-0.5 text-sm font-bold tabular-nums text-[var(--danger)] sm:text-base">
-                  {formatMoney(cycleSummary.totalOutflowsCents, { prefix: "-" })}
+                  <MoneyValue cents={cycleSummary.totalOutflowsCents} prefix="-" />
                 </p>
               </div>
               <div className="col-span-2 border-t border-[var(--border)] pt-2.5 sm:col-span-1 sm:border-l sm:border-t-0 sm:pl-3 sm:pt-0">
@@ -863,7 +904,7 @@ export function PaymentsManager({
                   Saldo inicial
                 </p>
                 <p className="mt-0.5 text-sm font-bold tabular-nums text-[var(--fg)] sm:text-base">
-                  {formatMoney(cycleSummary.openingBalanceCents)}
+                  <MoneyValue cents={cycleSummary.openingBalanceCents} />
                 </p>
               </div>
             </div>
@@ -894,7 +935,7 @@ export function PaymentsManager({
             </div>
           ) : (
             <ul className="space-y-3">
-              {schedules.map((sched) => {
+              {schedules.map((sched, schedIdx) => {
                 const resolvedSchedule = mapPayScheduleRowToResolved(sched);
                 const resolvedCurrent = resolveScheduleAmountsForMonth(
                   resolvedSchedule,
@@ -926,10 +967,12 @@ export function PaymentsManager({
                   : [];
 
                 return (
-                  <li
-                    key={sched.id}
-                    className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-xs"
-                  >
+                  <li key={sched.id}>
+                    <StaggerCard
+                      index={schedIdx}
+                      onceKey={`pay-sched:${sched.id}`}
+                      className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-xs"
+                    >
                     <div className="p-4 sm:p-5">
                       <div className="flex items-start justify-between gap-3">
                         <button
@@ -1054,9 +1097,9 @@ export function PaymentsManager({
                       </div>
                     </div>
 
-                    {/* DETALHES EXPANSÍVEIS COM LETRA MAIOR */}
-                    {isExpanded && (
-                      <div className="anim-fade space-y-3 border-t border-[var(--border)] bg-[var(--bg)]/60 p-4 text-sm sm:p-5">
+                    {/* DETALHES EXPANSÍVEIS COM ALTURA ANIMADA */}
+                    <CollapsibleSection open={isExpanded}>
+                      <div className="space-y-3 border-t border-[var(--border)] bg-[var(--bg)]/60 p-4 text-sm sm:p-5">
                         {sched.gross_amount_cents !== null && (
                           <div className="space-y-1.5 tabular-nums">
                             <div className="flex justify-between text-[var(--fg)]">
@@ -1219,7 +1262,8 @@ export function PaymentsManager({
                               : ""}
                         </p>
                       </div>
-                    )}
+                    </CollapsibleSection>
+                    </StaggerCard>
                   </li>
                 );
               })}
@@ -1252,21 +1296,23 @@ export function PaymentsManager({
             </div>
           ) : (
             <ul className="space-y-2.5">
-              {payEvents.map((ev) => {
+              {payEvents.map((ev, evIdx) => {
                 const isPastUnconfirmed =
                   ev.event_type !== "no_salary" &&
                   ev.status === "expected" &&
                   ev.amount_cents > 0 &&
                   ev.adjusted_date < todayIso;
                 return (
-                  <li
-                    key={ev.id}
-                    className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 ${
-                      isPastUnconfirmed
-                        ? "border-amber-500/45 bg-amber-500/5"
-                        : "border-[var(--border)] bg-[var(--surface)]"
-                    }`}
-                  >
+                  <li key={ev.id}>
+                    <StaggerCard
+                      index={evIdx}
+                      onceKey={`pay-ev:${ev.id}`}
+                      className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 ${
+                        isPastUnconfirmed
+                          ? "border-amber-500/45 bg-amber-500/5"
+                          : "border-[var(--border)] bg-[var(--surface)]"
+                      }`}
+                    >
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="truncate text-sm font-bold text-[var(--fg)]">
@@ -1315,10 +1361,7 @@ export function PaymentsManager({
                           }`}
                         >
                           {ev.status === "received" ? (
-                            <CheckCircle2
-                              className="h-3.5 w-3.5"
-                              aria-hidden="true"
-                            />
+                            <AnimatedCheckIcon checked size={14} />
                           ) : (
                             <CircleDashed
                               className="h-3.5 w-3.5"
@@ -1344,6 +1387,7 @@ export function PaymentsManager({
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
                     </div>
+                    </StaggerCard>
                   </li>
                 );
               })}
@@ -1351,65 +1395,49 @@ export function PaymentsManager({
           )}
         </div>
       )}
+      </DirectionalSlide>
 
       {/* MODAL DE CADASTRO / EDIÇÃO DE RENDA EM 3 ETAPAS */}
-      {showScheduleModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="schedule-wizard-title"
-          className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-end justify-center p-0 sm:items-center sm:p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowScheduleModal(false);
-          }}
-        >
-          <div className="glass-panel anim-sheet flex w-full max-w-xl flex-col overflow-hidden rounded-t-3xl shadow-2xl sm:rounded-2xl">
-            <div className="shrink-0 border-b border-[var(--border)] px-5 pb-3.5 pt-3 sm:px-6 sm:pt-5">
-              <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[var(--border)] sm:hidden" />
+      <MotionSheet
+        open={showScheduleModal}
+        onClose={() => setShowScheduleModal(false)}
+        ariaLabelledBy="schedule-wizard-title"
+        maxWidthClass="max-w-xl"
+      >
+        <div className="shrink-0 border-b border-[var(--border)] px-5 pb-3.5 pt-3 sm:px-6 sm:pt-5">
+          <div className="flex items-center justify-between gap-2">
+            <h2
+              id="schedule-wizard-title"
+              className="text-base font-bold text-[var(--fg)] sm:text-lg"
+            >
+              {editingScheduleId
+                ? `Editar renda · ${scheduleName}`
+                : "Nova renda"}
+            </h2>
+            <button
+              type="button"
+              aria-label="Fechar cadastro"
+              onClick={() => setShowScheduleModal(false)}
+              className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
+            >
+              <X className="h-5 w-5" aria-hidden="true" />
+            </button>
+          </div>
 
-              <div className="flex items-center justify-between gap-2">
-                <h2
-                  id="schedule-wizard-title"
-                  className="text-base font-bold text-[var(--fg)] sm:text-lg"
-                >
-                  {editingScheduleId
-                    ? `Editar renda · ${scheduleName}`
-                    : "Nova renda"}
-                </h2>
-                <button
-                  type="button"
-                  aria-label="Fechar cadastro"
-                  onClick={() => setShowScheduleModal(false)}
-                  className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
-                >
-                  <X className="h-5 w-5" aria-hidden="true" />
-                </button>
-              </div>
-
-              {/* BARRA DE ETAPAS (CLICÁVEL) */}
-              <div className="mt-3 grid grid-cols-3 gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-1 text-xs">
-                {(
-                  [
-                    { step: 1, label: "1. Salário" },
-                    { step: 2, label: "2. Descontos" },
-                    { step: 3, label: "3. Data" },
-                  ] as const
-                ).map((s) => (
-                  <button
-                    key={s.step}
-                    type="button"
-                    onClick={() => setWizardStep(s.step)}
-                    className={`min-h-8 rounded-lg px-2 font-semibold transition-colors ${
-                      wizardStep === s.step
-                        ? "bg-[var(--accent)] text-[var(--accent-fg)]"
-                        : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
-                    }`}
-                  >
-                    {s.label}
-                  </button>
-                ))}
-              </div>
-            </div>
+          {/* BARRA DE ETAPAS (INDICADOR DESLIZANTE) */}
+          <AnimatedTabBar
+            layoutId="schedule-wizard-step-pill"
+            ariaLabel="Etapas do cadastro de renda"
+            activeId={String(wizardStep) as "1" | "2" | "3"}
+            onSelect={(id) => setWizardStep(Number(id) as 1 | 2 | 3)}
+            className="mt-3 bg-[var(--bg)]"
+            items={[
+              { id: "1", label: "1. Salário" },
+              { id: "2", label: "2. Descontos" },
+              { id: "3", label: "3. Data" },
+            ]}
+          />
+        </div>
 
             <form
               action={scheduleAction}
@@ -1484,8 +1512,8 @@ export function PaymentsManager({
                     <span>Calcular descontos CLT (INSS + IRRF)</span>
                   </label>
 
-                  {isClt && (
-                    <label className="flex items-center gap-2 text-xs text-[var(--fg-muted)]">
+                  <CollapsibleSection open={isClt}>
+                    <label className="flex items-center gap-2 pt-1 text-xs text-[var(--fg-muted)]">
                       Dependentes (IRRF):
                       <input
                         type="number"
@@ -1504,7 +1532,7 @@ export function PaymentsManager({
                         className="h-8 w-16 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-center text-xs text-[var(--fg)]"
                       />
                     </label>
-                  )}
+                  </CollapsibleSection>
                 </div>
               </div>
 
@@ -1642,13 +1670,8 @@ export function PaymentsManager({
                     />
                   </button>
 
-                  <div
-                    className={
-                      showAdvancedOptions
-                        ? "space-y-4 border-t border-[var(--border)] p-3.5"
-                        : "hidden"
-                    }
-                  >
+                  <CollapsibleSection open={showAdvancedOptions}>
+                    <div className="space-y-4 border-t border-[var(--border)] p-3.5">
                     {/* Empréstimos CLT */}
                     <div className="space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1906,7 +1929,8 @@ export function PaymentsManager({
                         </div>
                       ))}
                     </div>
-                  </div>
+                    </div>
+                  </CollapsibleSection>
                 </div>
               </div>
 
@@ -2209,56 +2233,51 @@ export function PaymentsManager({
                   <Button
                     type="submit"
                     loading={isSavingSchedule}
+                    feedbackState={scheduleSaveFeedback}
                     className="text-xs"
                   >
-                    <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                    {editingScheduleId ? "Salvar alterações" : "Salvar renda"}
+                    {scheduleSaveFeedback === "success"
+                      ? "Salvo"
+                      : editingScheduleId
+                        ? "Salvar alterações"
+                        : "Salvar renda"}
                   </Button>
                 )}
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </MotionSheet>
 
       {/* MODAL DE NOVO EVENTO (13º, FÉRIAS, RENDA EXTRA...) */}
-      {showEventModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="event-modal-title"
-          className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-end justify-center p-0 sm:items-center sm:p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowEventModal(false);
-          }}
-        >
-          <div className="glass-panel anim-sheet flex w-full max-w-lg flex-col overflow-hidden rounded-t-3xl shadow-2xl sm:rounded-2xl">
-            <div className="shrink-0 border-b border-[var(--border)] px-5 pb-3.5 pt-3 sm:px-6 sm:pt-5">
-              <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[var(--border)] sm:hidden" />
-
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Sparkles
-                    className="h-4 w-4 text-[var(--accent)]"
-                    aria-hidden="true"
-                  />
-                  <h2
-                    id="event-modal-title"
-                    className="text-base font-bold text-[var(--fg)]"
-                  >
-                    Novo evento de pagamento
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  aria-label="Fechar"
-                  onClick={() => setShowEventModal(false)}
-                  className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
-                >
-                  <X className="h-5 w-5" aria-hidden="true" />
-                </button>
-              </div>
+      <MotionSheet
+        open={showEventModal}
+        onClose={() => setShowEventModal(false)}
+        ariaLabelledBy="event-modal-title"
+        maxWidthClass="max-w-lg"
+      >
+        <div className="shrink-0 border-b border-[var(--border)] px-5 pb-3.5 pt-3 sm:px-6 sm:pt-5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Sparkles
+                className="h-4 w-4 text-[var(--accent)]"
+                aria-hidden="true"
+              />
+              <h2
+                id="event-modal-title"
+                className="text-base font-bold text-[var(--fg)]"
+              >
+                Novo evento de pagamento
+              </h2>
             </div>
+            <button
+              type="button"
+              aria-label="Fechar"
+              onClick={() => setShowEventModal(false)}
+              className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
+            >
+              <X className="h-5 w-5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
 
             <form
               action={eventAction}
@@ -2341,7 +2360,7 @@ export function PaymentsManager({
                   )}
                 </div>
 
-                {eventType === "vacation" && (
+                <CollapsibleSection open={eventType === "vacation"}>
                   <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 text-xs">
                     <label className="flex cursor-pointer items-start gap-2 font-semibold text-[var(--fg)]">
                       <input
@@ -2354,7 +2373,7 @@ export function PaymentsManager({
                       <span>Não receber salário no mês seguinte (férias CLT)</span>
                     </label>
                   </div>
-                )}
+                </CollapsibleSection>
 
                 <Input
                   name="notes"
@@ -2368,14 +2387,19 @@ export function PaymentsManager({
               </div>
 
               <div className="shrink-0 border-t border-[var(--border)] px-5 py-3.5 sm:px-6">
-                <Button type="submit" fullWidth loading={isSavingEvent}>
-                  Registrar evento
+                <Button
+                  type="submit"
+                  fullWidth
+                  loading={isSavingEvent}
+                  feedbackState={eventSaveFeedback}
+                >
+                  {eventSaveFeedback === "success"
+                    ? "Evento registrado"
+                    : "Registrar evento"}
                 </Button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </MotionSheet>
     </div>
   );
 }

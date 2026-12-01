@@ -18,8 +18,8 @@ import {
   X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
 import { setActivePlanAction } from "@/app/actions/plans";
+import { MotionSheet } from "@/components/motion/primitives";
 import type { PlanRow } from "@/lib/supabase/types";
 
 interface CommandPaletteProps {
@@ -41,35 +41,22 @@ export function CommandPalette({
 }: CommandPaletteProps) {
   const router = useRouter();
 
-  useEffect(() => {
-    if (!open) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [open]);
-
-  if (!open) return null;
-
   function go(href: string) {
     onClose();
     router.push(href);
   }
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Paleta de comandos"
-      className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-start justify-center px-4 pt-16 sm:pt-20"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <MotionSheet
+      open={open}
+      onClose={onClose}
+      ariaLabel="Paleta de comandos"
+      align="top"
+      maxWidthClass="max-w-lg"
     >
       <Command
         label="Paleta de comandos do Meu Bolso"
-        className="glass-panel flex w-full max-w-lg flex-col overflow-hidden rounded-2xl shadow-2xl"
+        className="flex w-full flex-col overflow-hidden"
       >
         <div className="shrink-0 flex items-center gap-2 border-b border-[var(--border)] px-4 py-3">
           <Search className="h-4 w-4 text-[var(--fg-muted)]" aria-hidden="true" />
@@ -236,6 +223,6 @@ export function CommandPalette({
           </Command.Group>
         </Command.List>
       </Command>
-    </div>
+    </MotionSheet>
   );
 }

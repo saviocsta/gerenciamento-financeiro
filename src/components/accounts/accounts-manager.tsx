@@ -19,6 +19,11 @@ import {
   transferBetweenAccountsAction,
 } from "@/app/actions/accounts";
 import type { ActionResult } from "@/app/actions/auth";
+import {
+  FloatingToast,
+  MotionSheet,
+  StaggerCard,
+} from "@/components/motion/primitives";
 import { MoneyValue, usePrivacy } from "@/components/privacy/privacy-provider";
 import { EmptyState } from "@/components/ui/empty-state";
 import {
@@ -73,8 +78,11 @@ export function AccountsManager({
 
   const [adjustingSummary, setAdjustingSummary] =
     useState<AccountBalanceSummary | null>(null);
+  const [lastAdjustingSummary, setLastAdjustingSummary] =
+    useState<AccountBalanceSummary | null>(null);
   const [showTransferModal, setShowTransferModal] = useState(false);
   const [linkingAccount, setLinkingAccount] = useState<AccountRow | null>(null);
+  const [lastLinkingAccount, setLastLinkingAccount] = useState<AccountRow | null>(null);
   const [selectedLegacyIds, setSelectedLegacyIds] = useState<string[]>([]);
 
   const [saveState, saveFormAction, savePending] = useActionState<
@@ -197,19 +205,11 @@ export function AccountsManager({
 
   return (
     <div className="space-y-4">
-      {feedback && (
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-sm text-emerald-700 dark:text-emerald-300">
-          <span>{feedback}</span>
-          <button
-            type="button"
-            onClick={() => setFeedback(null)}
-            className="rounded-lg p-1 hover:bg-emerald-500/15"
-            aria-label="Fechar aviso"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-      )}
+      <FloatingToast
+        message={feedback}
+        variant="success"
+        onDismiss={() => setFeedback(null)}
+      />
 
       {/* Resumo consolidado das contas */}
       <div className="card-surface p-4 sm:p-5">
@@ -278,11 +278,13 @@ export function AccountsManager({
         />
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
-          {overview.summaries.map((summary) => {
+          {overview.summaries.map((summary, accIdx) => {
             const rawAcc = accounts.find((a) => a.id === summary.account.id)!;
             return (
-              <div
+              <StaggerCard
                 key={summary.account.id}
+                index={accIdx}
+                onceKey={`acc-card:${summary.account.id}`}
                 className="card-surface flex flex-col justify-between gap-3 p-4"
               >
                 <div className="flex items-start justify-between gap-3">
@@ -329,7 +331,10 @@ export function AccountsManager({
                 <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--border)]/60 pt-2.5">
                   <button
                     type="button"
-                    onClick={() => setAdjustingSummary(summary)}
+                    onClick={() => {
+                      setLastAdjustingSummary(summary);
+                      setAdjustingSummary(summary);
+                    }}
                     className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 text-xs font-medium hover:bg-[var(--surface-muted)]"
                   >
                     <Scale className="h-3.5 w-3.5" />
@@ -339,6 +344,7 @@ export function AccountsManager({
                     <button
                       type="button"
                       onClick={() => {
+                        setLastLinkingAccount(rawAcc);
                         setLinkingAccount(rawAcc);
                         setSelectedLegacyIds([]);
                       }}
@@ -368,37 +374,32 @@ export function AccountsManager({
                     </button>
                   </div>
                 </div>
-              </div>
+              </StaggerCard>
             );
           })}
         </div>
       )}
 
       {/* Modal Criar/Editar Conta */}
-      {showAccountModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={editingAccount ? "Editar conta" : "Nova conta"}
-          className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-end justify-center p-0 sm:items-center sm:p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowAccountModal(false);
-          }}
-        >
-          <div className="glass-panel anim-sheet flex w-full max-w-md flex-col overflow-hidden rounded-t-3xl shadow-2xl sm:rounded-2xl">
-            <div className="shrink-0 flex items-center justify-between gap-2 border-b border-[var(--border)] px-5 pb-3.5 pt-4">
-              <h2 className="text-base font-bold">
-                {editingAccount ? "Editar conta" : "Nova conta"}
-              </h2>
-              <button
-                type="button"
-                aria-label="Fechar"
-                onClick={() => setShowAccountModal(false)}
-                className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+      <MotionSheet
+        open={showAccountModal}
+        onClose={() => setShowAccountModal(false)}
+        ariaLabel={editingAccount ? "Editar conta" : "Nova conta"}
+        maxWidthClass="max-w-md"
+      >
+        <div className="shrink-0 flex items-center justify-between gap-2 border-b border-[var(--border)] px-5 pb-3.5 pt-4">
+          <h2 className="text-base font-bold">
+            {editingAccount ? "Editar conta" : "Nova conta"}
+          </h2>
+          <button
+            type="button"
+            aria-label="Fechar"
+            onClick={() => setShowAccountModal(false)}
+            className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
 
             <form
               action={saveFormAction}
@@ -511,25 +512,26 @@ export function AccountsManager({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </MotionSheet>
 
       {/* Modal Ajustar Saldo */}
-      {adjustingSummary && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Ajustar saldo de ${adjustingSummary.account.name}`}
-          className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-end justify-center p-0 sm:items-center sm:p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setAdjustingSummary(null);
-          }}
-        >
-          <div className="glass-panel anim-sheet flex w-full max-w-md flex-col overflow-hidden rounded-t-3xl shadow-2xl sm:rounded-2xl">
+      <MotionSheet
+        open={Boolean(adjustingSummary)}
+        onClose={() => setAdjustingSummary(null)}
+        ariaLabel={
+          (adjustingSummary ?? lastAdjustingSummary)
+            ? `Ajustar saldo de ${(adjustingSummary ?? lastAdjustingSummary)!.account.name}`
+            : "Ajustar saldo"
+        }
+        maxWidthClass="max-w-md"
+      >
+        {(adjustingSummary ?? lastAdjustingSummary) && (() => {
+          const activeAdjust = (adjustingSummary ?? lastAdjustingSummary)!;
+          return (
+            <>
             <div className="shrink-0 flex items-center justify-between gap-2 border-b border-[var(--border)] px-5 pb-3.5 pt-4">
               <h2 className="text-base font-bold">
-                Ajustar saldo · {adjustingSummary.account.name}
+                Ajustar saldo · {activeAdjust.account.name}
               </h2>
               <button
                 type="button"
@@ -549,7 +551,7 @@ export function AccountsManager({
                 <p className="text-xs text-[var(--fg-muted)]">
                   Saldo atual registrado:{" "}
                   <strong className="text-[var(--fg)]">
-                    {formatMoney(adjustingSummary.currentBalanceCents)}
+                    {formatMoney(activeAdjust.currentBalanceCents)}
                   </strong>
                   . Informe o valor real que está na conta agora e registraremos o
                   ajuste da diferença.
@@ -559,7 +561,7 @@ export function AccountsManager({
                 <input
                   type="hidden"
                   name="accountId"
-                  value={adjustingSummary.account.id}
+                  value={activeAdjust.account.id}
                 />
                 <div className="grid grid-cols-2 gap-3">
                   <div>
@@ -571,7 +573,7 @@ export function AccountsManager({
                       required
                       inputMode="decimal"
                       defaultValue={centsToInput(
-                        adjustingSummary.currentBalanceCents,
+                        activeAdjust.currentBalanceCents,
                       )}
                       className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm"
                     />
@@ -602,7 +604,7 @@ export function AccountsManager({
                 </div>
 
                 {adjustState && !adjustState.ok && adjustState.message && (
-                  <p className="text-xs text-rose-500">{adjustState.message}</p>
+                  <p className="anim-shake text-xs text-rose-500">{adjustState.message}</p>
                 )}
               </div>
 
@@ -623,33 +625,29 @@ export function AccountsManager({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+            </>
+          );
+        })()}
+      </MotionSheet>
 
       {/* Modal Transferência entre Contas */}
-      {showTransferModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Transferir entre contas"
-          className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-end justify-center p-0 sm:items-center sm:p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowTransferModal(false);
-          }}
-        >
-          <div className="glass-panel anim-sheet flex w-full max-w-md flex-col overflow-hidden rounded-t-3xl shadow-2xl sm:rounded-2xl">
-            <div className="shrink-0 flex items-center justify-between gap-2 border-b border-[var(--border)] px-5 pb-3.5 pt-4">
-              <h2 className="text-base font-bold">Transferir entre contas</h2>
-              <button
-                type="button"
-                aria-label="Fechar"
-                onClick={() => setShowTransferModal(false)}
-                className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+      <MotionSheet
+        open={showTransferModal}
+        onClose={() => setShowTransferModal(false)}
+        ariaLabel="Transferir entre contas"
+        maxWidthClass="max-w-md"
+      >
+        <div className="shrink-0 flex items-center justify-between gap-2 border-b border-[var(--border)] px-5 pb-3.5 pt-4">
+          <h2 className="text-base font-bold">Transferir entre contas</h2>
+          <button
+            type="button"
+            aria-label="Fechar"
+            onClick={() => setShowTransferModal(false)}
+            className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
 
             <form
               action={transferFormAction}
@@ -761,26 +759,27 @@ export function AccountsManager({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </MotionSheet>
 
       {/* Modal Vincular Lançamentos Antigos à Conta */}
-      {linkingAccount && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Vincular lançamentos a ${linkingAccount.name}`}
-          className="glass-overlay anim-overlay fixed inset-0 z-[80] flex items-end justify-center p-0 sm:items-center sm:p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setLinkingAccount(null);
-          }}
-        >
-          <div className="glass-panel anim-sheet flex w-full max-w-lg flex-col overflow-hidden rounded-t-3xl shadow-2xl sm:rounded-2xl">
+      <MotionSheet
+        open={Boolean(linkingAccount)}
+        onClose={() => setLinkingAccount(null)}
+        ariaLabel={
+          (linkingAccount ?? lastLinkingAccount)
+            ? `Vincular lançamentos a ${(linkingAccount ?? lastLinkingAccount)!.name}`
+            : "Vincular lançamentos"
+        }
+        maxWidthClass="max-w-lg"
+      >
+        {(linkingAccount ?? lastLinkingAccount) && (() => {
+          const activeLink = (linkingAccount ?? lastLinkingAccount)!;
+          return (
+            <>
             <div className="shrink-0 border-b border-[var(--border)] px-5 pb-3 pt-4">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-base font-bold">
-                  Vincular lançamentos · {linkingAccount.name}
+                  Vincular lançamentos · {activeLink.name}
                 </h2>
                 <button
                   type="button"
@@ -794,7 +793,7 @@ export function AccountsManager({
               <p className="mt-1 text-xs text-[var(--fg-muted)]">
                 Opcional: escolha lançamentos sem conta para organizar seu
                 histórico. Lançamentos anteriores a{" "}
-                {formatIsoDateBr(linkingAccount.balance_date)} não alteram o saldo
+                {formatIsoDateBr(activeLink.balance_date)} não alteram o saldo
                 inicial.
               </p>
             </div>
@@ -864,9 +863,10 @@ export function AccountsManager({
                 </button>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+            </>
+          );
+        })()}
+      </MotionSheet>
     </div>
   );
 }

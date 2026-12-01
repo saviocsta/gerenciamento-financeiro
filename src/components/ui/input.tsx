@@ -34,8 +34,8 @@ export function Input({
         aria-invalid={Boolean(error)}
         aria-describedby={[errorId, hintId].filter(Boolean).join(" ") || undefined}
         className={cn(
-          "block min-h-11 w-full rounded-xl border bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--fg)] placeholder:text-[var(--fg-muted)]/70 transition-colors",
-          "focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/25",
+          "block min-h-11 w-full rounded-xl border bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--fg)] placeholder:text-[var(--fg-muted)]/70 transition-[border-color,box-shadow] duration-150",
+          "focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/25 focus:shadow-xs",
           error
             ? "border-red-600 dark:border-red-400"
             : "border-[var(--border)]",
@@ -52,7 +52,7 @@ export function Input({
         <p
           id={errorId}
           role="alert"
-          className="text-xs font-medium text-[var(--danger)]"
+          className="anim-shake text-xs font-medium text-[var(--danger)]"
         >
           {error}
         </p>

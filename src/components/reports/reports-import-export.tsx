@@ -36,7 +36,14 @@ import {
   undoImportBatchAction,
 } from "@/app/actions/imports";
 import { PageHeader } from "@/components/layout/page-header";
-import { usePrivacy } from "@/components/privacy/privacy-provider";
+import { useAppReducedMotion } from "@/components/motion/motion-provider";
+import {
+  AnimatedTabBar,
+  DirectionalSlide,
+  FloatingToast,
+  StaggerCard,
+} from "@/components/motion/primitives";
+import { MoneyValue, usePrivacy } from "@/components/privacy/privacy-provider";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -117,8 +124,20 @@ export function ReportsImportExport({
 }: ReportsImportExportProps) {
   const router = useRouter();
   const { formatMoney, hideValues } = usePrivacy();
+  const reducedMotion = useAppReducedMotion();
   const [tab, setTab] = useState<ActiveTab>("graficos");
+  const [tabDir, setTabDir] = useState<1 | -1 | 0>(0);
+  const REPORT_TABS: readonly ActiveTab[] = ["graficos", "exportar", "importar"];
+  function selectTab(next: ActiveTab) {
+    const prevIdx = REPORT_TABS.indexOf(tab);
+    const nextIdx = REPORT_TABS.indexOf(next);
+    setTabDir(nextIdx > prevIdx ? 1 : nextIdx < prevIdx ? -1 : 0);
+    setTab(next);
+    setFeedback(null);
+  }
   const [summaryMonth, setSummaryMonth] = useState(todayIso.slice(0, 7));
+  const [summaryMonthDir, setSummaryMonthDir] = useState<1 | -1 | 0>(0);
+  const [activeSliceIndex, setActiveSliceIndex] = useState<number | null>(null);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     text: string;
@@ -468,46 +487,37 @@ export function ReportsImportExport({
       <PageHeader
         title={`Relatórios · ${plan.name}`}
         actions={
-          <div
-            role="tablist"
-            aria-label="Seções de relatórios"
-            className="inline-flex rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1"
-          >
-            {(
-              [
-                { id: "graficos", label: "Resumo", icon: BarChart3 },
-                { id: "exportar", label: "Exportar", icon: Download },
-                { id: "importar", label: "Importar", icon: Upload },
-              ] as const
-            ).map(({ id, label, icon: Icon }) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={tab === id}
-                onClick={() => {
-                  setTab(id);
-                  setFeedback(null);
-                }}
-                className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                  tab === id
-                    ? "bg-[var(--accent)] text-[var(--accent-fg)]"
-                    : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                {label}
-              </button>
-            ))}
-          </div>
+          <AnimatedTabBar
+            layoutId="reports-section-tabs"
+            ariaLabel="Seções de relatórios"
+            activeId={tab}
+            onSelect={selectTab}
+            items={[
+              {
+                id: "graficos",
+                label: "Resumo",
+                icon: <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />,
+              },
+              {
+                id: "exportar",
+                label: "Exportar",
+                icon: <Download className="h-3.5 w-3.5" aria-hidden="true" />,
+              },
+              {
+                id: "importar",
+                label: "Importar",
+                icon: <Upload className="h-3.5 w-3.5" aria-hidden="true" />,
+              },
+            ]}
+          />
         }
       />
 
-      {feedback && (
-        <Alert variant={feedback.type === "success" ? "success" : "error"}>
-          {feedback.text}
-        </Alert>
-      )}
+      <FloatingToast
+        message={feedback?.text ?? null}
+        variant={feedback?.type === "error" ? "error" : "success"}
+        onDismiss={() => setFeedback(null)}
+      />
 
       {/* FILTROS COMPARTILHADOS PARA GRÁFICOS E EXPORTAÇÃO */}
       {(tab === "graficos" || tab === "exportar") && (
@@ -564,6 +574,7 @@ export function ReportsImportExport({
         </section>
       )}
 
+      <DirectionalSlide slideKey={tab} direction={tabDir}>
       {/* TAB 1: RESUMO DO MÊS + GRÁFICO DE ROSCA CLICÁVEL + BARRAS */}
       {tab === "graficos" && (
         <div className="space-y-5">
@@ -586,9 +597,11 @@ export function ReportsImportExport({
                 <button
                   type="button"
                   aria-label="Mês anterior no resumo"
-                  onClick={() =>
-                    setSummaryMonth((prev) => addYearMonths(prev, -1))
-                  }
+                  onClick={() => {
+                    setSummaryMonthDir(-1);
+                    setActiveSliceIndex(null);
+                    setSummaryMonth((prev) => addYearMonths(prev, -1));
+                  }}
                   className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--fg)] hover:bg-[var(--surface-muted)]"
                 >
                   <ChevronLeft className="h-4 w-4" aria-hidden="true" />
@@ -599,9 +612,11 @@ export function ReportsImportExport({
                 <button
                   type="button"
                   aria-label="Próximo mês no resumo"
-                  onClick={() =>
-                    setSummaryMonth((prev) => addYearMonths(prev, 1))
-                  }
+                  onClick={() => {
+                    setSummaryMonthDir(1);
+                    setActiveSliceIndex(null);
+                    setSummaryMonth((prev) => addYearMonths(prev, 1));
+                  }}
                   className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--fg)] hover:bg-[var(--surface-muted)]"
                 >
                   <ChevronRight className="h-4 w-4" aria-hidden="true" />
@@ -609,13 +624,18 @@ export function ReportsImportExport({
               </div>
             </div>
 
+            <DirectionalSlide
+              slideKey={summaryMonth}
+              direction={summaryMonthDir}
+              distance={18}
+            >
             <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
               <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3">
                 <p className="text-[11px] font-medium text-[var(--fg-muted)]">
                   Entradas
                 </p>
                 <p className="mt-1 text-base font-extrabold tabular-nums text-[var(--success)]">
-                  {formatMoney(monthlySummary.incomeCents, { prefix: "+" })}
+                  <MoneyValue cents={monthlySummary.incomeCents} prefix="+" />
                 </p>
               </div>
               <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3">
@@ -623,7 +643,7 @@ export function ReportsImportExport({
                   Saídas
                 </p>
                 <p className="mt-1 text-base font-extrabold tabular-nums text-[var(--danger)]">
-                  {formatMoney(monthlySummary.expenseCents, { prefix: "-" })}
+                  <MoneyValue cents={monthlySummary.expenseCents} prefix="-" />
                 </p>
                 {monthlySummary.comparison.expenseDeltaPct !== null && (
                   <p
@@ -648,7 +668,7 @@ export function ReportsImportExport({
                   Guardado
                 </p>
                 <p className="mt-1 text-base font-extrabold tabular-nums text-[var(--accent)]">
-                  {formatMoney(monthlySummary.savingsCents)}
+                  <MoneyValue cents={monthlySummary.savingsCents} />
                 </p>
               </div>
               <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3">
@@ -662,7 +682,7 @@ export function ReportsImportExport({
                       : "text-[var(--fg)]"
                   }`}
                 >
-                  {formatMoney(monthlySummary.remainingCents)}
+                  <MoneyValue cents={monthlySummary.remainingCents} />
                 </p>
                 <p className="mt-0.5 text-[10px] tabular-nums text-[var(--fg-muted)]">
                   Mês ant.: {formatMoney(monthlySummary.comparison.prevRemainingCents)}
@@ -670,14 +690,16 @@ export function ReportsImportExport({
               </div>
             </div>
 
-            {/* GRÁFICO DE ROSCA CLICÁVEL DOS GASTOS DO MÊS */}
+            {/* GRÁFICO DE ROSCA CLICÁVEL COM DESTAQUE DE FATIA TOCADA */}
             <div className="mt-5 border-t border-[var(--border)] pt-4">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-bold text-[var(--fg)]">
                   Gastos por categoria em {formatYmFullPt(summaryMonth)}
                 </h3>
                 <span className="text-[11px] text-[var(--fg-muted)]">
-                  Toque numa fatia para abrir em Gastos
+                  {activeSliceIndex !== null && monthlySummary.topCategories[activeSliceIndex]
+                    ? `Destaque: ${monthlySummary.topCategories[activeSliceIndex]!.name} · toque novamente para ver em Gastos`
+                    : "Toque numa fatia para destacar e ver em Gastos"}
                 </span>
               </div>
 
@@ -707,7 +729,16 @@ export function ReportsImportExport({
                           innerRadius={52}
                           outerRadius={84}
                           paddingAngle={2}
-                          onClick={(entry) => {
+                          isAnimationActive={!reducedMotion}
+                          animationDuration={550}
+                          animationEasing="ease-out"
+                          onMouseEnter={(_data, idx) => setActiveSliceIndex(idx)}
+                          onMouseLeave={() => setActiveSliceIndex(null)}
+                          onClick={(entry, idx) => {
+                            if (activeSliceIndex !== idx) {
+                              setActiveSliceIndex(idx);
+                              return;
+                            }
                             const data = entry as unknown as {
                               categoryId?: string;
                               payload?: { categoryId?: string };
@@ -720,13 +751,22 @@ export function ReportsImportExport({
                           }}
                           className="cursor-pointer"
                         >
-                          {monthlySummary.topCategories.map((entry) => (
-                            <Cell
-                              key={entry.categoryId}
-                              fill={entry.color}
-                              className="cursor-pointer outline-none"
-                            />
-                          ))}
+                          {monthlySummary.topCategories.map((entry, idx) => {
+                            const isActive = activeSliceIndex === idx;
+                            const hasSelection = activeSliceIndex !== null;
+                            return (
+                              <Cell
+                                key={entry.categoryId}
+                                fill={entry.color}
+                                fillOpacity={
+                                  hasSelection ? (isActive ? 1 : 0.45) : 0.95
+                                }
+                                stroke={isActive ? "var(--fg)" : "var(--surface)"}
+                                strokeWidth={isActive ? 2.5 : 1}
+                                className="cursor-pointer outline-none transition-opacity duration-200"
+                              />
+                            );
+                          })}
                         </Pie>
                         <Tooltip
                           formatter={(val) =>
@@ -746,14 +786,22 @@ export function ReportsImportExport({
                   </div>
 
                   <ul className="space-y-1.5 text-xs">
-                    {monthlySummary.topCategories.slice(0, 7).map((item) => (
+                    {monthlySummary.topCategories.slice(0, 7).map((item, idx) => {
+                      const isActive = activeSliceIndex === idx;
+                      return (
                       <li key={item.categoryId}>
                         <button
                           type="button"
+                          onMouseEnter={() => setActiveSliceIndex(idx)}
+                          onMouseLeave={() => setActiveSliceIndex(null)}
                           onClick={() =>
                             openCategoryInTransactions(item.categoryId)
                           }
-                          className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-[var(--bg)]"
+                          className={`flex w-full items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-left transition-colors ${
+                            isActive
+                              ? "border-[var(--accent)]/60 bg-[var(--accent)]/10"
+                              : "border-transparent hover:bg-[var(--bg)]"
+                          }`}
                         >
                           <span className="flex min-w-0 items-center gap-2">
                             <span
@@ -782,11 +830,13 @@ export function ReportsImportExport({
                           </span>
                         </button>
                       </li>
-                    ))}
+                      );
+                    })}
                   </ul>
                 </div>
               )}
             </div>
+            </DirectionalSlide>
           </section>
 
           <div className="grid gap-6 lg:grid-cols-2">
@@ -822,9 +872,33 @@ export function ReportsImportExport({
                         }}
                       />
                       <Legend />
-                      <Bar dataKey="entradas" name="Entradas" fill="#10B981" radius={[6, 6, 0, 0]} />
-                      <Bar dataKey="saidas" name="Saídas" fill="#EF4444" radius={[6, 6, 0, 0]} />
-                      <Bar dataKey="guardado" name="Guardado" fill="#0F766E" radius={[6, 6, 0, 0]} />
+                      <Bar
+                        dataKey="entradas"
+                        name="Entradas"
+                        fill="#10B981"
+                        radius={[6, 6, 0, 0]}
+                        isAnimationActive={!reducedMotion}
+                        animationDuration={550}
+                        animationEasing="ease-out"
+                      />
+                      <Bar
+                        dataKey="saidas"
+                        name="Saídas"
+                        fill="#EF4444"
+                        radius={[6, 6, 0, 0]}
+                        isAnimationActive={!reducedMotion}
+                        animationDuration={550}
+                        animationEasing="ease-out"
+                      />
+                      <Bar
+                        dataKey="guardado"
+                        name="Guardado"
+                        fill="#0F766E"
+                        radius={[6, 6, 0, 0]}
+                        isAnimationActive={!reducedMotion}
+                        animationDuration={550}
+                        animationEasing="ease-out"
+                      />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -911,9 +985,10 @@ export function ReportsImportExport({
           </p>
 
           <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <StaggerCard index={0} onceKey="report-export:xlsx">
             <a
               href={buildExportUrl("xlsx")}
-              className="flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-4 transition-colors hover:border-[var(--accent)]"
+              className="flex h-full flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-4 transition-colors hover:border-[var(--accent)]"
             >
               <div>
                 <FileSpreadsheet className="h-6 w-6 text-[var(--accent)]" />
@@ -929,10 +1004,12 @@ export function ReportsImportExport({
                 Baixar XLSX
               </span>
             </a>
+            </StaggerCard>
 
+            <StaggerCard index={1} onceKey="report-export:csv">
             <a
               href={buildExportUrl("csv")}
-              className="flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-4 transition-colors hover:border-[var(--accent)]"
+              className="flex h-full flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-4 transition-colors hover:border-[var(--accent)]"
             >
               <div>
                 <FileSpreadsheet className="h-6 w-6 text-[var(--accent)]" />
@@ -948,10 +1025,12 @@ export function ReportsImportExport({
                 Baixar CSV
               </span>
             </a>
+            </StaggerCard>
 
+            <StaggerCard index={2} onceKey="report-export:pdf">
             <a
               href={buildExportUrl("pdf")}
-              className="flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-4 transition-colors hover:border-[var(--accent)]"
+              className="flex h-full flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-4 transition-colors hover:border-[var(--accent)]"
             >
               <div>
                 <FileText className="h-6 w-6 text-[var(--accent)]" />
@@ -967,10 +1046,12 @@ export function ReportsImportExport({
                 Baixar PDF
               </span>
             </a>
+            </StaggerCard>
 
+            <StaggerCard index={3} onceKey="report-export:json">
             <a
               href={buildExportUrl("json")}
-              className="flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-4 transition-colors hover:border-[var(--accent)]"
+              className="flex h-full flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-4 transition-colors hover:border-[var(--accent)]"
             >
               <div>
                 <FileText className="h-6 w-6 text-[var(--accent)]" />
@@ -986,6 +1067,7 @@ export function ReportsImportExport({
                 Baixar JSON
               </span>
             </a>
+            </StaggerCard>
           </div>
         </section>
       )}
@@ -1362,6 +1444,7 @@ export function ReportsImportExport({
           </section>
         </div>
       )}
+      </DirectionalSlide>
     </div>
   );
 }

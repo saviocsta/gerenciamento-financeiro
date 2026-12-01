@@ -37,6 +37,7 @@ export function Alert({ variant, title, children, className }: AlertProps) {
       role={role}
       className={cn(
         "flex items-start gap-3 rounded-xl border p-3.5 text-sm leading-relaxed",
+        variant === "error" ? "anim-shake" : "anim-fade",
         styles[variant],
         className,
       )}

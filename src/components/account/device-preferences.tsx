@@ -3,6 +3,11 @@
 import { useEffect, useState } from "react";
 import { Bell, Fingerprint } from "lucide-react";
 import {
+  AnimatedSwitch,
+  CollapsibleSection,
+  FloatingToast,
+} from "@/components/motion/primitives";
+import {
   cancelAllScheduledReminders,
   getAndroidBiometricStatus,
   isAndroidNativeApp,
@@ -114,6 +119,12 @@ export function DevicePreferencesCard() {
 
   return (
     <div className="grid gap-4 sm:grid-cols-2">
+      <FloatingToast
+        message={statusMessage}
+        variant="info"
+        onDismiss={() => setStatusMessage(null)}
+      />
+
       {/* Lembretes de contas e faturas (#14) */}
       <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
         <div className="flex items-start justify-between gap-3">
@@ -123,21 +134,11 @@ export function DevicePreferencesCard() {
               Lembretes de contas e faturas
             </h3>
           </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={prefs.enabled}
-            onClick={handleToggleReminders}
-            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-              prefs.enabled ? "bg-[var(--accent)]" : "bg-[var(--border)]"
-            }`}
-          >
-            <span
-              className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                prefs.enabled ? "translate-x-6" : "translate-x-1"
-              }`}
-            />
-          </button>
+          <AnimatedSwitch
+            checked={prefs.enabled}
+            onToggle={() => void handleToggleReminders()}
+            ariaLabel="Ativar lembretes de contas e faturas"
+          />
         </div>
 
         <p className="mt-1.5 text-xs leading-relaxed text-[var(--fg-muted)]">
@@ -145,7 +146,7 @@ export function DevicePreferencesCard() {
           cancelado automaticamente ao marcar como paga.
         </p>
 
-        {prefs.enabled && (
+        <CollapsibleSection open={prefs.enabled}>
           <div className="mt-4 grid grid-cols-2 gap-2.5">
             <div>
               <label className="mb-1 block text-[11px] font-medium text-[var(--fg-muted)]">
@@ -181,7 +182,7 @@ export function DevicePreferencesCard() {
               />
             </div>
           </div>
-        )}
+        </CollapsibleSection>
       </div>
 
       {/* Biometria ao abrir o app (#11) */}
@@ -197,21 +198,11 @@ export function DevicePreferencesCard() {
             </h3>
           </div>
           {isAndroid && biometricAvailable && (
-            <button
-              type="button"
-              role="switch"
-              aria-checked={biometricEnabled}
-              onClick={handleToggleBiometric}
-              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                biometricEnabled ? "bg-[var(--accent)]" : "bg-[var(--border)]"
-              }`}
-            >
-              <span
-                className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                  biometricEnabled ? "translate-x-6" : "translate-x-1"
-                }`}
-              />
-            </button>
+            <AnimatedSwitch
+              checked={biometricEnabled}
+              onToggle={() => void handleToggleBiometric()}
+              ariaLabel="Ativar biometria ao abrir o app"
+            />
           )}
         </div>
 
@@ -225,12 +216,6 @@ export function DevicePreferencesCard() {
             : "Disponível no aplicativo Android (APK). Ative por lá para proteger suas finanças com digital ou bloqueio de tela."}
         </p>
       </div>
-
-      {statusMessage && (
-        <p className="sm:col-span-2 text-xs font-medium text-[var(--accent)]">
-          {statusMessage}
-        </p>
-      )}
     </div>
   );
 }

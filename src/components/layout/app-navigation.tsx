@@ -1,6 +1,6 @@
 "use client";
 
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   Banknote,
   BarChart3,
@@ -21,9 +21,20 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { signOutLocalAction } from "@/app/actions/auth";
 import { Logo } from "@/components/brand/logo";
+import { useAppReducedMotion } from "@/components/motion/motion-provider";
+import { MotionPopover } from "@/components/motion/primitives";
 import { PlanSwitcher } from "@/components/plans/plan-switcher";
 import { PrivacyToggleButton } from "@/components/privacy/privacy-provider";
 import { isAnyModalOpen } from "@/lib/hooks/use-body-scroll-lock";
+import {
+  DURATION,
+  EASE_ENTER,
+  EASE_EXIT,
+  getStaggerDelay,
+  SPRING_PILL,
+  SPRING_SOFT,
+  TAP_SCALE,
+} from "@/lib/motion";
 import { clearAllClientCache } from "@/lib/security/client-cache";
 import type { PlanRow } from "@/lib/supabase/types";
 
@@ -150,7 +161,7 @@ export function AppShellNavigation({
 }: AppShellNavProps) {
   const pathname = usePathname();
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const prefersReducedMotion = useReducedMotion();
+  const prefersReducedMotion = useAppReducedMotion();
 
   const initials = getUserInitials(userName, userEmail);
   const displayName = userName.trim() || userEmail.split("@")[0] || "Usuário";
@@ -256,22 +267,32 @@ export function AppShellNavigation({
                       href={item.href}
                       title={item.description}
                       aria-current={active ? "page" : undefined}
-                      className={`group flex min-h-10 items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                      className={`group relative flex min-h-10 items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                         active
-                          ? "bg-[var(--accent)]/14 font-bold text-[var(--fg)]"
+                          ? "font-bold text-[var(--fg)]"
                           : "font-medium text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
                       }`}
                     >
+                      {active && (
+                        <motion.span
+                          layoutId="desktop-nav-active-pill"
+                          transition={
+                            prefersReducedMotion ? { duration: 0.01 } : SPRING_PILL
+                          }
+                          className="absolute inset-0 rounded-xl bg-[var(--accent)]/14"
+                          aria-hidden="true"
+                        />
+                      )}
                       <span
-                        className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                        className={`relative z-10 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-transform duration-150 ${
                           active
-                            ? "bg-[var(--accent)] text-[var(--accent-fg)]"
+                            ? "scale-105 bg-[var(--accent)] text-[var(--accent-fg)]"
                             : `${item.iconBg} ${item.iconColor}`
                         }`}
                       >
                         <Icon className="h-4 w-4" aria-hidden="true" />
                       </span>
-                      <span className="truncate">{item.label}</span>
+                      <span className="relative z-10 truncate">{item.label}</span>
                     </Link>
                   </li>
                 );
@@ -293,22 +314,32 @@ export function AppShellNavigation({
                       href={item.href}
                       title={item.description}
                       aria-current={active ? "page" : undefined}
-                      className={`group flex min-h-10 items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                      className={`group relative flex min-h-10 items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                         active
-                          ? "bg-[var(--accent)]/14 font-bold text-[var(--fg)]"
+                          ? "font-bold text-[var(--fg)]"
                           : "font-medium text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
                       }`}
                     >
+                      {active && (
+                        <motion.span
+                          layoutId="desktop-nav-active-pill"
+                          transition={
+                            prefersReducedMotion ? { duration: 0.01 } : SPRING_PILL
+                          }
+                          className="absolute inset-0 rounded-xl bg-[var(--accent)]/14"
+                          aria-hidden="true"
+                        />
+                      )}
                       <span
-                        className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                        className={`relative z-10 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-transform duration-150 ${
                           active
-                            ? "bg-[var(--accent)] text-[var(--accent-fg)]"
+                            ? "scale-105 bg-[var(--accent)] text-[var(--accent-fg)]"
                             : `${item.iconBg} ${item.iconColor}`
                         }`}
                       >
                         <Icon className="h-4 w-4" aria-hidden="true" />
                       </span>
-                      <span className="truncate">{item.label}</span>
+                      <span className="relative z-10 truncate">{item.label}</span>
                     </Link>
                   </li>
                 );
@@ -365,12 +396,17 @@ export function AppShellNavigation({
 
       {/* TOPBAR EM PÍLULA FLUTUANTE NO MOBILE (NÃO ALTERA O PC) */}
       <div className="sticky top-0 z-20 px-3 pt-2.5 lg:hidden">
-        <header className="flex h-13 items-center justify-between gap-2 rounded-full border border-[var(--border)]/75 bg-[var(--surface)]/78 px-2 shadow-lg shadow-black/10 backdrop-blur-xl ring-1 ring-black/5 dark:border-white/12 dark:bg-[#0f172a]/72 dark:shadow-black/35 dark:ring-white/8">
+        <motion.header
+          initial={prefersReducedMotion ? false : { opacity: 0, y: -8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: DURATION.base, ease: EASE_ENTER }}
+          className="flex h-13 items-center justify-between gap-2 rounded-full border border-[var(--border)]/75 bg-[var(--surface)]/78 px-2 shadow-lg shadow-black/10 backdrop-blur-xl ring-1 ring-black/5 dark:border-white/12 dark:bg-[#0f172a]/72 dark:shadow-black/35 dark:ring-white/8"
+        >
           <div className="flex min-w-0 items-center gap-2">
             <motion.button
               type="button"
-              whileTap={prefersReducedMotion ? undefined : { scale: 0.9 }}
-              transition={{ type: "spring", stiffness: 500, damping: 28 }}
+              whileTap={prefersReducedMotion ? undefined : { scale: 0.92 }}
+              transition={SPRING_PILL}
               onClick={() => setDrawerOpen(true)}
               aria-label="Abrir menu lateral"
               aria-expanded={drawerOpen}
@@ -379,9 +415,26 @@ export function AppShellNavigation({
               <Menu className="h-4.5 w-4.5" aria-hidden="true" />
             </motion.button>
             <div className="min-w-0 pr-1">
-              <p className="truncate text-xs font-bold leading-tight text-[var(--fg)]">
-                {currentPageLabel}
-              </p>
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.p
+                  key={currentPageLabel}
+                  initial={prefersReducedMotion ? false : { opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={
+                    prefersReducedMotion
+                      ? { opacity: 0, transition: { duration: 0.01 } }
+                      : {
+                          opacity: 0,
+                          y: -4,
+                          transition: { duration: DURATION.exit, ease: EASE_EXIT },
+                        }
+                  }
+                  transition={{ duration: DURATION.base, ease: EASE_ENTER }}
+                  className="truncate text-xs font-bold leading-tight text-[var(--fg)]"
+                >
+                  {currentPageLabel}
+                </motion.p>
+              </AnimatePresence>
               <p className="truncate text-[10px] font-semibold text-[var(--accent)]">
                 Meu Bolso
               </p>
@@ -392,10 +445,10 @@ export function AppShellNavigation({
             <PrivacyToggleButton compact />
             <PlanSwitcher activePlans={activePlans} activePlan={activePlan} />
           </div>
-        </header>
+        </motion.header>
       </div>
 
-      {/* DRAWER MOBILE EM PÍLULA COM BLUR E ANIMAÇÕES ESTILO TELEGRAM */}
+      {/* DRAWER MOBILE EM PÍLULA COM BLUR E ANIMAÇÕES SUAVES */}
       <AnimatePresence>
         {drawerOpen && (
           <div data-modal-sheet="true" className="fixed inset-0 z-[70] lg:hidden">
@@ -403,10 +456,13 @@ export function AppShellNavigation({
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: prefersReducedMotion ? 0.01 : 0.22 }}
+              exit={{
+                opacity: 0,
+                transition: { duration: prefersReducedMotion ? 0.01 : DURATION.exit, ease: EASE_EXIT },
+              }}
+              transition={{ duration: prefersReducedMotion ? 0.01 : DURATION.base, ease: EASE_ENTER }}
               onClick={() => setDrawerOpen(false)}
-              className="absolute inset-0 bg-black/50 backdrop-blur-[5px]"
+              className="absolute inset-0 bg-black/52 backdrop-blur-[6px]"
             />
 
             {/* Painel flutuante em formato pílula com vidro fosco + gesto arrastar para fechar */}
@@ -415,19 +471,20 @@ export function AppShellNavigation({
               initial={
                 prefersReducedMotion
                   ? { opacity: 0 }
-                  : { x: "-108%", opacity: 0.5, scale: 0.96 }
+                  : { x: "-106%", opacity: 0.6, scale: 0.97 }
               }
               animate={{ x: 0, opacity: 1, scale: 1 }}
               exit={
                 prefersReducedMotion
                   ? { opacity: 0 }
-                  : { x: "-108%", opacity: 0, scale: 0.96 }
+                  : {
+                      x: "-106%",
+                      opacity: 0,
+                      scale: 0.97,
+                      transition: { duration: DURATION.exit, ease: EASE_EXIT },
+                    }
               }
-              transition={
-                prefersReducedMotion
-                  ? { duration: 0.01 }
-                  : { type: "spring", stiffness: 360, damping: 32, mass: 0.85 }
-              }
+              transition={prefersReducedMotion ? { duration: 0.01 } : SPRING_SOFT}
               drag={prefersReducedMotion ? false : "x"}
               dragConstraints={{ left: -260, right: 0 }}
               dragElastic={{ left: 0.08, right: 0.04 }}
@@ -504,15 +561,14 @@ export function AppShellNavigation({
                           prefersReducedMotion
                             ? { duration: 0.01 }
                             : {
-                                type: "spring",
-                                stiffness: 420,
-                                damping: 30,
-                                delay: 0.03 * idx,
+                                duration: DURATION.base,
+                                ease: EASE_ENTER,
+                                delay: getStaggerDelay(idx),
                               }
                         }
                       >
                         <motion.div
-                          whileTap={prefersReducedMotion ? undefined : { scale: 0.97 }}
+                          whileTap={prefersReducedMotion ? undefined : { scale: TAP_SCALE }}
                         >
                           <Link
                             href={item.href}
@@ -558,15 +614,14 @@ export function AppShellNavigation({
                           prefersReducedMotion
                             ? { duration: 0.01 }
                             : {
-                                type: "spring",
-                                stiffness: 420,
-                                damping: 30,
-                                delay: 0.03 * (mainItems.length + idx),
+                                duration: DURATION.base,
+                                ease: EASE_ENTER,
+                                delay: getStaggerDelay(mainItems.length + idx),
                               }
                         }
                       >
                         <motion.div
-                          whileTap={prefersReducedMotion ? undefined : { scale: 0.97 }}
+                          whileTap={prefersReducedMotion ? undefined : { scale: TAP_SCALE }}
                         >
                           <Link
                             href={item.href}
@@ -643,8 +698,9 @@ export function AppShellNavigation({
 
 export function MobileBottomNav() {
   const pathname = usePathname();
-  const prefersReducedMotion = useReducedMotion();
+  const prefersReducedMotion = useAppReducedMotion();
   const [salaryMenuPath, setSalaryMenuPath] = useState<string | null>(null);
+  const [fabPulseCount, setFabPulseCount] = useState(0);
 
   const bottomItems = MOBILE_BOTTOM_HREFS.map((href) =>
     APP_NAV_ITEMS.find((item) => item.href === href),
@@ -667,95 +723,150 @@ export function MobileBottomNav() {
 
   return (
     <>
-      {showQuickAddFab && salaryMenuOpen && (
-        <>
-          <div
+      <AnimatePresence>
+        {showQuickAddFab && salaryMenuOpen && (
+          <motion.div
+            key="salary-menu-backdrop"
             aria-hidden="true"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{
+              opacity: 0,
+              transition: { duration: prefersReducedMotion ? 0.01 : DURATION.exit, ease: EASE_EXIT },
+            }}
+            transition={{ duration: prefersReducedMotion ? 0.01 : DURATION.base, ease: EASE_ENTER }}
             onClick={() => setSalaryMenuPath(null)}
-            className="fixed inset-0 z-20 bg-black/25 backdrop-blur-[2px]"
+            className="fixed inset-0 z-20 bg-black/28 backdrop-blur-[3px]"
           />
-          <div
-            role="menu"
-            aria-label="Adicionar em Salário e Renda"
-            className="glass-panel anim-pop fixed bottom-36 right-4 z-30 flex w-56 flex-col gap-1.5 rounded-2xl p-2 shadow-2xl lg:bottom-22 lg:right-6"
+        )}
+      </AnimatePresence>
+
+      <MotionPopover
+        open={showQuickAddFab && salaryMenuOpen}
+        role="menu"
+        ariaLabel="Adicionar em Salário e Renda"
+        origin="bottom"
+        className="glass-panel fixed bottom-36 right-4 z-30 flex w-56 flex-col gap-1.5 rounded-2xl p-2 shadow-2xl lg:bottom-22 lg:right-6"
+      >
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            setSalaryMenuPath(null);
+            window.dispatchEvent(new CustomEvent("meubolso:new-salary"));
+          }}
+          className="flex min-h-11 items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
+        >
+          <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+            <Banknote className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <span>Nova renda</span>
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            setSalaryMenuPath(null);
+            window.dispatchEvent(new CustomEvent("meubolso:new-pay-event"));
+          }}
+          className="flex min-h-11 items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
+        >
+          <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-violet-500/15 text-violet-600 dark:text-violet-400">
+            <Sparkles className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <span>Novo evento extra</span>
+        </button>
+      </MotionPopover>
+
+      <AnimatePresence>
+        {showQuickAddFab && isLancamentos && (
+          <motion.button
+            key="fab-lancamentos"
+            type="button"
+            initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.85 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={
+              prefersReducedMotion
+                ? { opacity: 0, transition: { duration: 0.01 } }
+                : { opacity: 0, scale: 0.85, transition: { duration: DURATION.exit, ease: EASE_EXIT } }
+            }
+            whileTap={prefersReducedMotion ? undefined : { scale: 0.94 }}
+            transition={SPRING_PILL}
+            onClick={() => {
+              setFabPulseCount((c) => c + 1);
+              window.dispatchEvent(new CustomEvent("meubolso:new-item"));
+            }}
+            aria-label="Novo lançamento"
+            title="Novo lançamento"
+            className="fixed bottom-20 right-4 z-30 inline-flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-fg)] shadow-lg shadow-black/20 hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 lg:bottom-6 lg:right-6 lg:h-13 lg:w-13"
           >
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setSalaryMenuPath(null);
-                window.dispatchEvent(new CustomEvent("meubolso:new-salary"));
-              }}
-              className="flex min-h-11 items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
+            <motion.span
+              animate={prefersReducedMotion ? undefined : { rotate: fabPulseCount * 90 }}
+              transition={SPRING_PILL}
+              className="inline-flex items-center justify-center"
             >
-              <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-                <Banknote className="h-4 w-4" aria-hidden="true" />
-              </span>
-              <span>Nova renda</span>
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setSalaryMenuPath(null);
-                window.dispatchEvent(new CustomEvent("meubolso:new-pay-event"));
-              }}
-              className="flex min-h-11 items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
+              <Plus className="h-6 w-6" aria-hidden="true" />
+            </motion.span>
+          </motion.button>
+        )}
+
+        {showQuickAddFab && isPagamentos && (
+          <motion.button
+            key="fab-pagamentos"
+            type="button"
+            initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.85 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={
+              prefersReducedMotion
+                ? { opacity: 0, transition: { duration: 0.01 } }
+                : { opacity: 0, scale: 0.85, transition: { duration: DURATION.exit, ease: EASE_EXIT } }
+            }
+            whileTap={prefersReducedMotion ? undefined : { scale: 0.94 }}
+            transition={SPRING_PILL}
+            onClick={() =>
+              setSalaryMenuPath((prev) => (prev === pathname ? null : pathname))
+            }
+            aria-label="Adicionar renda ou evento extra"
+            aria-expanded={salaryMenuOpen}
+            aria-haspopup="menu"
+            title="Adicionar renda ou evento extra"
+            className="fixed bottom-20 right-4 z-30 inline-flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-fg)] shadow-lg shadow-black/20 hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 lg:bottom-6 lg:right-6 lg:h-13 lg:w-13"
+          >
+            <motion.span
+              animate={prefersReducedMotion ? undefined : { rotate: salaryMenuOpen ? 45 : 0 }}
+              transition={SPRING_PILL}
+              className="inline-flex items-center justify-center"
             >
-              <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-violet-500/15 text-violet-600 dark:text-violet-400">
-                <Sparkles className="h-4 w-4" aria-hidden="true" />
-              </span>
-              <span>Novo evento extra</span>
-            </button>
-          </div>
-        </>
-      )}
+              <Plus className="h-6 w-6" aria-hidden="true" />
+            </motion.span>
+          </motion.button>
+        )}
 
-      {showQuickAddFab && isLancamentos && (
-        <button
-          type="button"
-          onClick={() =>
-            window.dispatchEvent(new CustomEvent("meubolso:new-item"))
-          }
-          aria-label="Novo lançamento"
-          title="Novo lançamento"
-          className="anim-pop fixed bottom-20 right-4 z-30 inline-flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-fg)] shadow-lg shadow-black/20 hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 lg:bottom-6 lg:right-6 lg:h-13 lg:w-13"
-        >
-          <Plus className="h-6 w-6" aria-hidden="true" />
-        </button>
-      )}
-
-      {showQuickAddFab && isPagamentos && (
-        <button
-          type="button"
-          onClick={() =>
-            setSalaryMenuPath((prev) => (prev === pathname ? null : pathname))
-          }
-          aria-label="Adicionar renda ou evento extra"
-          aria-expanded={salaryMenuOpen}
-          aria-haspopup="menu"
-          title="Adicionar renda ou evento extra"
-          className="anim-pop fixed bottom-20 right-4 z-30 inline-flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-fg)] shadow-lg shadow-black/20 transition-transform hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 lg:bottom-6 lg:right-6 lg:h-13 lg:w-13"
-        >
-          <Plus
-            className={`h-6 w-6 transition-transform duration-150 ${
-              salaryMenuOpen ? "rotate-45" : ""
-            }`}
-            aria-hidden="true"
-          />
-        </button>
-      )}
-
-      {showQuickAddFab && isInicio && (
-        <Link
-          href="/lancamentos?novo=1"
-          aria-label="Novo lançamento rápido"
-          title="Novo lançamento rápido"
-          className="anim-pop fixed bottom-20 right-4 z-30 inline-flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-fg)] shadow-lg shadow-black/20 hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 lg:bottom-6 lg:right-6 lg:h-13 lg:w-13"
-        >
-          <Plus className="h-6 w-6" aria-hidden="true" />
-        </Link>
-      )}
+        {showQuickAddFab && isInicio && (
+          <motion.div
+            key="fab-inicio"
+            initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.85 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={
+              prefersReducedMotion
+                ? { opacity: 0, transition: { duration: 0.01 } }
+                : { opacity: 0, scale: 0.85, transition: { duration: DURATION.exit, ease: EASE_EXIT } }
+            }
+            whileTap={prefersReducedMotion ? undefined : { scale: 0.94 }}
+            transition={SPRING_PILL}
+            className="fixed bottom-20 right-4 z-30 lg:bottom-6 lg:right-6"
+          >
+            <Link
+              href="/lancamentos?novo=1"
+              aria-label="Novo lançamento rápido"
+              title="Novo lançamento rápido"
+              className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-fg)] shadow-lg shadow-black/20 hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 lg:h-13 lg:w-13"
+            >
+              <Plus className="h-6 w-6" aria-hidden="true" />
+            </Link>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <div className="pointer-events-none fixed inset-x-0 bottom-3 z-20 px-3 lg:hidden">
       <nav
         aria-label="Navegação rápida mobile"
@@ -775,22 +886,20 @@ export function MobileBottomNav() {
                 <motion.span
                   layoutId="mobile-pill-active-indicator"
                   transition={
-                    prefersReducedMotion
-                      ? { duration: 0.01 }
-                      : { type: "spring", stiffness: 430, damping: 32, mass: 0.75 }
+                    prefersReducedMotion ? { duration: 0.01 } : SPRING_PILL
                   }
                   className="absolute inset-0 rounded-full bg-[var(--accent)]/16"
                   aria-hidden="true"
                 />
               )}
               <motion.span
-                whileTap={prefersReducedMotion ? undefined : { scale: 0.88 }}
+                whileTap={prefersReducedMotion ? undefined : { scale: 0.92 }}
                 animate={
                   prefersReducedMotion
                     ? undefined
-                    : { scale: active ? 1.06 : 1, y: active ? -1 : 0 }
+                    : { scale: active ? 1.1 : 1, y: active ? -1 : 0 }
                 }
-                transition={{ type: "spring", stiffness: 450, damping: 28 }}
+                transition={SPRING_PILL}
                 className="relative z-10 flex flex-col items-center justify-center gap-0.5"
               >
                 <Icon

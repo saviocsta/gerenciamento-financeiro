@@ -11,6 +11,7 @@ import {
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { setActivePlanAction } from "@/app/actions/plans";
+import { MotionPopover } from "@/components/motion/primitives";
 import { usePrivacy } from "@/components/privacy/privacy-provider";
 import type { PlanRow } from "@/lib/supabase/types";
 import { PlanBadge } from "./plan-icon";
@@ -113,96 +114,95 @@ export function PlanSwitcher({
         )}
       </button>
 
-      {open && (
-        <div
-          role="listbox"
-          aria-label="Lista de planejamentos ativos"
-          className={`anim-pop absolute z-50 mt-2 w-72 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/98 p-2 shadow-xl shadow-black/15 backdrop-blur-xl dark:shadow-black/45 ${
-            fullWidth ? "left-0" : "right-0 sm:left-0 sm:right-auto"
-          }`}
-        >
-          <p className="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
-            Trocar planejamento
+      <MotionPopover
+        open={open}
+        role="listbox"
+        ariaLabel="Lista de planejamentos ativos"
+        className={`absolute z-50 mt-2 w-72 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/98 p-2 shadow-xl shadow-black/15 backdrop-blur-xl dark:shadow-black/45 ${
+          fullWidth ? "left-0" : "right-0 sm:left-0 sm:right-auto"
+        }`}
+      >
+        <p className="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
+          Trocar planejamento
+        </p>
+
+        {activePlans.length === 0 ? (
+          <p className="px-2.5 py-3 text-xs text-[var(--fg-muted)]">
+            Nenhum planejamento ativo ainda. Crie o primeiro para começar.
           </p>
-
-          {activePlans.length === 0 ? (
-            <p className="px-2.5 py-3 text-xs text-[var(--fg-muted)]">
-              Nenhum planejamento ativo ainda. Crie o primeiro para começar.
-            </p>
-          ) : (
-            <ul className="max-h-60 space-y-1 overflow-y-auto">
-              {activePlans.map((plan) => {
-                const isSelected = plan.id === activePlan?.id;
-                return (
-                  <li key={plan.id}>
-                    <button
-                      type="button"
-                      role="option"
-                      aria-selected={isSelected}
-                      disabled={isPending}
-                      onClick={() => handleSelect(plan.id)}
-                      className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors ${
-                        isSelected
-                          ? "bg-[var(--surface-muted)] text-[var(--fg)]"
-                          : "hover:bg-[var(--surface-muted)]/70 text-[var(--fg)]"
-                      }`}
-                    >
-                      <PlanBadge
-                        icon={plan.icon}
-                        color={plan.color}
-                        size="sm"
+        ) : (
+          <ul className="max-h-60 space-y-1 overflow-y-auto">
+            {activePlans.map((plan) => {
+              const isSelected = plan.id === activePlan?.id;
+              return (
+                <li key={plan.id}>
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    disabled={isPending}
+                    onClick={() => handleSelect(plan.id)}
+                    className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors ${
+                      isSelected
+                        ? "bg-[var(--surface-muted)] text-[var(--fg)]"
+                        : "hover:bg-[var(--surface-muted)]/70 text-[var(--fg)]"
+                    }`}
+                  >
+                    <PlanBadge
+                      icon={plan.icon}
+                      color={plan.color}
+                      size="sm"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold">
+                        {plan.name}
+                      </p>
+                      <p className="text-[11px] tabular-nums text-[var(--fg-muted)]">
+                        Saldo inicial: {formatMoney(plan.initial_balance_cents)}
+                      </p>
+                    </div>
+                    {isSelected && (
+                      <Check
+                        className="h-4 w-4 shrink-0 text-[var(--accent)]"
+                        aria-hidden="true"
                       />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-semibold">
-                          {plan.name}
-                        </p>
-                        <p className="text-[11px] tabular-nums text-[var(--fg-muted)]">
-                          Saldo inicial: {formatMoney(plan.initial_balance_cents)}
-                        </p>
-                      </div>
-                      {isSelected && (
-                        <Check
-                          className="h-4 w-4 shrink-0 text-[var(--accent)]"
-                          aria-hidden="true"
-                        />
-                      )}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+                    )}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
 
-          <div className="mt-2 space-y-1 border-t border-[var(--border)] pt-2">
+        <div className="mt-2 space-y-1 border-t border-[var(--border)] pt-2">
+          <Link
+            href="/planejamentos?novo=1"
+            onClick={() => setOpen(false)}
+            className="flex min-h-9 items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--surface-muted)]"
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            Novo planejamento
+          </Link>
+          <Link
+            href="/planejamentos"
+            onClick={() => setOpen(false)}
+            className="flex min-h-9 items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs font-medium text-[var(--fg)] hover:bg-[var(--surface-muted)]"
+          >
+            <FolderKanban className="h-3.5 w-3.5 text-[var(--fg-muted)]" aria-hidden="true" />
+            Gerenciar todos os planejamentos
+          </Link>
+          {activePlans.length >= 2 && (
             <Link
-              href="/planejamentos?novo=1"
-              onClick={() => setOpen(false)}
-              className="flex min-h-9 items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--surface-muted)]"
-            >
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              Novo planejamento
-            </Link>
-            <Link
-              href="/planejamentos"
+              href="/planejamentos/comparar"
               onClick={() => setOpen(false)}
               className="flex min-h-9 items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs font-medium text-[var(--fg)] hover:bg-[var(--surface-muted)]"
             >
-              <FolderKanban className="h-3.5 w-3.5 text-[var(--fg-muted)]" aria-hidden="true" />
-              Gerenciar todos os planejamentos
+              <Columns2 className="h-3.5 w-3.5 text-[var(--fg-muted)]" aria-hidden="true" />
+              Comparar dois lado a lado
             </Link>
-            {activePlans.length >= 2 && (
-              <Link
-                href="/planejamentos/comparar"
-                onClick={() => setOpen(false)}
-                className="flex min-h-9 items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs font-medium text-[var(--fg)] hover:bg-[var(--surface-muted)]"
-              >
-                <Columns2 className="h-3.5 w-3.5 text-[var(--fg-muted)]" aria-hidden="true" />
-                Comparar dois lado a lado
-              </Link>
-            )}
-          </div>
+          )}
         </div>
-      )}
+      </MotionPopover>
     </div>
   );
 }

@@ -2,6 +2,7 @@
 
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { DirectionalSlide, MotionPopover } from "@/components/motion/primitives";
 import { cn } from "@/lib/utils";
 
 const WEEKDAYS_PT = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"] as const;
@@ -82,6 +83,7 @@ export function DatePicker({
   const [open, setOpen] = useState(false);
   const [viewYear, setViewYear] = useState(initialYear);
   const [viewMonth0, setViewMonth0] = useState(initialMonth0);
+  const [monthDirection, setMonthDirection] = useState<1 | -1 | 0>(0);
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -121,6 +123,7 @@ export function DatePicker({
   }
 
   function shiftMonth(delta: number) {
+    setMonthDirection(delta > 0 ? 1 : -1);
     const dt = new Date(Date.UTC(viewYear, viewMonth0 + delta, 15));
     setViewYear(dt.getUTCFullYear());
     setViewMonth0(dt.getUTCMonth());
@@ -196,95 +199,99 @@ export function DatePicker({
         />
       </button>
 
-      {open && (
-        <div
-          role="dialog"
-          aria-label="Calendário de seleção de data"
-          className={cn(
-            "absolute z-50 mt-1.5 w-72 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/98 p-3 shadow-xl shadow-black/15 backdrop-blur-xl dark:shadow-black/45",
-            align === "right" ? "right-0" : "left-0",
-          )}
-        >
-          <div className="flex items-center justify-between gap-2 pb-2.5">
-            <button
-              type="button"
-              aria-label="Mês anterior"
-              onClick={() => shiftMonth(-1)}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg)] text-[var(--fg-muted)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--fg)]"
-            >
-              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-            </button>
-            <span className="text-xs font-bold text-[var(--fg)]">
-              {MONTHS_PT[viewMonth0]} de {viewYear}
-            </span>
-            <button
-              type="button"
-              aria-label="Próximo mês"
-              onClick={() => shiftMonth(1)}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg)] text-[var(--fg-muted)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--fg)]"
-            >
-              <ChevronRight className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-
-          <div className="grid grid-cols-7 gap-1 pb-1 text-center text-[10px] font-semibold uppercase tracking-wide text-[var(--fg-muted)]">
-            {WEEKDAYS_PT.map((wd) => (
-              <span key={wd}>{wd}</span>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-7 gap-1">
-            {calendarCells.map((day, idx) => {
-              if (day === null) {
-                return <span key={`empty-${idx}`} className="h-8 w-8" />;
-              }
-              const cellIso = toIsoDate(viewYear, viewMonth0, day);
-              const isSelected = cellIso === currentValue;
-              const isToday = cellIso === todayIso;
-              return (
-                <button
-                  key={cellIso}
-                  type="button"
-                  onClick={() => selectDate(cellIso)}
-                  className={cn(
-                    "mx-auto flex h-8 w-8 items-center justify-center rounded-xl text-xs font-semibold tabular-nums transition-all",
-                    isSelected
-                      ? "bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs"
-                      : isToday
-                        ? "border border-[var(--accent)]/60 bg-[var(--accent)]/12 text-[var(--accent)] hover:bg-[var(--accent)]/20"
-                        : "text-[var(--fg)] hover:bg-[var(--surface-muted)]",
-                  )}
-                >
-                  {day}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="mt-2.5 flex items-center justify-between border-t border-[var(--border)] pt-2">
-            <button
-              type="button"
-              onClick={() => selectDate(todayIso)}
-              className="rounded-lg px-2 py-1 text-[11px] font-semibold text-[var(--accent)] hover:bg-[var(--accent)]/10"
-            >
-              Hoje ({formatBrDate(todayIso)})
-            </button>
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              className="rounded-lg px-2 py-1 text-[11px] font-medium text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
-            >
-              Fechar
-            </button>
-          </div>
+      <MotionPopover
+        open={open}
+        role="dialog"
+        ariaLabel="Calendário de seleção de data"
+        className={cn(
+          "absolute z-50 mt-1.5 w-72 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/98 p-3 shadow-xl shadow-black/15 backdrop-blur-xl dark:shadow-black/45",
+          align === "right" ? "right-0" : "left-0",
+        )}
+      >
+        <div className="flex items-center justify-between gap-2 pb-2.5">
+          <button
+            type="button"
+            aria-label="Mês anterior"
+            onClick={() => shiftMonth(-1)}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg)] text-[var(--fg-muted)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--fg)]"
+          >
+            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+          </button>
+          <span className="text-xs font-bold text-[var(--fg)]">
+            {MONTHS_PT[viewMonth0]} de {viewYear}
+          </span>
+          <button
+            type="button"
+            aria-label="Próximo mês"
+            onClick={() => shiftMonth(1)}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg)] text-[var(--fg-muted)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--fg)]"
+          >
+            <ChevronRight className="h-4 w-4" aria-hidden="true" />
+          </button>
         </div>
-      )}
+
+        <div className="grid grid-cols-7 gap-1 pb-1 text-center text-[10px] font-semibold uppercase tracking-wide text-[var(--fg-muted)]">
+          {WEEKDAYS_PT.map((wd) => (
+            <span key={wd}>{wd}</span>
+          ))}
+        </div>
+
+        <DirectionalSlide
+          slideKey={`${viewYear}-${viewMonth0}`}
+          direction={monthDirection}
+          distance={14}
+          className="grid grid-cols-7 gap-1"
+        >
+          {calendarCells.map((day, idx) => {
+            if (day === null) {
+              return <span key={`empty-${idx}`} className="h-8 w-8" />;
+            }
+            const cellIso = toIsoDate(viewYear, viewMonth0, day);
+            const isSelected = cellIso === currentValue;
+            const isToday = cellIso === todayIso;
+            return (
+              <button
+                key={cellIso}
+                type="button"
+                onClick={() => selectDate(cellIso)}
+                className={cn(
+                  "mx-auto flex h-8 w-8 items-center justify-center rounded-xl text-xs font-semibold tabular-nums transition-colors",
+                  isSelected
+                    ? "bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs"
+                    : isToday
+                      ? "border border-[var(--accent)]/60 bg-[var(--accent)]/12 text-[var(--accent)] hover:bg-[var(--accent)]/20"
+                      : "text-[var(--fg)] hover:bg-[var(--surface-muted)]",
+                )}
+              >
+                {day}
+              </button>
+            );
+          })}
+        </DirectionalSlide>
+
+        <div className="mt-2.5 flex items-center justify-between border-t border-[var(--border)] pt-2">
+          <button
+            type="button"
+            onClick={() => selectDate(todayIso)}
+            className="rounded-lg px-2 py-1 text-[11px] font-semibold text-[var(--accent)] hover:bg-[var(--accent)]/10"
+          >
+            Hoje ({formatBrDate(todayIso)})
+          </button>
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            className="rounded-lg px-2 py-1 text-[11px] font-medium text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
+          >
+            Fechar
+          </button>
+        </div>
+      </MotionPopover>
 
       {hint && !error && (
         <p className="text-xs text-[var(--fg-muted)]">{hint}</p>
       )}
       {error && (
-        <p role="alert" className="text-xs font-medium text-[var(--danger)]">
+        <p role="alert" className="anim-shake text-xs font-medium text-[var(--danger)]">
           {error}
         </p>
       )}
