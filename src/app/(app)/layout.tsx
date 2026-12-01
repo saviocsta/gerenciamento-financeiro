@@ -6,6 +6,7 @@ import {
   MobileBottomNav,
 } from "@/components/layout/app-navigation";
 import { PageTransition } from "@/components/motion/page-transition";
+import { PrivacyProvider } from "@/components/privacy/privacy-provider";
 import { ThemeApplier } from "@/components/theme/theme-applier";
 import { AppUpdateManager } from "@/components/updates/app-update-manager";
 import type { CustomShortcutMap } from "@/lib/keyboard/shortcuts";
@@ -43,37 +44,39 @@ export default async function AuthenticatedAppLayout({
   const onboardingCompleted = profile?.onboarding_completed ?? false;
 
   return (
-    <div className="flex min-h-dvh flex-col bg-[var(--bg)] text-[var(--fg)]">
-      <ThemeApplier
-        theme={theme}
-        accentColor={accentColor}
-        reducedMotion={reducedMotion}
-      />
-      <KeyboardProvider
-        enabled={shortcutsEnabled}
-        overrides={shortcutOverrides}
-        activePlans={activePlans}
-        activePlanId={activePlan?.id ?? null}
-        onboardingCompleted={onboardingCompleted}
-      />
+    <PrivacyProvider>
+      <div className="flex min-h-dvh flex-col bg-[var(--bg)] text-[var(--fg)]">
+        <ThemeApplier
+          theme={theme}
+          accentColor={accentColor}
+          reducedMotion={reducedMotion}
+        />
+        <KeyboardProvider
+          enabled={shortcutsEnabled}
+          overrides={shortcutOverrides}
+          activePlans={activePlans}
+          activePlanId={activePlan?.id ?? null}
+          onboardingCompleted={onboardingCompleted}
+        />
 
-      <AppShellNavigation
-        userName={profile?.full_name ?? ""}
-        userEmail={email}
-        activePlans={activePlans}
-        activePlan={activePlan}
-      />
+        <AppShellNavigation
+          userName={profile?.full_name ?? ""}
+          userEmail={email}
+          activePlans={activePlans}
+          activePlan={activePlan}
+        />
 
-      <main className="w-full flex-1 lg:pl-64">
-        <div className="mx-auto w-full max-w-6xl px-4 pb-24 pt-5 sm:px-6 sm:pb-12 sm:pt-7">
-          <PageTransition reducedMotionPreference={reducedMotion}>
-            {children}
-          </PageTransition>
-        </div>
-      </main>
+        <main className="w-full flex-1 lg:pl-64">
+          <div className="mx-auto w-full max-w-6xl px-4 pb-28 pt-5 sm:px-6 sm:pb-12 sm:pt-7">
+            <PageTransition reducedMotionPreference={reducedMotion}>
+              {children}
+            </PageTransition>
+          </div>
+        </main>
 
-      <AppUpdateManager />
-      <MobileBottomNav />
-    </div>
+        <AppUpdateManager />
+        <MobileBottomNav />
+      </div>
+    </PrivacyProvider>
   );
 }

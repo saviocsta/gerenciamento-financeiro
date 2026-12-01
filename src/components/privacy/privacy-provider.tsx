@@ -1,0 +1,164 @@
+"use client";
+
+import { Eye, EyeOff } from "lucide-react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import { formatCentsToBrl, type Cents } from "@/lib/finance/money";
+
+export const HIDE_VALUES_STORAGE_KEY = "meu-bolso:hide-values";
+export const MASKED_CURRENCY_TEXT = "R$ ••••";
+
+interface PrivacyContextValue {
+  hideValues: boolean;
+  setHideValues: (next: boolean) => void;
+  toggleHideValues: () => void;
+  formatMoney: (cents: Cents, options?: { signed?: boolean; prefix?: string }) => string;
+}
+
+const PrivacyContext = createContext<PrivacyContextValue>({
+  hideValues: false,
+  setHideValues: () => undefined,
+  toggleHideValues: () => undefined,
+  formatMoney: (cents, options) => {
+    const formatted = formatCentsToBrl(cents);
+    if (options?.prefix) return `${options.prefix}${formatted}`;
+    if (options?.signed && cents > 0) return `+${formatted}`;
+    return formatted;
+  },
+});
+
+export function PrivacyProvider({ children }: { children: ReactNode }) {
+  const [hideValues, setHideValuesState] = useState(false);
+
+  // Hidrata preferência salva no cliente após montagem (evita mismatch de SSR)
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        const stored = window.localStorage.getItem(HIDE_VALUES_STORAGE_KEY);
+        const isHidden = stored === "1" || stored === "true";
+        setHideValuesState(isHidden);
+        document.documentElement.setAttribute(
+          "data-hide-values",
+          isHidden ? "true" : "false",
+        );
+      } catch {
+        // ignora
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const setHideValues = useCallback((next: boolean) => {
+    setHideValuesState(next);
+    try {
+      window.localStorage.setItem(HIDE_VALUES_STORAGE_KEY, next ? "1" : "0");
+      document.documentElement.setAttribute(
+        "data-hide-values",
+        next ? "true" : "false",
+      );
+    } catch {
+      // ignora
+    }
+  }, []);
+
+  const toggleHideValues = useCallback(() => {
+    setHideValuesState((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(HIDE_VALUES_STORAGE_KEY, next ? "1" : "0");
+        document.documentElement.setAttribute(
+          "data-hide-values",
+          next ? "true" : "false",
+        );
+      } catch {
+        // ignora
+      }
+      return next;
+    });
+  }, []);
+
+  const formatMoney = useCallback(
+    (cents: Cents, options?: { signed?: boolean; prefix?: string }) => {
+      if (hideValues) return MASKED_CURRENCY_TEXT;
+      const formatted = formatCentsToBrl(cents);
+      if (options?.prefix) return `${options.prefix}${formatted}`;
+      if (options?.signed && cents > 0) return `+${formatted}`;
+      return formatted;
+    },
+    [hideValues],
+  );
+
+  const value = useMemo<PrivacyContextValue>(
+    () => ({
+      hideValues,
+      setHideValues,
+      toggleHideValues,
+      formatMoney,
+    }),
+    [hideValues, setHideValues, toggleHideValues, formatMoney],
+  );
+
+  return (
+    <PrivacyContext.Provider value={value}>{children}</PrivacyContext.Provider>
+  );
+}
+
+export function usePrivacy() {
+  return useContext(PrivacyContext);
+}
+
+export function MoneyValue({
+  cents,
+  signed = false,
+  prefix,
+  className = "",
+}: {
+  cents: Cents;
+  signed?: boolean;
+  prefix?: string;
+  className?: string;
+}) {
+  const { formatMoney } = usePrivacy();
+  return (
+    <span className={`tabular-nums ${className}`}>
+      {formatMoney(cents, { signed, prefix })}
+    </span>
+  );
+}
+
+export function PrivacyToggleButton({
+  compact = false,
+  className = "",
+}: {
+  compact?: boolean;
+  className?: string;
+}) {
+  const { hideValues, toggleHideValues } = usePrivacy();
+
+  return (
+    <button
+      type="button"
+      onClick={toggleHideValues}
+      aria-pressed={hideValues}
+      aria-label={hideValues ? "Mostrar valores" : "Ocultar valores"}
+      title={hideValues ? "Mostrar valores" : "Ocultar valores"}
+      className={`inline-flex items-center justify-center gap-1.5 rounded-full border border-[var(--border)]/80 bg-[var(--bg)]/75 text-[var(--fg)] transition-colors hover:border-[var(--accent)]/60 hover:bg-[var(--surface-muted)] ${
+        compact ? "h-9 w-9 shrink-0" : "min-h-9 px-3 text-xs font-semibold"
+      } ${className}`}
+    >
+      {hideValues ? (
+        <EyeOff className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+      ) : (
+        <Eye className="h-4 w-4 text-[var(--fg-muted)]" aria-hidden="true" />
+      )}
+      {!compact && <span>{hideValues ? "Mostrar" : "Ocultar"}</span>}
+    </button>
+  );
+}

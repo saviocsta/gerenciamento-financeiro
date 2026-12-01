@@ -22,16 +22,20 @@ import {
   saveCategoryAction,
   saveCreditCardAction,
 } from "@/app/actions/categories-cards";
+import { PageHeader } from "@/components/layout/page-header";
+import { usePrivacy } from "@/components/privacy/privacy-provider";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { computeCategoryBudgetStatus } from "@/lib/finance/categories";
 import {
-  CATEGORY_ICON_OPTIONS,
-  computeCategoryBudgetStatus,
-} from "@/lib/finance/categories";
+  CATEGORY_ICON_OPTIONS as VISUAL_CATEGORY_ICONS,
+  CategoryBadge,
+  CategoryIcon,
+  resolveCategoryIconId,
+} from "@/lib/finance/category-icons";
 import { computeCardStatementSummary } from "@/lib/finance/credit-cards";
 import { formatIsoDateBr } from "@/lib/finance/dates";
-import { formatCentsToBrl } from "@/lib/finance/money";
 import { PLAN_COLOR_OPTIONS } from "@/lib/finance/plans";
 import type {
   CategoryRow,
@@ -61,12 +65,15 @@ export function CategoriesCardsManager({
   creditCards,
   transactions,
 }: CategoriesCardsManagerProps) {
+  const { formatMoney } = usePrivacy();
   const [tab, setTab] = useState<"categories" | "cards">("categories");
   const [selectedMonth, setSelectedMonth] = useState(currentMonth);
 
   const [editingCategory, setEditingCategory] = useState<CategoryRow | null>(null);
   const [showCategoryModal, setShowCategoryModal] = useState(false);
+  const [catNameDraft, setCatNameDraft] = useState("");
   const [catColor, setCatColor] = useState("#0F766E");
+  const [catIcon, setCatIcon] = useState("tag");
 
   const [mergingSource, setMergingSource] = useState<CategoryRow | null>(null);
   const [mergeTargetId, setMergeTargetId] = useState("");
@@ -183,59 +190,53 @@ export function CategoriesCardsManager({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
-            Organização e limites
-          </p>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-[var(--fg)]">
-            Categorias e cartões de crédito
-          </h1>
-          <p className="mt-1 text-sm text-[var(--fg-muted)]">
-            Defina limites mensais com alerta em 80%, reordene ou mescle
-            categorias e acompanhe faturas e limites dos seus cartões.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            type="month"
-            aria-label="Mês de referência"
-            value={validMonth}
-            onChange={(e) => {
-              if (/^\d{4}-\d{2}$/.test(e.target.value)) {
-                setSelectedMonth(e.target.value);
-              }
-            }}
-            className="min-h-11 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm font-semibold text-[var(--fg)]"
-          />
-          {tab === "categories" ? (
-            <Button
-              type="button"
-              onClick={() => {
-                setEditingCategory(null);
-                setCatColor("#0F766E");
-                setShowCategoryModal(true);
+      <PageHeader
+        title="Categorias e Cartões"
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="month"
+              aria-label="Mês de referência"
+              value={validMonth}
+              onChange={(e) => {
+                if (/^\d{4}-\d{2}$/.test(e.target.value)) {
+                  setSelectedMonth(e.target.value);
+                }
               }}
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              Nova categoria
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              onClick={() => {
-                setEditingCard(null);
-                setCardColor("#1D4ED8");
-                setShowCardModal(true);
-              }}
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              Novo cartão
-            </Button>
-          )}
-        </div>
-      </div>
+              className="min-h-10 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-semibold text-[var(--fg)] sm:text-sm"
+            />
+            {tab === "categories" ? (
+              <Button
+                type="button"
+                className="min-h-10 px-3.5 text-xs"
+                onClick={() => {
+                  setEditingCategory(null);
+                  setCatNameDraft("");
+                  setCatColor("#0F766E");
+                  setCatIcon("tag");
+                  setShowCategoryModal(true);
+                }}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                Nova categoria
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                className="min-h-10 px-3.5 text-xs"
+                onClick={() => {
+                  setEditingCard(null);
+                  setCardColor("#1D4ED8");
+                  setShowCardModal(true);
+                }}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                Novo cartão
+              </Button>
+            )}
+          </div>
+        }
+      />
 
       {feedback && <Alert variant={feedback.variant}>{feedback.text}</Alert>}
 
@@ -294,11 +295,15 @@ export function CategoriesCardsManager({
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-3">
                       <span
-                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white"
+                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white shadow-xs"
                         style={{ backgroundColor: cat.color }}
                         aria-hidden="true"
                       >
-                        <Tag className="h-4 w-4" />
+                        <CategoryIcon
+                          icon={cat.icon}
+                          name={cat.name}
+                          className="h-4 w-4"
+                        />
                       </span>
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
@@ -321,10 +326,10 @@ export function CategoriesCardsManager({
                         <p className="text-xs tabular-nums text-[var(--fg-muted)]">
                           Gasto no mês:{" "}
                           <strong className="text-[var(--fg)]">
-                            {formatCentsToBrl(spent)}
+                            {formatMoney(spent)}
                           </strong>
                           {cat.monthly_limit_cents
-                            ? ` / Limite ${formatCentsToBrl(cat.monthly_limit_cents)}`
+                            ? ` / Limite ${formatMoney(cat.monthly_limit_cents)}`
                             : " · Sem limite mensal"}
                         </p>
                       </div>
@@ -388,7 +393,9 @@ export function CategoriesCardsManager({
                     className="min-h-8 px-2.5 py-1 text-xs"
                     onClick={() => {
                       setEditingCategory(cat);
+                      setCatNameDraft(cat.name);
                       setCatColor(cat.color);
+                      setCatIcon(resolveCategoryIconId(cat.icon, cat.name));
                       setShowCategoryModal(true);
                     }}
                   >
@@ -506,7 +513,7 @@ export function CategoriesCardsManager({
                           Fatura ({selectedMonth})
                         </p>
                         <p className="mt-0.5 text-lg font-extrabold tabular-nums text-[var(--fg)]">
-                          {formatCentsToBrl(summary.statementTotalCents)}
+                          {formatMoney(summary.statementTotalCents)}
                         </p>
                         <p className="text-[11px] text-[var(--fg-muted)]">
                           {summary.transactionCount} lançamento
@@ -524,10 +531,10 @@ export function CategoriesCardsManager({
                               : "text-[var(--success)]"
                           }`}
                         >
-                          {formatCentsToBrl(summary.availableLimitCents)}
+                          {formatMoney(summary.availableLimitCents)}
                         </p>
                         <p className="text-[11px] tabular-nums text-[var(--fg-muted)]">
-                          de {formatCentsToBrl(summary.card.limitCents)} (
+                          de {formatMoney(summary.card.limitCents)} (
                           {summary.limitUsagePct}% usado)
                         </p>
                       </div>
@@ -589,9 +596,9 @@ export function CategoriesCardsManager({
           role="dialog"
           aria-modal="true"
           aria-labelledby="cat-modal-title"
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+          className="anim-overlay fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
         >
-          <div className="w-full max-w-md rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-2xl sm:rounded-2xl">
+          <div className="anim-sheet max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-2xl sm:rounded-2xl">
             <div className="mb-4 flex items-center justify-between">
               <h2 id="cat-modal-title" className="text-lg font-bold text-[var(--fg)]">
                 {editingCategory ? "Editar categoria" : "Nova categoria"}
@@ -616,54 +623,73 @@ export function CategoriesCardsManager({
                 />
               )}
               <input type="hidden" name="color" value={catColor} />
+              <input type="hidden" name="icon" value={catIcon} />
+
+              <div className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5">
+                <span className="text-xs font-medium text-[var(--fg-muted)]">
+                  Prévia no app
+                </span>
+                <CategoryBadge
+                  name={catNameDraft.trim() || "Categoria"}
+                  icon={catIcon}
+                  color={catColor}
+                />
+              </div>
 
               <Input
                 name="name"
                 label="Nome da categoria"
-                defaultValue={editingCategory?.name ?? ""}
+                value={catNameDraft}
+                onChange={(e) => setCatNameDraft(e.target.value)}
                 placeholder="Ex.: Mercado, Pets, Assinaturas"
                 required
               />
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="cat-kind"
-                    className="block text-sm font-medium text-[var(--fg)]"
-                  >
-                    Tipo
-                  </label>
-                  <select
-                    id="cat-kind"
-                    name="kind"
-                    defaultValue={editingCategory?.kind ?? "expense"}
-                    className="block min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--fg)]"
-                  >
-                    <option value="expense">Saída</option>
-                    <option value="savings">Guardado</option>
-                    <option value="income">Entrada</option>
-                  </select>
-                </div>
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="cat-kind"
+                  className="block text-sm font-medium text-[var(--fg)]"
+                >
+                  Tipo
+                </label>
+                <select
+                  id="cat-kind"
+                  name="kind"
+                  defaultValue={editingCategory?.kind ?? "expense"}
+                  className="block min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--fg)]"
+                >
+                  <option value="expense">Saída</option>
+                  <option value="savings">Guardado</option>
+                  <option value="income">Entrada</option>
+                </select>
+              </div>
 
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="cat-icon"
-                    className="block text-sm font-medium text-[var(--fg)]"
-                  >
-                    Ícone
-                  </label>
-                  <select
-                    id="cat-icon"
-                    name="icon"
-                    defaultValue={editingCategory?.icon ?? "tag"}
-                    className="block min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--fg)]"
-                  >
-                    {CATEGORY_ICON_OPTIONS.map((opt) => (
-                      <option key={opt.id} value={opt.id}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
+              <div className="space-y-2">
+                <span className="block text-sm font-medium text-[var(--fg)]">
+                  Ícone fixo da categoria
+                </span>
+                <div className="grid grid-cols-6 gap-1.5 sm:grid-cols-8">
+                  {VISUAL_CATEGORY_ICONS.map((opt) => {
+                    const IconComp = opt.icon;
+                    const selected = catIcon === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        title={opt.label}
+                        aria-label={opt.label}
+                        aria-pressed={selected}
+                        onClick={() => setCatIcon(opt.id)}
+                        className={`inline-flex h-9 w-full items-center justify-center rounded-xl border transition-all ${
+                          selected
+                            ? "border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]"
+                            : "border-[var(--border)] bg-[var(--bg)] text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                        }`}
+                      >
+                        <IconComp className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 

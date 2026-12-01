@@ -9,6 +9,7 @@ import {
   ListChecks,
   LogOut,
   Menu,
+  Plus,
   Sparkles,
   Tag,
   TrendingUp,
@@ -21,6 +22,8 @@ import { useEffect, useState } from "react";
 import { signOutLocalAction } from "@/app/actions/auth";
 import { Logo } from "@/components/brand/logo";
 import { PlanSwitcher } from "@/components/plans/plan-switcher";
+import { PrivacyToggleButton } from "@/components/privacy/privacy-provider";
+import { clearAllClientCache } from "@/lib/security/client-cache";
 import type { PlanRow } from "@/lib/supabase/types";
 
 export const APP_NAV_ITEMS = [
@@ -97,12 +100,12 @@ export const APP_NAV_ITEMS = [
   },
   {
     href: "/planejamentos",
-    label: "Meus Planos",
-    shortLabel: "Planos",
+    label: "Planejamentos",
+    shortLabel: "Planejamentos",
     group: "tools",
     iconColor: "text-rose-500",
     iconBg: "bg-rose-500/12",
-    description: "Criar, duplicar, arquivar e comparar planejamentos separados",
+    description: "Criar, duplicar, arquivar e comparar planejamentos",
     icon: FolderKanban,
   },
 ] as const;
@@ -223,9 +226,7 @@ export function AppShellNavigation({
       >
         <div className="flex h-16 items-center justify-between border-b border-[var(--border)]/80 px-4">
           <Logo href="/inicio" size="sm" />
-          <span className="rounded-full bg-[var(--accent)]/12 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--accent)]">
-            Finanças
-          </span>
+          <PrivacyToggleButton compact />
         </div>
 
         <div className="border-b border-[var(--border)]/70 p-3">
@@ -259,8 +260,8 @@ export function AppShellNavigation({
                       aria-current={active ? "page" : undefined}
                       className={`group flex min-h-10 items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                         active
-                          ? "border-2 border-[var(--accent)] bg-[var(--accent)]/12 font-bold text-[var(--fg)] shadow-xs"
-                          : "border border-transparent font-medium text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
+                          ? "bg-[var(--accent)]/14 font-bold text-[var(--fg)]"
+                          : "font-medium text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
                       }`}
                     >
                       <span
@@ -296,8 +297,8 @@ export function AppShellNavigation({
                       aria-current={active ? "page" : undefined}
                       className={`group flex min-h-10 items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                         active
-                          ? "border-2 border-[var(--accent)] bg-[var(--accent)]/12 font-bold text-[var(--fg)] shadow-xs"
-                          : "border border-transparent font-medium text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
+                          ? "bg-[var(--accent)]/14 font-bold text-[var(--fg)]"
+                          : "font-medium text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
                       }`}
                     >
                       <span
@@ -339,19 +340,22 @@ export function AppShellNavigation({
               aria-current={accountActive ? "page" : undefined}
               className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition-colors ${
                 accountActive
-                  ? "border-2 border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--fg)]"
-                  : "border border-[var(--border)] bg-[var(--surface)] text-[var(--fg)] hover:bg-[var(--surface-muted)]"
+                  ? "bg-[var(--accent)]/14 text-[var(--fg)]"
+                  : "bg-[var(--surface)] text-[var(--fg)] hover:bg-[var(--surface-muted)]"
               }`}
             >
               <UserCircle2 className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
               Conta
             </Link>
 
-            <form action={signOutLocalAction}>
+            <form
+              action={signOutLocalAction}
+              onSubmit={() => clearAllClientCache()}
+            >
               <button
                 type="submit"
                 aria-label="Sair da conta"
-                className="inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--fg)] transition-colors hover:border-[var(--danger)]/40 hover:text-[var(--danger)]"
+                className="inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-xl bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--fg)] transition-colors hover:bg-red-500/10 hover:text-[var(--danger)]"
               >
                 <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                 Sair
@@ -386,7 +390,10 @@ export function AppShellNavigation({
             </div>
           </div>
 
-          <PlanSwitcher activePlans={activePlans} activePlan={activePlan} />
+          <div className="flex shrink-0 items-center gap-1.5">
+            <PrivacyToggleButton compact />
+            <PlanSwitcher activePlans={activePlans} activePlan={activePlan} />
+          </div>
         </header>
       </div>
 
@@ -515,8 +522,8 @@ export function AppShellNavigation({
                             aria-current={active ? "page" : undefined}
                             className={`flex min-h-11 items-center gap-3 rounded-full px-3 py-1.5 text-sm transition-all ${
                               active
-                                ? "border-2 border-[var(--accent)] bg-[var(--accent)]/16 font-bold text-[var(--fg)] shadow-xs"
-                                : "border border-transparent font-medium text-[var(--fg)] hover:bg-[var(--surface-muted)]/80"
+                                ? "bg-[var(--accent)]/16 font-bold text-[var(--fg)]"
+                                : "font-medium text-[var(--fg)] hover:bg-[var(--surface-muted)]/80"
                             }`}
                           >
                             <span
@@ -569,8 +576,8 @@ export function AppShellNavigation({
                             aria-current={active ? "page" : undefined}
                             className={`flex min-h-11 items-center gap-3 rounded-full px-3 py-1.5 text-sm transition-all ${
                               active
-                                ? "border-2 border-[var(--accent)] bg-[var(--accent)]/16 font-bold text-[var(--fg)] shadow-xs"
-                                : "border border-transparent font-medium text-[var(--fg)] hover:bg-[var(--surface-muted)]/80"
+                                ? "bg-[var(--accent)]/16 font-bold text-[var(--fg)]"
+                                : "font-medium text-[var(--fg)] hover:bg-[var(--surface-muted)]/80"
                             }`}
                           >
                             <span
@@ -600,8 +607,8 @@ export function AppShellNavigation({
                       aria-current={accountActive ? "page" : undefined}
                       className={`flex min-h-11 items-center gap-3 rounded-full px-3 py-1.5 text-sm transition-all ${
                         accountActive
-                          ? "border-2 border-[var(--accent)] bg-[var(--accent)]/16 font-bold text-[var(--fg)]"
-                          : "border border-transparent font-medium text-[var(--fg)] hover:bg-[var(--surface-muted)]/80"
+                          ? "bg-[var(--accent)]/16 font-bold text-[var(--fg)]"
+                          : "font-medium text-[var(--fg)] hover:bg-[var(--surface-muted)]/80"
                       }`}
                     >
                       <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--surface-muted)] text-[var(--accent)]">
@@ -611,7 +618,10 @@ export function AppShellNavigation({
                     </Link>
                   </li>
                   <li>
-                    <form action={signOutLocalAction}>
+                    <form
+                      action={signOutLocalAction}
+                      onSubmit={() => clearAllClientCache()}
+                    >
                       <button
                         type="submit"
                         className="flex min-h-11 w-full items-center gap-3 rounded-full px-3 py-1.5 text-left text-sm font-medium text-[var(--danger)] transition-colors hover:bg-red-500/12"
@@ -640,8 +650,22 @@ export function MobileBottomNav() {
     APP_NAV_ITEMS.find((item) => item.href === href),
   ).filter((item): item is (typeof APP_NAV_ITEMS)[number] => Boolean(item));
 
+  const showQuickAddFab =
+    pathname !== "/lancamentos" && pathname !== "/ia";
+
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-3 z-20 px-3 lg:hidden">
+    <>
+      {showQuickAddFab && (
+        <Link
+          href="/lancamentos?novo=1"
+          aria-label="Novo lançamento rápido"
+          title="Novo lançamento rápido"
+          className="anim-pop fixed bottom-20 right-4 z-20 inline-flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-fg)] shadow-lg shadow-black/20 hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 lg:bottom-6 lg:right-6 lg:h-13 lg:w-13"
+        >
+          <Plus className="h-6 w-6" aria-hidden="true" />
+        </Link>
+      )}
+      <div className="pointer-events-none fixed inset-x-0 bottom-3 z-20 px-3 lg:hidden">
       <nav
         aria-label="Navegação rápida mobile"
         className="pointer-events-auto mx-auto grid max-w-md grid-cols-5 gap-1 rounded-full border border-[var(--border)]/80 bg-[var(--surface)]/78 p-1.5 shadow-2xl shadow-black/20 backdrop-blur-xl ring-1 ring-black/5 dark:border-white/12 dark:bg-[#0f172a]/74 dark:shadow-black/45 dark:ring-white/10"
@@ -664,7 +688,7 @@ export function MobileBottomNav() {
                       ? { duration: 0.01 }
                       : { type: "spring", stiffness: 430, damping: 32, mass: 0.75 }
                   }
-                  className="absolute inset-0 rounded-full border-2 border-[var(--accent)] bg-[var(--accent)]/16 shadow-xs"
+                  className="absolute inset-0 rounded-full bg-[var(--accent)]/16"
                   aria-hidden="true"
                 />
               )}
@@ -699,5 +723,6 @@ export function MobileBottomNav() {
         })}
       </nav>
     </div>
+    </>
   );
 }

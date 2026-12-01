@@ -5,6 +5,7 @@ import { HolidaysSettingsCard } from "@/components/account/holidays-settings-car
 import { KeyboardShortcutsEditor } from "@/components/account/keyboard-shortcuts-editor";
 import { ProfileForm } from "@/components/account/profile-form";
 import { SecurityActions } from "@/components/account/security-actions";
+import { PageHeader } from "@/components/layout/page-header";
 import { todayIsoInSaoPaulo } from "@/lib/finance/dates";
 import type { CustomShortcutMap } from "@/lib/keyboard/shortcuts";
 import { getPlanFinancialData } from "@/lib/supabase/etapa3-queries";
@@ -37,19 +38,8 @@ export default async function ContaPage() {
     : [null, { data: null }];
 
   return (
-    <div className="space-y-8">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
-          Configurações
-        </p>
-        <h1 className="mt-1 text-2xl font-bold tracking-tight text-[var(--fg)]">
-          Perfil, preferências e segurança
-        </h1>
-        <p className="mt-1 text-sm text-[var(--fg-muted)]">
-          Atualize seus dados, aparência, feriados, regras da IA e atualizações
-          do aplicativo.
-        </p>
-      </div>
+    <div className="space-y-6">
+      <PageHeader title="Minha Conta" />
 
       <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xs">
         <h2 className="mb-5 text-base font-bold text-[var(--fg)]">
