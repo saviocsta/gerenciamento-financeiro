@@ -52,6 +52,8 @@ export default async function PagamentosPage() {
       date: t.date,
       status: t.status,
       isCltPayrollLoan: t.is_clt_payroll_loan,
+    isNeutralTransferOrCardPayment:
+      Boolean(t.transfer_group_id) || Boolean(t.statement_payment_id),
     })),
     customHolidays: data.holidays.map((h) => ({
       date: h.date,

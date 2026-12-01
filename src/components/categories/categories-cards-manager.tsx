@@ -6,13 +6,18 @@ import {
   ArrowUp,
   CreditCard,
   GitMerge,
+  Landmark,
   Pencil,
   Plus,
+  Receipt,
+  Sparkles,
   Tag,
   Trash2,
   X,
 } from "lucide-react";
 import { useActionState, useMemo, useState, useTransition } from "react";
+import { AccountsManager } from "@/components/accounts/accounts-manager";
+import { CardDetailModal } from "@/components/cards/card-detail-modal";
 import type { ActionResult } from "@/app/actions/auth";
 import {
   deleteCategoryAction,
@@ -34,20 +39,30 @@ import {
   CategoryIcon,
   resolveCategoryIconId,
 } from "@/lib/finance/category-icons";
-import { computeCardStatementSummary } from "@/lib/finance/credit-cards";
+import {
+  computeCardStatementSummary,
+  pickBestCardForToday,
+} from "@/lib/finance/credit-cards";
 import { formatIsoDateBr } from "@/lib/finance/dates";
 import { PLAN_COLOR_OPTIONS } from "@/lib/finance/plans";
 import type {
+  AccountRow,
   CategoryRow,
   CreditCardRow,
+  CreditCardStatementRow,
   TransactionRow,
 } from "@/lib/supabase/types";
 
 interface CategoriesCardsManagerProps {
   planId: string;
+  todayIso: string;
   currentMonth: string; // YYYY-MM
+  initialTab?: "accounts" | "cards" | "categories";
+  openNewAccountOnMount?: boolean;
   categories: CategoryRow[];
+  accounts: AccountRow[];
   creditCards: CreditCardRow[];
+  creditCardStatements: CreditCardStatementRow[];
   transactions: TransactionRow[];
 }
 
@@ -60,14 +75,20 @@ function centsToInput(cents: number | null): string {
 
 export function CategoriesCardsManager({
   planId,
+  todayIso,
   currentMonth,
+  initialTab = "categories",
+  openNewAccountOnMount = false,
   categories,
+  accounts,
   creditCards,
+  creditCardStatements,
   transactions,
 }: CategoriesCardsManagerProps) {
   const { formatMoney } = usePrivacy();
-  const [tab, setTab] = useState<"categories" | "cards">("categories");
+  const [tab, setTab] = useState<"accounts" | "cards" | "categories">(initialTab);
   const [selectedMonth, setSelectedMonth] = useState(currentMonth);
+  const [detailCard, setDetailCard] = useState<CreditCardRow | null>(null);
 
   const [editingCategory, setEditingCategory] = useState<CategoryRow | null>(null);
   const [showCategoryModal, setShowCategoryModal] = useState(false);
@@ -125,12 +146,42 @@ export function CategoriesCardsManager({
   const spentByCategoryInMonth = useMemo(() => {
     const map = new Map<string, number>();
     for (const tx of transactions) {
+      if (tx.transfer_group_id || tx.statement_payment_id) continue;
       if (tx.date.slice(0, 7) !== validMonth) continue;
       if (tx.type === "income" || !tx.category_id) continue;
       map.set(tx.category_id, (map.get(tx.category_id) ?? 0) + tx.amount_cents);
     }
     return map;
   }, [transactions, validMonth]);
+
+  const cardTxInputs = useMemo(
+    () =>
+      transactions.map((tx) => ({
+        id: tx.id,
+        creditCardId: tx.credit_card_id,
+        statementMonth: tx.statement_month,
+        type: tx.type,
+        amountCents: tx.amount_cents,
+        date: tx.date,
+        status: tx.status,
+        statementPaymentId: tx.statement_payment_id,
+      })),
+    [transactions],
+  );
+
+  const stmtInputs = useMemo(
+    () =>
+      creditCardStatements.map((s) => ({
+        id: s.id,
+        creditCardId: s.credit_card_id,
+        statementMonth: s.statement_month,
+        status: s.status,
+        paidAmountCents: s.paid_amount_cents,
+        paidAt: s.paid_at,
+        paidAccountId: s.paid_account_id,
+      })),
+    [creditCardStatements],
+  );
 
   const cardSummaries = useMemo(() => {
     return creditCards.map((card) =>
@@ -140,23 +191,39 @@ export function CategoriesCardsManager({
           name: card.name,
           color: card.color,
           limitCents: card.limit_cents,
+          personalLimitCents: card.personal_limit_cents,
           closingDay: card.closing_day,
           dueDay: card.due_day,
           last4: card.last4,
+          isActive: card.is_active,
         },
         validMonth,
-        transactions.map((tx) => ({
-          id: tx.id,
-          creditCardId: tx.credit_card_id,
-          statementMonth: tx.statement_month,
-          type: tx.type,
-          amountCents: tx.amount_cents,
-          date: tx.date,
-          status: tx.status,
-        })),
+        cardTxInputs,
+        { referenceDateIso: todayIso, statements: stmtInputs },
       ),
     );
-  }, [creditCards, validMonth, transactions]);
+  }, [creditCards, validMonth, cardTxInputs, todayIso, stmtInputs]);
+
+  const bestCardToday = useMemo(
+    () =>
+      pickBestCardForToday({
+        cards: creditCards.map((c) => ({
+          id: c.id,
+          name: c.name,
+          color: c.color,
+          limitCents: c.limit_cents,
+          personalLimitCents: c.personal_limit_cents,
+          closingDay: c.closing_day,
+          dueDay: c.due_day,
+          last4: c.last4,
+          isActive: c.is_active,
+        })),
+        transactions: cardTxInputs,
+        statements: stmtInputs,
+        referenceDateIso: todayIso,
+      }),
+    [creditCards, cardTxInputs, stmtInputs, todayIso],
+  );
 
   function runAction(fn: () => Promise<ActionResult>) {
     setFeedback(null);
@@ -191,20 +258,22 @@ export function CategoriesCardsManager({
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Categorias e Cartões"
+        title="Contas, Cartões e Categorias"
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="month"
-              aria-label="Mês de referência"
-              value={validMonth}
-              onChange={(e) => {
-                if (/^\d{4}-\d{2}$/.test(e.target.value)) {
-                  setSelectedMonth(e.target.value);
-                }
-              }}
-              className="min-h-10 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-semibold text-[var(--fg)] sm:text-sm"
-            />
+            {tab !== "accounts" && (
+              <input
+                type="month"
+                aria-label="Mês de referência"
+                value={validMonth}
+                onChange={(e) => {
+                  if (/^\d{4}-\d{2}$/.test(e.target.value)) {
+                    setSelectedMonth(e.target.value);
+                  }
+                }}
+                className="min-h-10 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-semibold text-[var(--fg)] sm:text-sm"
+              />
+            )}
             {tab === "categories" ? (
               <Button
                 type="button"
@@ -220,7 +289,7 @@ export function CategoriesCardsManager({
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 Nova categoria
               </Button>
-            ) : (
+            ) : tab === "cards" ? (
               <Button
                 type="button"
                 className="min-h-10 px-3.5 text-xs"
@@ -233,7 +302,7 @@ export function CategoriesCardsManager({
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 Novo cartão
               </Button>
-            )}
+            ) : null}
           </div>
         }
       />
@@ -242,29 +311,29 @@ export function CategoriesCardsManager({
 
       <div
         role="tablist"
-        aria-label="Alternar entre categorias e cartões"
-        className="inline-flex rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1"
+        aria-label="Alternar entre contas, cartões e categorias"
+        className="flex w-full gap-1 overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1 sm:inline-flex sm:w-auto"
       >
         <button
           type="button"
           role="tab"
-          aria-selected={tab === "categories"}
-          onClick={() => setTab("categories")}
-          className={`inline-flex min-h-9 items-center gap-2 rounded-lg px-4 py-1.5 text-sm font-semibold transition-colors ${
-            tab === "categories"
+          aria-selected={tab === "accounts"}
+          onClick={() => setTab("accounts")}
+          className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors sm:text-sm ${
+            tab === "accounts"
               ? "bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs"
               : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
           }`}
         >
-          <Tag className="h-4 w-4" aria-hidden="true" />
-          Categorias ({categories.length})
+          <Landmark className="h-4 w-4" aria-hidden="true" />
+          Contas ({accounts.length})
         </button>
         <button
           type="button"
           role="tab"
           aria-selected={tab === "cards"}
           onClick={() => setTab("cards")}
-          className={`inline-flex min-h-9 items-center gap-2 rounded-lg px-4 py-1.5 text-sm font-semibold transition-colors ${
+          className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors sm:text-sm ${
             tab === "cards"
               ? "bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs"
               : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
@@ -273,9 +342,31 @@ export function CategoriesCardsManager({
           <CreditCard className="h-4 w-4" aria-hidden="true" />
           Cartões ({creditCards.length})
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "categories"}
+          onClick={() => setTab("categories")}
+          className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors sm:text-sm ${
+            tab === "categories"
+              ? "bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs"
+              : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
+          }`}
+        >
+          <Tag className="h-4 w-4" aria-hidden="true" />
+          Categorias ({categories.length})
+        </button>
       </div>
 
-      {tab === "categories" ? (
+      {tab === "accounts" ? (
+        <AccountsManager
+          planId={planId}
+          todayIso={todayIso}
+          accounts={accounts}
+          transactions={transactions}
+          openNewOnMount={openNewAccountOnMount}
+        />
+      ) : tab === "categories" ? (
         <div className="grid gap-3 md:grid-cols-2">
           {categories.map((cat, index) => {
             const spent = spentByCategoryInMonth.get(cat.id) ?? 0;
@@ -553,7 +644,40 @@ export function CategoriesCardsManager({
                       />
                     </div>
 
-                    <div className="mt-4 flex items-center gap-2 border-t border-[var(--border)] pt-3">
+                    {summary.effectiveAlertLevel !== "none" && (
+                      <div
+                        className={`mt-2.5 flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold ${
+                          summary.effectiveAlertLevel === "exceeded_100"
+                            ? "bg-rose-500/15 text-rose-600 dark:text-rose-400"
+                            : "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                        }`}
+                      >
+                        <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                        <span>
+                          {summary.effectiveAlertLevel === "exceeded_100"
+                            ? "Limite ou teto pessoal atingido (100%+)"
+                            : "Atenção: acima de 80% do limite ou teto"}
+                        </span>
+                      </div>
+                    )}
+
+                    {bestCardToday?.card.id === rawCard.id &&
+                      creditCards.length > 1 && (
+                        <div className="mt-2 inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                          <Sparkles className="h-3 w-3" />
+                          Melhor cartão hoje ({bestCardToday.reason})
+                        </div>
+                      )}
+
+                    <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-3">
+                      <Button
+                        type="button"
+                        className="min-h-8 px-3 py-1 text-xs"
+                        onClick={() => setDetailCard(rawCard)}
+                      >
+                        <Receipt className="h-3.5 w-3.5" aria-hidden="true" />
+                        Fatura e pagar
+                      </Button>
                       <Button
                         type="button"
                         variant="outline"
@@ -857,14 +981,24 @@ export function CategoriesCardsManager({
                   required
                 />
                 <Input
-                  name="last4"
-                  label="4 últimos dígitos (opcional)"
-                  defaultValue={editingCard?.last4 ?? ""}
-                  maxLength={4}
-                  placeholder="1234"
-                  hint="Nunca informe número completo ou CVV."
+                  name="personalLimit"
+                  label="Teto pessoal mensal (opcional)"
+                  defaultValue={centsToInput(
+                    editingCard?.personal_limit_cents ?? null,
+                  )}
+                  placeholder="Ex.: 1.500,00"
+                  hint="Alerta automático em 80% e 100%."
                 />
               </div>
+
+              <Input
+                name="last4"
+                label="4 últimos dígitos (opcional)"
+                defaultValue={editingCard?.last4 ?? ""}
+                maxLength={4}
+                placeholder="1234"
+                hint="Nunca informe número completo, validade ou CVV."
+              />
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <Input
@@ -926,6 +1060,19 @@ export function CategoriesCardsManager({
             </form>
           </div>
         </div>
+      )}
+
+      {detailCard && (
+        <CardDetailModal
+          planId={planId}
+          todayIso={todayIso}
+          initialStatementMonth={validMonth}
+          card={detailCard}
+          accounts={accounts}
+          statements={creditCardStatements}
+          transactions={transactions}
+          onClose={() => setDetailCard(null)}
+        />
       )}
     </div>
   );

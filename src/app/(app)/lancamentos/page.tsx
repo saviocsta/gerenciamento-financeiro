@@ -48,7 +48,9 @@ export default async function LancamentosPage({
       initialCategoryId={initialCategoryId}
       openNewOnMount={params.novo === "1"}
       categories={data.categories}
+      accounts={data.accounts}
       creditCards={data.creditCards}
+      creditCardStatements={data.creditCardStatements}
       transactions={data.transactions}
       trashedTransactions={data.trashedTransactions}
       paySchedules={data.paySchedules}

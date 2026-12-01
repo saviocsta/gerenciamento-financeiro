@@ -34,9 +34,11 @@ import {
   useState,
   useTransition,
 } from "react";
+import { CardsCarousel } from "@/components/cards/cards-carousel";
 import { PageHeader } from "@/components/layout/page-header";
 import { usePrivacy } from "@/components/privacy/privacy-provider";
 import { EmptyState } from "@/components/ui/empty-state";
+import { PAYMENT_METHOD_OPTIONS } from "@/lib/finance/accounts";
 import { CategoryBadge, CategoryIcon } from "@/lib/finance/category-icons";
 import {
   addYearMonths,
@@ -76,8 +78,10 @@ import {
   getPeriodBalanceLabel,
 } from "@/lib/transactions/filter-helpers";
 import type {
+  AccountRow,
   CategoryRow,
   CreditCardRow,
+  CreditCardStatementRow,
   HolidayRow,
   PayEventRow,
   PayScheduleRow,
@@ -93,7 +97,9 @@ interface TransactionsManagerProps {
   initialCategoryId?: string;
   openNewOnMount?: boolean;
   categories: CategoryRow[];
+  accounts?: AccountRow[];
   creditCards: CreditCardRow[];
+  creditCardStatements?: CreditCardStatementRow[];
   transactions: TransactionRow[];
   trashedTransactions: TransactionRow[];
   paySchedules?: PayScheduleRow[];
@@ -118,7 +124,9 @@ export function TransactionsManager({
   initialCategoryId,
   openNewOnMount = false,
   categories,
+  accounts = [],
   creditCards,
+  creditCardStatements = [],
   transactions,
   trashedTransactions,
   paySchedules = [],
@@ -374,14 +382,25 @@ export function TransactionsManager({
   const totals = useMemo(() => {
     const manualIncome = sumCents(
       filteredTransactions
-        .filter((t) => t.type === "income")
+        .filter(
+          (t) =>
+            t.type === "income" &&
+            !t.transfer_group_id &&
+            !t.statement_payment_id,
+        )
         .map((t) => t.amount_cents),
     );
     const autoIncome = sumCents(automaticIncomeEvents.map((ev) => ev.amountCents));
     const income = manualIncome + autoIncome;
     const expense = sumCents(
       filteredTransactions
-        .filter((t) => t.type === "expense" && !t.is_clt_payroll_loan)
+        .filter(
+          (t) =>
+            t.type === "expense" &&
+            !t.is_clt_payroll_loan &&
+            !t.transfer_group_id &&
+            !t.statement_payment_id,
+        )
         .map((t) => t.amount_cents),
     );
     const payrollLoanTotal = sumCents(
@@ -391,7 +410,12 @@ export function TransactionsManager({
     );
     const savings = sumCents(
       filteredTransactions
-        .filter((t) => t.type === "savings")
+        .filter(
+          (t) =>
+            t.type === "savings" &&
+            !t.transfer_group_id &&
+            !t.statement_payment_id,
+        )
         .map((t) => t.amount_cents),
     );
     return {
@@ -433,6 +457,8 @@ export function TransactionsManager({
         date: t.date,
         status: t.status,
         isCltPayrollLoan: t.is_clt_payroll_loan,
+        isNeutralTransferOrCardPayment:
+          Boolean(t.transfer_group_id) || Boolean(t.statement_payment_id),
         installmentTotal: t.installment_total,
       })),
       customHolidays: holidays.map((h) => ({
@@ -999,6 +1025,23 @@ export function TransactionsManager({
               </div>
             )}
           </section>
+
+          {/* CARROSSEL DE CARTÕES EM GASTOS (oculto no filtro Entradas) */}
+          {typeFilter !== "income" && (
+            <CardsCarousel
+              planId={planId}
+              todayIso={todayIso}
+              statementMonth={
+                monthFilter && /^\d{4}-\d{2}$/.test(monthFilter)
+                  ? monthFilter
+                  : todayIso.slice(0, 7)
+              }
+              creditCards={creditCards}
+              accounts={accounts}
+              statements={creditCardStatements}
+              transactions={transactions}
+            />
+          )}
 
           {/* CARD UNIFICADO DE RESUMO (SALDO GRANDE + ENTRADAS / SAÍDAS / GUARDADO) */}
           <section
@@ -2351,6 +2394,51 @@ export function TransactionsManager({
                 />
               </div>
 
+              <div className="grid gap-3 sm:grid-cols-2">
+                {accounts.length > 0 && (
+                  <CustomSelect
+                    key={`tx-acc-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
+                    id="tx-account"
+                    name="accountId"
+                    label="Conta (opcional)"
+                    defaultValue={
+                      editingTx?.account_id ??
+                      repeatingTx?.account_id ??
+                      ""
+                    }
+                    options={[
+                      { value: "", label: "Nenhuma conta" },
+                      ...accounts
+                        .filter((a) => a.is_active)
+                        .map((acc) => ({
+                          value: acc.id,
+                          label: acc.name,
+                          dotColor: acc.color,
+                        })),
+                    ]}
+                  />
+                )}
+
+                <CustomSelect
+                  key={`tx-pm-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
+                  id="tx-payment-method"
+                  name="paymentMethod"
+                  label="Forma de pagamento"
+                  defaultValue={
+                    editingTx?.payment_method ??
+                    repeatingTx?.payment_method ??
+                    "pix"
+                  }
+                  align={accounts.length > 0 ? "right" : "left"}
+                  options={PAYMENT_METHOD_OPTIONS.filter(
+                    (o) => o.value !== "transfer",
+                  ).map((o) => ({
+                    value: o.value,
+                    label: o.label,
+                  }))}
+                />
+              </div>
+
               {txType === "expense" && creditCards.length > 0 && (
                 <CustomSelect
                   key={`tx-card-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
@@ -2363,7 +2451,7 @@ export function TransactionsManager({
                     ""
                   }
                   options={[
-                    { value: "", label: "Conta / Dinheiro / Pix" },
+                    { value: "", label: "Não usar cartão (usar conta/forma acima)" },
                     ...creditCards.map((card) => ({
                       value: card.id,
                       label: `${card.name} (fecha dia ${card.closing_day})`,

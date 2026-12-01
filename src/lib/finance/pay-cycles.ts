@@ -40,6 +40,8 @@ export interface CycleTransactionItem {
   date: string;
   status: "paid" | "pending";
   isCltPayrollLoan?: boolean;
+  /** Transferência entre contas ou pagamento de fatura de cartão (neutro nos totais globais) */
+  isNeutralTransferOrCardPayment?: boolean;
 }
 
 export interface PayCycleSummary {
@@ -428,7 +430,7 @@ export function calculatePayCycleSummary(params: {
     }
 
     for (const tx of transactions) {
-      if (tx.isCltPayrollLoan) continue;
+      if (tx.isCltPayrollLoan || tx.isNeutralTransferOrCardPayment) continue;
       if (tx.date >= effectiveStartDate && tx.date < cycleStartDate) {
         if (tx.type === "income") {
           openingBalanceCents = assertSafeCents(
@@ -459,7 +461,7 @@ export function calculatePayCycleSummary(params: {
   let totalOutflowsCents = 0;
 
   for (const tx of transactions) {
-    if (tx.isCltPayrollLoan) continue;
+    if (tx.isCltPayrollLoan || tx.isNeutralTransferOrCardPayment) continue;
     if (
       tx.date >= cycleStartDate &&
       tx.date <= cycleEndDate &&

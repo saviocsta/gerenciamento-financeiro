@@ -1,7 +1,9 @@
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type {
+  AccountRow,
   CategoryRow,
   CreditCardRow,
+  CreditCardStatementRow,
   HolidayRow,
   PayEventRow,
   PayScheduleRow,
@@ -13,7 +15,9 @@ export interface PlanFinancialData {
   paySchedules: PayScheduleRow[];
   payEvents: PayEventRow[];
   categories: CategoryRow[];
+  accounts: AccountRow[];
   creditCards: CreditCardRow[];
+  creditCardStatements: CreditCardStatementRow[];
   transactions: TransactionRow[];
   trashedTransactions: TransactionRow[];
   canUndo: boolean;
@@ -31,7 +35,9 @@ export async function getPlanFinancialData(
     { data: schedulesData },
     { data: eventsData },
     { data: categoriesData },
+    { data: accountsData },
     { data: cardsData },
+    { data: statementsData },
     { data: activeTxData },
     { data: trashedTxData },
     { count: undoCount },
@@ -60,10 +66,21 @@ export async function getPlanFinancialData(
       .order("sort_order", { ascending: true })
       .order("created_at", { ascending: true }),
     supabase
+      .from("accounts")
+      .select("*")
+      .eq("plan_id", planId)
+      .order("sort_order", { ascending: true })
+      .order("created_at", { ascending: true }),
+    supabase
       .from("credit_cards")
       .select("*")
       .eq("plan_id", planId)
       .order("created_at", { ascending: true }),
+    supabase
+      .from("credit_card_statements")
+      .select("*")
+      .eq("plan_id", planId)
+      .order("statement_month", { ascending: false }),
     supabase
       .from("transactions")
       .select("*")
@@ -115,13 +132,29 @@ export async function getPlanFinancialData(
           ? null
           : Number(item.monthly_limit_cents),
     })),
+    accounts: (accountsData ?? []).map((item) => ({
+      ...item,
+      initial_balance_cents: Number(item.initial_balance_cents ?? 0),
+    })),
     creditCards: (cardsData ?? []).map((item) => ({
       ...item,
       limit_cents: Number(item.limit_cents),
+      personal_limit_cents:
+        item.personal_limit_cents == null
+          ? null
+          : Number(item.personal_limit_cents),
+    })),
+    creditCardStatements: (statementsData ?? []).map((item) => ({
+      ...item,
+      paid_amount_cents: Number(item.paid_amount_cents ?? 0),
     })),
     transactions: (activeTxData ?? []).map((item) => ({
       ...item,
       amount_cents: Number(item.amount_cents),
+      account_id: item.account_id ?? null,
+      payment_method: item.payment_method ?? "other",
+      transfer_group_id: item.transfer_group_id ?? null,
+      statement_payment_id: item.statement_payment_id ?? null,
       is_clt_payroll_loan: Boolean(item.is_clt_payroll_loan),
       payroll_loan_q1_cents: Number(item.payroll_loan_q1_cents ?? 0),
       payroll_loan_q2_cents: Number(item.payroll_loan_q2_cents ?? 0),
@@ -129,6 +162,10 @@ export async function getPlanFinancialData(
     trashedTransactions: (trashedTxData ?? []).map((item) => ({
       ...item,
       amount_cents: Number(item.amount_cents),
+      account_id: item.account_id ?? null,
+      payment_method: item.payment_method ?? "other",
+      transfer_group_id: item.transfer_group_id ?? null,
+      statement_payment_id: item.statement_payment_id ?? null,
       is_clt_payroll_loan: Boolean(item.is_clt_payroll_loan),
       payroll_loan_q1_cents: Number(item.payroll_loan_q1_cents ?? 0),
       payroll_loan_q2_cents: Number(item.payroll_loan_q2_cents ?? 0),

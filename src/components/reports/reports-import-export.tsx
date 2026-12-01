@@ -174,6 +174,8 @@ export function ReportsImportExport({
           date: t.date,
           status: t.status,
           isCltPayrollLoan: t.is_clt_payroll_loan,
+      isNeutralTransferOrCardPayment:
+        Boolean(t.transfer_group_id) || Boolean(t.statement_payment_id),
           categoryId: t.category_id,
           description: t.description,
           installmentTotal: t.installment_total,

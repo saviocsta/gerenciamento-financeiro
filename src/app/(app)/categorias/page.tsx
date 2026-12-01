@@ -9,29 +9,47 @@ import { getUserPlansContext } from "@/lib/supabase/plans-queries";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Categorias e cartões",
+  title: "Contas, cartões e categorias",
 };
 
-export default async function CategoriasPage() {
+export default async function CategoriasPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ aba?: string; novo?: string }>;
+}) {
+  const params = await searchParams;
   const context = await getUserPlansContext();
   if (!context) redirect("/entrar");
 
   if (!context.activePlan) {
-    return <NoActivePlanState featureName="Categorias e cartões" />;
+    return <NoActivePlanState featureName="Contas, cartões e categorias" />;
   }
 
   const data = await getPlanFinancialData(
     context.userId,
     context.activePlan.id,
   );
-  const currentMonth = todayIsoInSaoPaulo().slice(0, 7);
+  const todayIso = todayIsoInSaoPaulo();
+  const currentMonth = todayIso.slice(0, 7);
+
+  const initialTab =
+    params.aba === "contas"
+      ? "accounts"
+      : params.aba === "cartoes"
+        ? "cards"
+        : "categories";
 
   return (
     <CategoriesCardsManager
       planId={context.activePlan.id}
+      todayIso={todayIso}
       currentMonth={currentMonth}
+      initialTab={initialTab}
+      openNewAccountOnMount={params.aba === "contas" && params.novo === "1"}
       categories={data.categories}
+      accounts={data.accounts}
       creditCards={data.creditCards}
+      creditCardStatements={data.creditCardStatements}
       transactions={data.transactions}
     />
   );

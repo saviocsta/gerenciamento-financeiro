@@ -5,7 +5,7 @@ import {
   ChevronRight,
   FolderKanban,
   FolderPlus,
-  Tag,
+  Landmark,
   TrendingDown,
 } from "lucide-react";
 import type { Metadata } from "next";
@@ -18,10 +18,15 @@ import {
   type UpcomingBillItem,
 } from "@/components/dashboard/inicio-interactive-sections";
 import { ReorderableDashboard } from "@/components/dashboard/reorderable-dashboard";
+import {
+  FirstUseWizard,
+  shouldShowFirstUseOnboarding,
+} from "@/components/onboarding/first-use-wizard";
 import { PlanBadge } from "@/components/plans/plan-icon";
 import { MoneyValue } from "@/components/privacy/privacy-provider";
 import { Alert } from "@/components/ui/alert";
 import { EmptyState } from "@/components/ui/empty-state";
+import { computeAccountsOverview } from "@/lib/finance/accounts";
 import { computeCategoryBudgetStatus } from "@/lib/finance/categories";
 import { resolveCategoryIconId } from "@/lib/finance/category-icons";
 import { todayIsoInSaoPaulo } from "@/lib/finance/dates";
@@ -125,8 +130,41 @@ export default async function InicioPage({
     date: t.date,
     status: t.status,
     isCltPayrollLoan: t.is_clt_payroll_loan,
+    isNeutralTransferOrCardPayment:
+      Boolean(t.transfer_group_id) || Boolean(t.statement_payment_id),
     installmentTotal: t.installment_total,
   }));
+
+  const accountsOverview = computeAccountsOverview(
+    data.accounts.map((a) => ({
+      id: a.id,
+      name: a.name,
+      color: a.color,
+      initialBalanceCents: a.initial_balance_cents,
+      balanceDate: a.balance_date,
+      isActive: a.is_active,
+      sortOrder: a.sort_order,
+    })),
+    data.transactions.map((t) => ({
+      id: t.id,
+      accountId: t.account_id,
+      creditCardId: t.credit_card_id,
+      type: t.type,
+      amountCents: t.amount_cents,
+      date: t.date,
+      status: t.status,
+      transferGroupId: t.transfer_group_id,
+      statementPaymentId: t.statement_payment_id,
+    })),
+  );
+
+  const showOnboarding = shouldShowFirstUseOnboarding({
+    onboardingCompleted: Boolean(profile?.onboarding_completed),
+    transactionsCount: data.transactions.length,
+    paySchedulesCount: data.paySchedules.length,
+    accountsCount: data.accounts.length,
+    creditCardsCount: data.creditCards.length,
+  });
   const holidayInputs = data.holidays.map((h) => ({
     date: h.date,
     name: h.name,
@@ -149,6 +187,8 @@ export default async function InicioPage({
     (t) =>
       t.type === "expense" &&
       !t.is_clt_payroll_loan &&
+      !t.transfer_group_id &&
+      !t.statement_payment_id &&
       t.status === "pending" &&
       t.date >= cycleSummary.cycleStartDate &&
       t.date <= cycleSummary.cycleEndDate,
@@ -420,20 +460,35 @@ export default async function InicioPage({
       </Link>
 
       <Link
-        href="/categorias"
+        href="/categorias?aba=contas"
         className="flex items-center justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-[var(--bg)]/60"
       >
         <div className="flex min-w-0 items-center gap-3">
           <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent)]/12 text-[var(--accent)]">
-            <Tag className="h-4 w-4" aria-hidden="true" />
+            <Landmark className="h-4 w-4" aria-hidden="true" />
           </span>
           <div className="min-w-0">
             <h2 className="text-sm font-bold text-[var(--fg)]">
-              Categorias e Cartões
+              Contas e Cartões
             </h2>
             <p className="truncate text-xs text-[var(--fg-muted)]">
-              {data.categories.length} categorias · {data.creditCards.length}{" "}
-              {data.creditCards.length === 1 ? "cartão" : "cartões"}
+              {accountsOverview.summaries.length > 0 ? (
+                <>
+                  Total em contas:{" "}
+                  <strong className="text-[var(--fg)]">
+                    <MoneyValue
+                      cents={accountsOverview.totalCurrentBalanceCents}
+                    />
+                  </strong>{" "}
+                  · {data.creditCards.length}{" "}
+                  {data.creditCards.length === 1 ? "cartão" : "cartões"}
+                </>
+              ) : (
+                <>
+                  {data.categories.length} categorias · {data.creditCards.length}{" "}
+                  {data.creditCards.length === 1 ? "cartão" : "cartões"}
+                </>
+              )}
             </p>
           </div>
         </div>
@@ -468,6 +523,14 @@ export default async function InicioPage({
         <Alert variant="success" title="Senha atualizada">
           Sua nova senha foi salva com sucesso.
         </Alert>
+      )}
+
+      {showOnboarding && (
+        <FirstUseWizard
+          planId={activePlan.id}
+          todayIso={todayIso}
+          firstName={firstName}
+        />
       )}
 
       <ReorderableDashboard

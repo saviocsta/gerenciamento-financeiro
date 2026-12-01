@@ -146,7 +146,7 @@ export function resolveEffectiveBalanceStartDate(params: {
   };
 
   for (const tx of transactions) {
-    if (tx.isCltPayrollLoan) continue;
+    if (tx.isCltPayrollLoan || tx.isNeutralTransferOrCardPayment) continue;
     consider(tx.date);
   }
   for (const ev of manualEvents) {
@@ -238,7 +238,7 @@ export function calculateMonthlyForecast(params: {
       }
     }
     for (const tx of transactions) {
-      if (tx.isCltPayrollLoan) continue;
+      if (tx.isCltPayrollLoan || tx.isNeutralTransferOrCardPayment) continue;
       if (tx.date >= effectiveStartDate && tx.date < firstMonthStartIso) {
         if (tx.type === "income") {
           runningBalance = assertSafeCents(runningBalance + tx.amountCents);
@@ -273,7 +273,7 @@ export function calculateMonthlyForecast(params: {
   const txSavingsByMonth = new Map<string, number>();
 
   for (const tx of transactions) {
-    if (tx.isCltPayrollLoan) continue;
+    if (tx.isCltPayrollLoan || tx.isNeutralTransferOrCardPayment) continue;
     if (tx.date < effectiveStartDate) continue;
     const ym = tx.date.slice(0, 7);
     if (tx.type === "income") {
@@ -469,7 +469,7 @@ export function calculatePreviousMonthsCarryoverCents(params: {
   }
 
   for (const tx of transactions) {
-    if (tx.isCltPayrollLoan) continue;
+    if (tx.isCltPayrollLoan || tx.isNeutralTransferOrCardPayment) continue;
     if (tx.date >= effectiveStartDate && tx.date < targetMonthStartIso) {
       if (tx.type === "income") {
         balance = assertSafeCents(balance + tx.amountCents);
