@@ -9,20 +9,29 @@ import {
   ListChecks,
   LogOut,
   Menu,
+  MoreHorizontal,
   Plus,
+  Redo2,
+  SlidersHorizontal,
   Sparkles,
   Tag,
+  Trash2,
   TrendingUp,
+  Undo2,
   UserCircle2,
   X,
 } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useState, useTransition } from "react";
 import { signOutLocalAction } from "@/app/actions/auth";
+import {
+  redoLastTransactionAction,
+  undoLastTransactionAction,
+} from "@/app/actions/transactions";
 import { Logo } from "@/components/brand/logo";
 import { useAppReducedMotion } from "@/components/motion/motion-provider";
-import { MotionPopover } from "@/components/motion/primitives";
+import { FloatingToast, MotionPopover } from "@/components/motion/primitives";
 import { PlanSwitcher } from "@/components/plans/plan-switcher";
 import { PrivacyToggleButton } from "@/components/privacy/privacy-provider";
 import { isAnyModalOpen } from "@/lib/hooks/use-body-scroll-lock";
@@ -44,8 +53,6 @@ export const APP_NAV_ITEMS = [
     label: "Início",
     shortLabel: "Início",
     group: "main",
-    iconColor: "text-teal-500",
-    iconBg: "bg-teal-500/12",
     description: "Resumo do saldo e quanto sobra por dia até o próximo salário",
     icon: Home,
   },
@@ -54,8 +61,6 @@ export const APP_NAV_ITEMS = [
     label: "Salário e Renda",
     shortLabel: "Salário",
     group: "main",
-    iconColor: "text-emerald-500",
-    iconBg: "bg-emerald-500/12",
     description:
       "Cadastre o salário que você ganha por mês, dia útil, 13º, férias e renda extra",
     icon: Banknote,
@@ -65,8 +70,6 @@ export const APP_NAV_ITEMS = [
     label: "Gastos e Entradas",
     shortLabel: "Gastos",
     group: "main",
-    iconColor: "text-sky-500",
-    iconBg: "bg-sky-500/12",
     description: "Registre despesas, contas fixas, compras e entradas extras",
     icon: ListChecks,
   },
@@ -75,18 +78,22 @@ export const APP_NAV_ITEMS = [
     label: "Previsão e Metas",
     shortLabel: "Previsão",
     group: "main",
-    iconColor: "text-indigo-500",
-    iconBg: "bg-indigo-500/12",
     description: "Parcelamentos, previsão de saldo futuro, calendário e metas",
     icon: TrendingUp,
+  },
+  {
+    href: "/ia",
+    label: "Assistente IA",
+    shortLabel: "IA",
+    group: "main",
+    description: "Dicas de economia em R$, chat do planejamento e categorização",
+    icon: Sparkles,
   },
   {
     href: "/categorias",
     label: "Categorias e Cartões",
     shortLabel: "Cartões",
-    group: "tools",
-    iconColor: "text-amber-500",
-    iconBg: "bg-amber-500/12",
+    group: "organize",
     description: "Limites mensais por categoria e faturas dos cartões de crédito",
     icon: Tag,
   },
@@ -94,29 +101,15 @@ export const APP_NAV_ITEMS = [
     href: "/relatorios",
     label: "Relatórios e Planilhas",
     shortLabel: "Relat.",
-    group: "tools",
-    iconColor: "text-cyan-500",
-    iconBg: "bg-cyan-500/12",
+    group: "organize",
     description: "Gráficos, importar planilhas/extratos (XLSX, CSV, OFX) e exportar",
     icon: BarChart3,
-  },
-  {
-    href: "/ia",
-    label: "Assistente IA",
-    shortLabel: "IA",
-    group: "tools",
-    iconColor: "text-violet-500",
-    iconBg: "bg-violet-500/12",
-    description: "Dicas de economia em R$, chat do planejamento e categorização",
-    icon: Sparkles,
   },
   {
     href: "/planejamentos",
     label: "Planejamentos",
     shortLabel: "Planejamentos",
-    group: "tools",
-    iconColor: "text-rose-500",
-    iconBg: "bg-rose-500/12",
+    group: "organize",
     description: "Criar, duplicar, arquivar e comparar planejamentos",
     icon: FolderKanban,
   },
@@ -160,8 +153,83 @@ export function AppShellNavigation({
   activePlan,
 }: AppShellNavProps) {
   const pathname = usePathname();
+  const router = useRouter();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [headerNotice, setHeaderNotice] = useState<{
+    message: string;
+    variant: "success" | "error" | "info";
+  } | null>(null);
+  const [isHeaderPending, startHeaderTransition] = useTransition();
   const prefersReducedMotion = useAppReducedMotion();
+
+  const isOnLancamentos = isRouteActive(pathname, "/lancamentos");
+
+  function handleHeaderUndo() {
+    setMoreMenuOpen(false);
+    if (isOnLancamentos) {
+      window.dispatchEvent(new CustomEvent("meubolso:undo"));
+      return;
+    }
+    if (!activePlan) return;
+    startHeaderTransition(async () => {
+      const res = await undoLastTransactionAction(activePlan.id);
+      if (res.ok) {
+        setHeaderNotice({
+          message: res.message ?? "Última alteração desfeita.",
+          variant: "success",
+        });
+        router.refresh();
+      } else {
+        setHeaderNotice({
+          message: res.message ?? "Não há alterações para desfazer.",
+          variant: "info",
+        });
+      }
+    });
+  }
+
+  function handleHeaderRedo() {
+    setMoreMenuOpen(false);
+    if (isOnLancamentos) {
+      window.dispatchEvent(new CustomEvent("meubolso:redo"));
+      return;
+    }
+    if (!activePlan) return;
+    startHeaderTransition(async () => {
+      const res = await redoLastTransactionAction(activePlan.id);
+      if (res.ok) {
+        setHeaderNotice({
+          message: res.message ?? "Alteração refeita.",
+          variant: "success",
+        });
+        router.refresh();
+      } else {
+        setHeaderNotice({
+          message: res.message ?? "Não há alterações para refazer.",
+          variant: "info",
+        });
+      }
+    });
+  }
+
+  function handleHeaderTrash() {
+    setMoreMenuOpen(false);
+    if (isOnLancamentos) {
+      window.dispatchEvent(new CustomEvent("meubolso:toggle-trash"));
+      return;
+    }
+    router.push("/lancamentos?lixeira=1");
+  }
+
+  useEffect(() => {
+    if (!moreMenuOpen) return;
+    function handleKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setMoreMenuOpen(false);
+    }
+    document.addEventListener("keydown", handleKey);
+    return () => document.removeEventListener("keydown", handleKey);
+  }, [moreMenuOpen]);
 
   const initials = getUserInitials(userName, userEmail);
   const displayName = userName.trim() || userEmail.split("@")[0] || "Usuário";
@@ -173,8 +241,18 @@ export function AppShellNavigation({
     (isRouteActive(pathname, "/conta") ? "Minha Conta" : "Meu Bolso");
 
   const mainItems = APP_NAV_ITEMS.filter((i) => i.group === "main");
-  const toolItems = APP_NAV_ITEMS.filter((i) => i.group === "tools");
+  const organizeItems = APP_NAV_ITEMS.filter((i) => i.group === "organize");
   const accountActive = isRouteActive(pathname, "/conta");
+  const isOnInicio = isRouteActive(pathname, "/inicio");
+
+  function handleEditScreen() {
+    setDrawerOpen(false);
+    if (isOnInicio) {
+      window.dispatchEvent(new CustomEvent("meubolso:toggle-edit-dashboard"));
+      return;
+    }
+    router.push("/inicio?editar=1");
+  }
 
   useEffect(() => {
     if (!drawerOpen) return;
@@ -228,20 +306,32 @@ export function AppShellNavigation({
 
   return (
     <>
-      {/* SIDEBAR FIXA NO DESKTOP */}
+      {/* SIDEBAR FIXA NO DESKTOP (mesmo visual limpo do menu lateral) */}
       <aside
         aria-label="Barra lateral de navegação"
-        className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-xl lg:flex"
+        className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r-[0.5px] border-[var(--border)] bg-[var(--surface)] lg:flex"
       >
-        <div className="flex h-16 items-center justify-between border-b border-[var(--border)]/80 px-4">
+        <div className="flex h-14 items-center justify-between border-b-[0.5px] border-[var(--border)] px-4">
           <Logo href="/inicio" size="sm" />
           <PrivacyToggleButton compact />
         </div>
 
-        <div className="border-b border-[var(--border)]/70 p-3">
-          <p className="mb-1.5 px-1 text-[10px] font-bold uppercase tracking-wider text-[var(--fg-muted)]">
-            Planejamento ativo
-          </p>
+        {/* Perfil simples sem degradê + Seletor de plano logo abaixo */}
+        <div className="space-y-3 border-b-[0.5px] border-[var(--border)] px-3.5 py-3.5">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--active-surface)] text-[14px] font-medium text-[var(--accent)]">
+              {initials}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[14px] font-medium text-[var(--fg)]">
+                {displayName}
+              </p>
+              <p className="truncate text-[12px] font-normal text-[var(--fg-muted)]">
+                {userEmail}
+              </p>
+            </div>
+          </div>
+
           <PlanSwitcher
             activePlans={activePlans}
             activePlan={activePlan}
@@ -249,13 +339,14 @@ export function AppShellNavigation({
           />
         </div>
 
+        {/* Três grupos com divisórias: Principal, Organizar e Conta */}
         <nav
           aria-label="Navegação principal do aplicativo"
-          className="flex-1 space-y-5 overflow-y-auto px-3 py-4"
+          className="flex-1 overflow-y-auto px-3 py-3"
         >
           <div>
-            <p className="mb-1.5 px-2.5 text-[10px] font-bold uppercase tracking-wider text-[var(--fg-muted)]">
-              Dia a dia
+            <p className="mb-1.5 px-3 text-[12px] font-normal text-[var(--fg-muted)]">
+              Principal
             </p>
             <ul className="space-y-1">
               {mainItems.map((item) => {
@@ -267,10 +358,10 @@ export function AppShellNavigation({
                       href={item.href}
                       title={item.description}
                       aria-current={active ? "page" : undefined}
-                      className={`group relative flex min-h-10 items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                      className={`group relative flex min-h-10 items-center gap-3 rounded-full px-3 py-2 text-[14px] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2 ${
                         active
-                          ? "font-bold text-[var(--fg)]"
-                          : "font-medium text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
+                          ? "font-medium text-[var(--accent)]"
+                          : "font-normal text-[var(--fg)] hover:bg-[var(--surface-muted)]"
                       }`}
                     >
                       {active && (
@@ -279,19 +370,17 @@ export function AppShellNavigation({
                           transition={
                             prefersReducedMotion ? { duration: 0.01 } : SPRING_PILL
                           }
-                          className="absolute inset-0 rounded-xl bg-[var(--accent)]/14"
+                          className="absolute inset-0 rounded-full bg-[var(--active-surface)]"
                           aria-hidden="true"
                         />
                       )}
-                      <span
-                        className={`relative z-10 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-transform duration-150 ${
-                          active
-                            ? "scale-105 bg-[var(--accent)] text-[var(--accent-fg)]"
-                            : `${item.iconBg} ${item.iconColor}`
+                      <Icon
+                        className={`relative z-10 h-[18px] w-[18px] shrink-0 transition-colors ${
+                          active ? "text-[var(--accent)]" : "text-[var(--fg-muted)]"
                         }`}
-                      >
-                        <Icon className="h-4 w-4" aria-hidden="true" />
-                      </span>
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
                       <span className="relative z-10 truncate">{item.label}</span>
                     </Link>
                   </li>
@@ -300,12 +389,14 @@ export function AppShellNavigation({
             </ul>
           </div>
 
+          <div className="my-3 border-t-[0.5px] border-[var(--border)]" />
+
           <div>
-            <p className="mb-1.5 px-2.5 text-[10px] font-bold uppercase tracking-wider text-[var(--fg-muted)]">
-              Ferramentas
+            <p className="mb-1.5 px-3 text-[12px] font-normal text-[var(--fg-muted)]">
+              Organizar
             </p>
             <ul className="space-y-1">
-              {toolItems.map((item) => {
+              {organizeItems.map((item) => {
                 const Icon = item.icon;
                 const active = isRouteActive(pathname, item.href);
                 return (
@@ -314,10 +405,10 @@ export function AppShellNavigation({
                       href={item.href}
                       title={item.description}
                       aria-current={active ? "page" : undefined}
-                      className={`group relative flex min-h-10 items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                      className={`group relative flex min-h-10 items-center gap-3 rounded-full px-3 py-2 text-[14px] transition-colors focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2 ${
                         active
-                          ? "font-bold text-[var(--fg)]"
-                          : "font-medium text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
+                          ? "font-medium text-[var(--accent)]"
+                          : "font-normal text-[var(--fg)] hover:bg-[var(--surface-muted)]"
                       }`}
                     >
                       {active && (
@@ -326,19 +417,17 @@ export function AppShellNavigation({
                           transition={
                             prefersReducedMotion ? { duration: 0.01 } : SPRING_PILL
                           }
-                          className="absolute inset-0 rounded-xl bg-[var(--accent)]/14"
+                          className="absolute inset-0 rounded-full bg-[var(--active-surface)]"
                           aria-hidden="true"
                         />
                       )}
-                      <span
-                        className={`relative z-10 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-transform duration-150 ${
-                          active
-                            ? "scale-105 bg-[var(--accent)] text-[var(--accent-fg)]"
-                            : `${item.iconBg} ${item.iconColor}`
+                      <Icon
+                        className={`relative z-10 h-[18px] w-[18px] shrink-0 transition-colors ${
+                          active ? "text-[var(--accent)]" : "text-[var(--fg-muted)]"
                         }`}
-                      >
-                        <Icon className="h-4 w-4" aria-hidden="true" />
-                      </span>
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
                       <span className="relative z-10 truncate">{item.label}</span>
                     </Link>
                   </li>
@@ -346,77 +435,98 @@ export function AppShellNavigation({
               })}
             </ul>
           </div>
-        </nav>
 
-        <div className="border-t border-[var(--border)]/80 bg-[var(--bg)]/50 p-3">
-          <div className="flex items-center gap-2.5 rounded-xl px-1.5 py-1">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[var(--accent)] to-teal-700 text-xs font-extrabold text-white shadow-xs">
-              {initials}
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-xs font-bold text-[var(--fg)]">
-                {displayName}
-              </p>
-              <p className="truncate text-[11px] text-[var(--fg-muted)]">
-                {userEmail}
-              </p>
-            </div>
-          </div>
+          <div className="my-3 border-t-[0.5px] border-[var(--border)]" />
 
-          <div className="mt-2.5 grid grid-cols-2 gap-1.5">
-            <Link
-              href="/conta"
-              aria-current={accountActive ? "page" : undefined}
-              className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition-colors ${
-                accountActive
-                  ? "bg-[var(--accent)]/14 text-[var(--fg)]"
-                  : "bg-[var(--surface)] text-[var(--fg)] hover:bg-[var(--surface-muted)]"
-              }`}
-            >
-              <UserCircle2 className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
+          <div>
+            <p className="mb-1.5 px-3 text-[12px] font-normal text-[var(--fg-muted)]">
               Conta
-            </Link>
-
-            <form
-              action={signOutLocalAction}
-              onSubmit={() => clearAllClientCache()}
-            >
-              <button
-                type="submit"
-                aria-label="Sair da conta"
-                className="inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-xl bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--fg)] transition-colors hover:bg-red-500/10 hover:text-[var(--danger)]"
-              >
-                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                Sair
-              </button>
-            </form>
+            </p>
+            <ul className="space-y-1">
+              <li>
+                <button
+                  type="button"
+                  onClick={handleEditScreen}
+                  className="flex min-h-10 w-full items-center gap-3 rounded-full px-3 py-2 text-left text-[14px] font-normal text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
+                >
+                  <SlidersHorizontal
+                    className="h-[18px] w-[18px] shrink-0 text-[var(--fg-muted)]"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">Editar tela</span>
+                </button>
+              </li>
+              <li>
+                <Link
+                  href="/conta"
+                  aria-current={accountActive ? "page" : undefined}
+                  className={`group relative flex min-h-10 items-center gap-3 rounded-full px-3 py-2 text-[14px] transition-colors ${
+                    accountActive
+                      ? "bg-[var(--active-surface)] font-medium text-[var(--accent)]"
+                      : "font-normal text-[var(--fg)] hover:bg-[var(--surface-muted)]"
+                  }`}
+                >
+                  <UserCircle2
+                    className={`h-[18px] w-[18px] shrink-0 ${
+                      accountActive ? "text-[var(--accent)]" : "text-[var(--fg-muted)]"
+                    }`}
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">Minha Conta e Tema</span>
+                </Link>
+              </li>
+              <li>
+                <form
+                  action={signOutLocalAction}
+                  onSubmit={() => clearAllClientCache()}
+                >
+                  <button
+                    type="submit"
+                    aria-label="Sair da conta"
+                    className="flex min-h-10 w-full items-center gap-3 rounded-full px-3 py-2 text-left text-[14px] font-normal text-[var(--danger)] transition-colors hover:bg-[var(--danger)]/10"
+                  >
+                    <LogOut
+                      className="h-[18px] w-[18px] shrink-0 text-[var(--danger)]"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">Sair da conta</span>
+                  </button>
+                </form>
+              </li>
+            </ul>
           </div>
-        </div>
+        </nav>
       </aside>
 
-      {/* TOPBAR EM PÍLULA FLUTUANTE NO MOBILE (NÃO ALTERA O PC) */}
-      <div className="sticky top-0 z-20 px-3 pt-2.5 lg:hidden">
+      {/* CABEÇALHO COMPACTO MOBILE: Menu, Título, Olho e "⋯" (Desfazer, Refazer, Lixeira) */}
+      <FloatingToast
+        message={headerNotice?.message ?? null}
+        variant={headerNotice?.variant ?? "info"}
+        onDismiss={() => setHeaderNotice(null)}
+      />
+      <div className="sticky top-0 z-20 border-b-[0.5px] border-[var(--border)] bg-[var(--bg)]/88 px-[14px] py-2 backdrop-blur-xl lg:hidden">
         <motion.header
-          initial={prefersReducedMotion ? false : { opacity: 0, y: -8 }}
+          initial={prefersReducedMotion ? false : { opacity: 0, y: -6 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: DURATION.base, ease: EASE_ENTER }}
-          className="flex h-13 items-center justify-between gap-2 rounded-full border border-[var(--border)]/75 bg-[var(--surface)]/78 px-2 shadow-lg shadow-black/10 backdrop-blur-xl ring-1 ring-black/5 dark:border-white/12 dark:bg-[#0f172a]/72 dark:shadow-black/35 dark:ring-white/8"
+          className="relative flex h-10 items-center justify-between gap-2"
         >
-          <div className="flex min-w-0 items-center gap-2">
-            <motion.button
+          <div className="flex min-w-0 items-center gap-2.5">
+            <button
               type="button"
-              whileTap={prefersReducedMotion ? undefined : { scale: 0.92 }}
-              transition={SPRING_PILL}
               onClick={() => setDrawerOpen(true)}
               aria-label="Abrir menu lateral"
               aria-expanded={drawerOpen}
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border)]/80 bg-[var(--bg)]/75 text-[var(--fg)] transition-colors hover:border-[var(--accent)]/60 hover:bg-[var(--surface-muted)]"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] text-[var(--fg)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-muted)]"
             >
-              <Menu className="h-4.5 w-4.5" aria-hidden="true" />
-            </motion.button>
-            <div className="min-w-0 pr-1">
+              <Menu className="h-[18px] w-[18px]" aria-hidden="true" />
+            </button>
+            <div className="min-w-0">
               <AnimatePresence mode="wait" initial={false}>
-                <motion.p
+                <motion.h1
                   key={currentPageLabel}
                   initial={prefersReducedMotion ? false : { opacity: 0, y: 4 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -430,20 +540,78 @@ export function AppShellNavigation({
                         }
                   }
                   transition={{ duration: DURATION.base, ease: EASE_ENTER }}
-                  className="truncate text-xs font-bold leading-tight text-[var(--fg)]"
+                  className="truncate text-[16px] font-medium leading-tight text-[var(--fg)]"
                 >
                   {currentPageLabel}
-                </motion.p>
+                </motion.h1>
               </AnimatePresence>
-              <p className="truncate text-[10px] font-semibold text-[var(--accent)]">
-                Meu Bolso
-              </p>
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="relative flex shrink-0 items-center gap-1.5">
             <PrivacyToggleButton compact />
-            <PlanSwitcher activePlans={activePlans} activePlan={activePlan} />
+            <button
+              type="button"
+              onClick={() => setMoreMenuOpen((prev) => !prev)}
+              aria-label="Mais ações"
+              aria-haspopup="menu"
+              aria-expanded={moreMenuOpen}
+              title="Mais ações"
+              className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-[0.5px] transition-colors ${
+                moreMenuOpen
+                  ? "border-[var(--accent)]/50 bg-[var(--active-surface)] text-[var(--accent)]"
+                  : "border-[var(--border)] bg-[var(--surface)] text-[var(--fg)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-muted)]"
+              }`}
+            >
+              <MoreHorizontal className="h-[18px] w-[18px]" aria-hidden="true" />
+            </button>
+
+            {moreMenuOpen && (
+              <div
+                className="fixed inset-0 z-20"
+                aria-hidden="true"
+                onClick={() => setMoreMenuOpen(false)}
+              />
+            )}
+
+            <MotionPopover
+              open={moreMenuOpen}
+              role="menu"
+              ariaLabel="Ações rápidas"
+              origin="top"
+              className="glass-panel absolute right-0 top-11 z-30 w-48 rounded-[20px] p-1.5 shadow-xl"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                disabled={isHeaderPending}
+                onClick={handleHeaderUndo}
+                className="flex min-h-10 w-full items-center gap-2.5 rounded-full px-3 py-2 text-left text-[14px] font-normal text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)] disabled:opacity-50"
+              >
+                <Undo2 className="h-4 w-4 text-[var(--fg-muted)]" aria-hidden="true" />
+                <span>Desfazer</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                disabled={isHeaderPending}
+                onClick={handleHeaderRedo}
+                className="flex min-h-10 w-full items-center gap-2.5 rounded-full px-3 py-2 text-left text-[14px] font-normal text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)] disabled:opacity-50"
+              >
+                <Redo2 className="h-4 w-4 text-[var(--fg-muted)]" aria-hidden="true" />
+                <span>Refazer</span>
+              </button>
+              <div className="my-1 border-t-[0.5px] border-[var(--border)]" />
+              <button
+                type="button"
+                role="menuitem"
+                onClick={handleHeaderTrash}
+                className="flex min-h-10 w-full items-center gap-2.5 rounded-full px-3 py-2 text-left text-[14px] font-normal text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
+              >
+                <Trash2 className="h-4 w-4 text-[var(--fg-muted)]" aria-hidden="true" />
+                <span>Lixeira</span>
+              </button>
+            </MotionPopover>
           </div>
         </motion.header>
       </div>
@@ -493,60 +661,50 @@ export function AppShellNavigation({
                   setDrawerOpen(false);
                 }
               }}
-              className="absolute inset-y-3 left-3 flex w-[84vw] max-w-[312px] flex-col overflow-hidden rounded-[30px] border border-white/20 bg-[var(--surface)]/82 shadow-2xl shadow-black/35 backdrop-blur-2xl ring-1 ring-black/5 dark:border-white/12 dark:bg-[#0f172a]/80 dark:ring-white/10"
+              className="absolute inset-y-3 left-3 flex w-[84vw] max-w-[308px] flex-col overflow-hidden rounded-[24px] border-[0.5px] border-[var(--border)] bg-[var(--surface)]/95 shadow-2xl shadow-black/45 backdrop-blur-2xl"
             >
-              {/* Cabeçalho em pílula estilo Telegram com gradiente e avatar */}
-              <div className="relative m-2.5 overflow-hidden rounded-[24px] bg-gradient-to-br from-[#0f766e] via-[#0d9488] to-[#115e59] px-4 pb-4 pt-4 text-white shadow-md">
-                <div
-                  className="pointer-events-none absolute -right-8 -top-8 h-28 w-28 rounded-full bg-white/15 blur-2xl"
-                  aria-hidden="true"
-                />
-                <div className="relative flex items-start justify-between gap-2">
-                  <motion.div
-                    initial={prefersReducedMotion ? false : { scale: 0.85, opacity: 0 }}
-                    animate={{ scale: 1, opacity: 1 }}
-                    transition={{ type: "spring", stiffness: 420, damping: 26, delay: 0.05 }}
-                    className="flex h-13 w-13 items-center justify-center rounded-full border-2 border-white/35 bg-white/15 text-base font-extrabold tracking-tight text-white shadow-md backdrop-blur-sm"
-                  >
-                    {initials}
-                  </motion.div>
-                  <motion.button
+              {/* Perfil simples: avatar, nome e e-mail (sem cabeçalho verde com degradê) + seletor de plano logo abaixo */}
+              <div className="space-y-3.5 border-b-[0.5px] border-[var(--border)] px-4 pb-4 pt-4">
+                <div className="flex items-center justify-between gap-2.5">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--active-surface)] text-[15px] font-medium text-[var(--accent)]">
+                      {initials}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate text-[15px] font-medium leading-snug text-[var(--fg)]">
+                        {displayName}
+                      </p>
+                      <p className="truncate text-[12px] font-normal text-[var(--fg-muted)]">
+                        {userEmail}
+                      </p>
+                    </div>
+                  </div>
+                  <button
                     type="button"
-                    whileTap={prefersReducedMotion ? undefined : { scale: 0.88 }}
                     onClick={() => setDrawerOpen(false)}
                     aria-label="Fechar menu lateral"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-white/15 text-white transition-colors hover:bg-white/25"
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--fg-muted)] transition-colors hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
                   >
                     <X className="h-4 w-4" aria-hidden="true" />
-                  </motion.button>
+                  </button>
                 </div>
 
-                <div className="relative mt-2.5">
-                  <p className="truncate text-sm font-bold leading-snug text-white">
-                    {displayName}
-                  </p>
-                  <p className="truncate text-[11px] text-white/80">
-                    {userEmail}
-                  </p>
-                  {activePlan && (
-                    <span className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-black/20 px-2.5 py-0.5 text-[11px] font-semibold text-white/95 backdrop-blur-xs">
-                      <span
-                        className="h-2 w-2 rounded-full"
-                        style={{ backgroundColor: activePlan.color }}
-                        aria-hidden="true"
-                      />
-                      Plano: {activePlan.name}
-                    </span>
-                  )}
-                </div>
+                <PlanSwitcher
+                  activePlans={activePlans}
+                  activePlan={activePlan}
+                  fullWidth
+                />
               </div>
 
-              {/* Lista em formato de pílulas com entrada escalonada */}
+              {/* Três grupos com divisórias: Principal, Organizar e Conta — ícones em um tom só */}
               <nav
                 aria-label="Navegação do menu lateral"
-                className="flex-1 overflow-y-auto px-2.5 pb-3 pt-1"
+                className="flex-1 overflow-y-auto px-3 py-3"
               >
-                <ul className="space-y-1.5">
+                <p className="mb-1.5 px-3 text-[12px] font-normal text-[var(--fg-muted)]">
+                  Principal
+                </p>
+                <ul className="space-y-1">
                   {mainItems.map((item, idx) => {
                     const Icon = item.icon;
                     const active = isRouteActive(pathname, item.href);
@@ -554,7 +712,7 @@ export function AppShellNavigation({
                       <motion.li
                         key={item.href}
                         initial={
-                          prefersReducedMotion ? false : { opacity: 0, x: -16 }
+                          prefersReducedMotion ? false : { opacity: 0, x: -14 }
                         }
                         animate={{ opacity: 1, x: 0 }}
                         transition={
@@ -574,21 +732,19 @@ export function AppShellNavigation({
                             href={item.href}
                             onClick={() => setDrawerOpen(false)}
                             aria-current={active ? "page" : undefined}
-                            className={`flex min-h-11 items-center gap-3 rounded-full px-3 py-1.5 text-sm transition-all ${
+                            className={`flex min-h-11 items-center gap-3 rounded-full px-3.5 py-2 text-[14px] transition-colors ${
                               active
-                                ? "bg-[var(--accent)]/16 font-bold text-[var(--fg)]"
-                                : "font-medium text-[var(--fg)] hover:bg-[var(--surface-muted)]/80"
+                                ? "bg-[var(--active-surface)] font-medium text-[var(--accent)]"
+                                : "font-normal text-[var(--fg)] hover:bg-[var(--surface-muted)]"
                             }`}
                           >
-                            <span
-                              className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
-                                active
-                                  ? "bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs"
-                                  : `${item.iconBg} ${item.iconColor}`
+                            <Icon
+                              className={`h-[18px] w-[18px] shrink-0 ${
+                                active ? "text-[var(--accent)]" : "text-[var(--fg-muted)]"
                               }`}
-                            >
-                              <Icon className="h-4 w-4" aria-hidden="true" />
-                            </span>
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
                             <span className="truncate">{item.label}</span>
                           </Link>
                         </motion.div>
@@ -597,17 +753,20 @@ export function AppShellNavigation({
                   })}
                 </ul>
 
-                <div className="my-2.5 border-t border-[var(--border)]/70" />
+                <div className="my-3 border-t-[0.5px] border-[var(--border)]" />
 
-                <ul className="space-y-1.5">
-                  {toolItems.map((item, idx) => {
+                <p className="mb-1.5 px-3 text-[12px] font-normal text-[var(--fg-muted)]">
+                  Organizar
+                </p>
+                <ul className="space-y-1">
+                  {organizeItems.map((item, idx) => {
                     const Icon = item.icon;
                     const active = isRouteActive(pathname, item.href);
                     return (
                       <motion.li
                         key={item.href}
                         initial={
-                          prefersReducedMotion ? false : { opacity: 0, x: -16 }
+                          prefersReducedMotion ? false : { opacity: 0, x: -14 }
                         }
                         animate={{ opacity: 1, x: 0 }}
                         transition={
@@ -627,21 +786,19 @@ export function AppShellNavigation({
                             href={item.href}
                             onClick={() => setDrawerOpen(false)}
                             aria-current={active ? "page" : undefined}
-                            className={`flex min-h-11 items-center gap-3 rounded-full px-3 py-1.5 text-sm transition-all ${
+                            className={`flex min-h-11 items-center gap-3 rounded-full px-3.5 py-2 text-[14px] transition-colors ${
                               active
-                                ? "bg-[var(--accent)]/16 font-bold text-[var(--fg)]"
-                                : "font-medium text-[var(--fg)] hover:bg-[var(--surface-muted)]/80"
+                                ? "bg-[var(--active-surface)] font-medium text-[var(--accent)]"
+                                : "font-normal text-[var(--fg)] hover:bg-[var(--surface-muted)]"
                             }`}
                           >
-                            <span
-                              className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
-                                active
-                                  ? "bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs"
-                                  : `${item.iconBg} ${item.iconColor}`
+                            <Icon
+                              className={`h-[18px] w-[18px] shrink-0 ${
+                                active ? "text-[var(--accent)]" : "text-[var(--fg-muted)]"
                               }`}
-                            >
-                              <Icon className="h-4 w-4" aria-hidden="true" />
-                            </span>
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
                             <span className="truncate">{item.label}</span>
                           </Link>
                         </motion.div>
@@ -650,23 +807,44 @@ export function AppShellNavigation({
                   })}
                 </ul>
 
-                <div className="my-2.5 border-t border-[var(--border)]/70" />
+                <div className="my-3 border-t-[0.5px] border-[var(--border)]" />
 
-                <ul className="space-y-1.5">
+                <p className="mb-1.5 px-3 text-[12px] font-normal text-[var(--fg-muted)]">
+                  Conta
+                </p>
+                <ul className="space-y-1">
+                  <li>
+                    <button
+                      type="button"
+                      onClick={handleEditScreen}
+                      className="flex min-h-11 w-full items-center gap-3 rounded-full px-3.5 py-2 text-left text-[14px] font-normal text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
+                    >
+                      <SlidersHorizontal
+                        className="h-[18px] w-[18px] shrink-0 text-[var(--fg-muted)]"
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                      <span>Editar tela</span>
+                    </button>
+                  </li>
                   <li>
                     <Link
                       href="/conta"
                       onClick={() => setDrawerOpen(false)}
                       aria-current={accountActive ? "page" : undefined}
-                      className={`flex min-h-11 items-center gap-3 rounded-full px-3 py-1.5 text-sm transition-all ${
+                      className={`flex min-h-11 items-center gap-3 rounded-full px-3.5 py-2 text-[14px] transition-colors ${
                         accountActive
-                          ? "bg-[var(--accent)]/16 font-bold text-[var(--fg)]"
-                          : "font-medium text-[var(--fg)] hover:bg-[var(--surface-muted)]/80"
+                          ? "bg-[var(--active-surface)] font-medium text-[var(--accent)]"
+                          : "font-normal text-[var(--fg)] hover:bg-[var(--surface-muted)]"
                       }`}
                     >
-                      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--surface-muted)] text-[var(--accent)]">
-                        <UserCircle2 className="h-4 w-4" aria-hidden="true" />
-                      </span>
+                      <UserCircle2
+                        className={`h-[18px] w-[18px] shrink-0 ${
+                          accountActive ? "text-[var(--accent)]" : "text-[var(--fg-muted)]"
+                        }`}
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
                       <span>Minha Conta e Tema</span>
                     </Link>
                   </li>
@@ -677,11 +855,13 @@ export function AppShellNavigation({
                     >
                       <button
                         type="submit"
-                        className="flex min-h-11 w-full items-center gap-3 rounded-full px-3 py-1.5 text-left text-sm font-medium text-[var(--danger)] transition-colors hover:bg-red-500/12"
+                        className="flex min-h-11 w-full items-center gap-3 rounded-full px-3.5 py-2 text-left text-[14px] font-normal text-[var(--danger)] transition-colors hover:bg-[var(--danger)]/10"
                       >
-                        <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-500/12 text-[var(--danger)]">
-                          <LogOut className="h-4 w-4" aria-hidden="true" />
-                        </span>
+                        <LogOut
+                          className="h-[18px] w-[18px] shrink-0 text-[var(--danger)]"
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
                         <span>Sair da conta</span>
                       </button>
                     </form>
@@ -798,7 +978,7 @@ export function MobileBottomNav() {
             }}
             aria-label="Novo lançamento"
             title="Novo lançamento"
-            className="fixed bottom-20 right-4 z-30 inline-flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-fg)] shadow-lg shadow-black/20 hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 lg:bottom-6 lg:right-6 lg:h-13 lg:w-13"
+            className="fixed bottom-20 right-[14px] z-30 inline-flex h-12 w-12 items-center justify-center rounded-full bg-[var(--fab-bg)] text-[var(--fab-fg)] shadow-lg shadow-black/30 hover:opacity-95 focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2 lg:bottom-6 lg:right-6 lg:h-13 lg:w-13"
           >
             <motion.span
               animate={prefersReducedMotion ? undefined : { rotate: fabPulseCount * 90 }}
@@ -830,7 +1010,7 @@ export function MobileBottomNav() {
             aria-expanded={salaryMenuOpen}
             aria-haspopup="menu"
             title="Adicionar renda ou evento extra"
-            className="fixed bottom-20 right-4 z-30 inline-flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-fg)] shadow-lg shadow-black/20 hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 lg:bottom-6 lg:right-6 lg:h-13 lg:w-13"
+            className="fixed bottom-20 right-[14px] z-30 inline-flex h-12 w-12 items-center justify-center rounded-full bg-[var(--fab-bg)] text-[var(--fab-fg)] shadow-lg shadow-black/30 hover:opacity-95 focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2 lg:bottom-6 lg:right-6 lg:h-13 lg:w-13"
           >
             <motion.span
               animate={prefersReducedMotion ? undefined : { rotate: salaryMenuOpen ? 45 : 0 }}
@@ -854,23 +1034,23 @@ export function MobileBottomNav() {
             }
             whileTap={prefersReducedMotion ? undefined : { scale: 0.94 }}
             transition={SPRING_PILL}
-            className="fixed bottom-20 right-4 z-30 lg:bottom-6 lg:right-6"
+            className="fixed bottom-20 right-[14px] z-30 lg:bottom-6 lg:right-6"
           >
             <Link
               href="/lancamentos?novo=1"
               aria-label="Novo lançamento rápido"
               title="Novo lançamento rápido"
-              className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-fg)] shadow-lg shadow-black/20 hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 lg:h-13 lg:w-13"
+              className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-[var(--fab-bg)] text-[var(--fab-fg)] shadow-lg shadow-black/30 hover:opacity-95 focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2 lg:h-13 lg:w-13"
             >
               <Plus className="h-6 w-6" aria-hidden="true" />
             </Link>
           </motion.div>
         )}
       </AnimatePresence>
-      <div className="pointer-events-none fixed inset-x-0 bottom-3 z-20 px-3 lg:hidden">
+      <div className="pointer-events-none fixed inset-x-0 bottom-3 z-20 px-[14px] lg:hidden">
       <nav
         aria-label="Navegação rápida mobile"
-        className="pointer-events-auto mx-auto grid max-w-md grid-cols-5 gap-1 rounded-full border border-[var(--border)]/80 bg-[var(--surface)]/78 p-1.5 shadow-2xl shadow-black/20 backdrop-blur-xl ring-1 ring-black/5 dark:border-white/12 dark:bg-[#0f172a]/74 dark:shadow-black/45 dark:ring-white/10"
+        className="pointer-events-auto mx-auto grid max-w-md grid-cols-5 gap-1 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)]/90 p-1.5 shadow-xl shadow-black/35 backdrop-blur-xl"
       >
         {bottomItems.map((item) => {
           const Icon = item.icon;
@@ -880,7 +1060,7 @@ export function MobileBottomNav() {
               key={item.href}
               href={item.href}
               aria-current={active ? "page" : undefined}
-              className="relative flex min-h-12 flex-col items-center justify-center rounded-full px-1 text-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              className="relative flex min-h-12 flex-col items-center justify-center rounded-full px-1 text-[11px] focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2"
             >
               {active && (
                 <motion.span
@@ -888,7 +1068,7 @@ export function MobileBottomNav() {
                   transition={
                     prefersReducedMotion ? { duration: 0.01 } : SPRING_PILL
                   }
-                  className="absolute inset-0 rounded-full bg-[var(--accent)]/16"
+                  className="absolute inset-0 rounded-full bg-[var(--active-surface)]"
                   aria-hidden="true"
                 />
               )}
@@ -897,7 +1077,7 @@ export function MobileBottomNav() {
                 animate={
                   prefersReducedMotion
                     ? undefined
-                    : { scale: active ? 1.1 : 1, y: active ? -1 : 0 }
+                    : { scale: active ? 1.08 : 1, y: active ? -1 : 0 }
                 }
                 transition={SPRING_PILL}
                 className="relative z-10 flex flex-col items-center justify-center gap-0.5"
@@ -911,8 +1091,8 @@ export function MobileBottomNav() {
                 <span
                   className={`truncate transition-colors ${
                     active
-                      ? "font-bold text-[var(--fg)]"
-                      : "font-medium text-[var(--fg-muted)]"
+                      ? "font-medium text-[var(--accent)]"
+                      : "font-normal text-[var(--fg-muted)]"
                   }`}
                 >
                   {item.shortLabel}

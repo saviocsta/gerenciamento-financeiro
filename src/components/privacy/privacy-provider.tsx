@@ -237,8 +237,8 @@ export function PrivacyToggleButton({
       aria-pressed={hideValues}
       aria-label={hideValues ? "Mostrar valores" : "Ocultar valores"}
       title={hideValues ? "Mostrar valores" : "Ocultar valores"}
-      className={`inline-flex items-center justify-center gap-1.5 rounded-full border border-[var(--border)]/80 bg-[var(--bg)]/75 text-[var(--fg)] transition-colors hover:border-[var(--accent)]/60 hover:bg-[var(--surface-muted)] ${
-        compact ? "h-9 w-9 shrink-0" : "min-h-9 px-3 text-xs font-semibold"
+      className={`inline-flex items-center justify-center gap-1.5 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] text-[var(--fg)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-muted)] ${
+        compact ? "h-9 w-9 shrink-0" : "min-h-9 px-3 text-[12px] font-medium"
       } ${className}`}
     >
       <AnimatePresence mode="wait" initial={false}>

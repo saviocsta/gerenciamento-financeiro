@@ -15,7 +15,12 @@ export const metadata: Metadata = {
 export default async function LancamentosPage({
   searchParams,
 }: {
-  searchParams: Promise<{ mes?: string; categoria?: string; novo?: string }>;
+  searchParams: Promise<{
+    mes?: string;
+    categoria?: string;
+    novo?: string;
+    lixeira?: string;
+  }>;
 }) {
   const params = await searchParams;
   const context = await getUserPlansContext();
@@ -47,6 +52,7 @@ export default async function LancamentosPage({
       initialMonth={initialMonth}
       initialCategoryId={initialCategoryId}
       openNewOnMount={params.novo === "1"}
+      openTrashOnMount={params.lixeira === "1"}
       categories={data.categories}
       accounts={data.accounts}
       creditCards={data.creditCards}

@@ -3,8 +3,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertTriangle,
-  CalendarClock,
-  HelpCircle,
+  Circle,
   RotateCcw,
   ShieldAlert,
   ShieldCheck,
@@ -69,23 +68,23 @@ export function CycleProgressStrip({
   const progressPct = Math.round((elapsedDays / safeTotal) * 100);
 
   return (
-    <div className="mt-3 space-y-1.5">
-      <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums text-[var(--fg-muted)]">
-        <span className="inline-flex items-center gap-1">
-          <CalendarClock className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
-          Ciclo: {formatIsoDateBr(cycleStartDate)} → {formatIsoDateBr(nextPayDate)}
+    <div className="mt-4 space-y-2">
+      <div className="flex items-center justify-between gap-2 text-[12px] font-normal tabular-nums text-[var(--fg-muted)]">
+        <span>
+          {formatIsoDateBr(cycleStartDate)} → {formatIsoDateBr(nextPayDate)}
         </span>
-        <span className="font-semibold text-[var(--fg)]">
+        <span className="font-medium text-[var(--fg)]">
           Faltam {remainingDays} {remainingDays === 1 ? "dia" : "dias"}
         </span>
       </div>
       <AnimatedProgressBar
         percent={Math.max(4, progressPct)}
-        trackClassName="h-1.5"
+        trackClassName="h-1.5 bg-[var(--active-surface)]"
+        fillClassName="bg-[var(--accent)]"
         ariaLabel="Tempo decorrido no ciclo até o próximo pagamento"
       />
       {pendingBillsInCycleCount > 0 && (
-        <p className="text-[11px] tabular-nums text-[var(--fg-muted)]">
+        <p className="text-[12px] font-normal tabular-nums text-[var(--fg-muted)]">
           Já desconta {pendingBillsInCycleCount}{" "}
           {pendingBillsInCycleCount === 1 ? "conta pendente" : "contas pendentes"} (
           {formatMoney(pendingBillsInCycleCents)}) até o próximo pagamento.
@@ -97,9 +96,11 @@ export function CycleProgressStrip({
 
 export function UpcomingBillsCard({
   bills,
+  totalPendingCount,
   todayIso,
 }: {
   bills: UpcomingBillItem[];
+  totalPendingCount?: number;
   todayIso: string;
 }) {
   const { formatMoney } = usePrivacy();
@@ -110,13 +111,18 @@ export function UpcomingBillsCard({
   const [isPending, startTransition] = useTransition();
 
   const visibleBills = bills.filter((b) => !paidIds[b.id]);
+  const paidCountDelta = Object.values(paidIds).filter(Boolean).length;
+  const effectiveTotal = Math.max(
+    visibleBills.length,
+    (totalPendingCount ?? bills.length) - paidCountDelta,
+  );
 
   function handleMarkPaid(bill: UpcomingBillItem) {
     setJustCheckedId(bill.id);
     window.setTimeout(() => {
       setPaidIds((prev) => ({ ...prev, [bill.id]: true }));
       setJustCheckedId(null);
-    }, reducedMotion ? 0 : 180);
+    }, reducedMotion ? 0 : 280);
     setLastMarked(bill);
     startTransition(async () => {
       const res = await toggleTransactionStatusAction(bill.id, "paid");
@@ -155,7 +161,7 @@ export function UpcomingBillsCard({
               type="button"
               disabled={isPending}
               onClick={handleUndo}
-              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[var(--surface)] px-2.5 py-1 text-[11px] font-bold text-[var(--fg)] shadow-xs hover:bg-[var(--surface-muted)]"
+              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--surface)] px-3 py-1 text-[12px] font-medium text-[var(--fg)] hover:bg-[var(--surface-muted)]"
             >
               <RotateCcw className="h-3 w-3" aria-hidden="true" />
               Desfazer
@@ -166,26 +172,26 @@ export function UpcomingBillsCard({
 
       <section
         aria-label="Próximas contas a pagar"
-        className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-xs sm:p-5"
+        className="mb-list-card p-4 sm:p-5"
       >
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-bold text-[var(--fg)]">
+          <h2 className="text-[15px] font-medium text-[var(--fg)]">
             Próximas contas
           </h2>
           <Link
             href="/lancamentos"
-            className="text-xs font-semibold text-[var(--accent)] hover:underline"
+            className="text-[12px] font-medium text-[var(--accent)] hover:underline"
           >
-            Ver todas
+            Ver todas ({effectiveTotal})
           </Link>
         </div>
 
         {visibleBills.length === 0 ? (
-          <p className="anim-fade mt-3 text-xs text-[var(--fg-muted)]">
+          <p className="anim-fade mt-3 text-[12px] font-normal text-[var(--fg-muted)]">
             Tudo em dia nas próximas contas!
           </p>
         ) : (
-          <ul className="mt-3 divide-y divide-[var(--border)]">
+          <ul className="mt-3 divide-y-[0.5px] divide-[var(--border)]">
             <AnimatePresence initial={false}>
               {visibleBills.map((bill) => {
                 const isOverdue = bill.date < todayIso;
@@ -196,7 +202,7 @@ export function UpcomingBillsCard({
                     key={bill.id}
                     layout={reducedMotion ? false : "position"}
                     initial={reducedMotion ? false : { opacity: 0, y: -6 }}
-                    animate={{ opacity: 1, y: 0 }}
+                    animate={{ opacity: isChecking ? 0.45 : 1, y: 0 }}
                     exit={
                       reducedMotion
                         ? { opacity: 0, transition: { duration: 0.01 } }
@@ -210,15 +216,13 @@ export function UpcomingBillsCard({
                           }
                     }
                     transition={{ duration: DURATION.base, ease: EASE_ENTER }}
-                    className={`flex items-center justify-between gap-2.5 py-2.5 first:pt-0 last:pb-0 transition-colors ${
-                      isChecking ? "rounded-xl bg-emerald-500/10 px-2" : ""
-                    }`}
+                    className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0 transition-opacity"
                   >
-                    <div className="flex min-w-0 items-center gap-2.5">
+                    <div className="flex min-w-0 items-center gap-3">
                       <span
-                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl"
+                        className="inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[12px]"
                         style={{
-                          backgroundColor: `${bill.categoryColor}1A`,
+                          backgroundColor: `${bill.categoryColor}29`,
                           color: bill.categoryColor,
                         }}
                         aria-hidden="true"
@@ -226,20 +230,24 @@ export function UpcomingBillsCard({
                         <CategoryIcon
                           icon={bill.categoryIcon}
                           name={bill.categoryName}
-                          className="h-4 w-4"
+                          className="h-[18px] w-[18px]"
                         />
                       </span>
                       <div className="min-w-0">
-                        <p className="truncate text-xs font-bold text-[var(--fg)] sm:text-sm">
+                        <p
+                          className={`truncate text-[14px] font-medium text-[var(--fg)] ${
+                            isChecking ? "line-through" : ""
+                          }`}
+                        >
                           {bill.description}
                         </p>
-                        <p className="text-[11px] tabular-nums text-[var(--fg-muted)]">
+                        <p className="mt-0.5 truncate text-[12px] font-normal tabular-nums text-[var(--fg-muted)]">
                           <span
                             className={
                               isOverdue
-                                ? "font-semibold text-[var(--danger)]"
+                                ? "font-medium text-[var(--danger)]"
                                 : isToday
-                                  ? "font-semibold text-amber-600 dark:text-amber-400"
+                                  ? "font-medium text-amber-400"
                                   : ""
                             }
                           >
@@ -255,8 +263,8 @@ export function UpcomingBillsCard({
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-2">
-                      <span className="text-xs font-bold tabular-nums text-[var(--danger)] sm:text-sm">
+                    <div className="flex shrink-0 items-center gap-2.5">
+                      <span className="text-[14px] font-medium tabular-nums text-[var(--danger)]">
                         {formatMoney(bill.amountCents, { prefix: "-" })}
                       </span>
                       <button
@@ -265,14 +273,17 @@ export function UpcomingBillsCard({
                         onClick={() => handleMarkPaid(bill)}
                         title="Marcar como paga"
                         aria-label={`Marcar ${bill.description} como paga`}
-                        className={`inline-flex min-h-8 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold transition-colors ${
+                        className={`inline-flex h-8 w-8 items-center justify-center rounded-full transition-colors ${
                           isChecking
-                            ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                            : "border-[var(--border)] bg-[var(--bg)] text-[var(--fg)] hover:border-emerald-500/60 hover:bg-emerald-500/10 hover:text-emerald-700 dark:hover:text-emerald-300"
+                            ? "text-[var(--success)]"
+                            : "text-[var(--fg-muted)] hover:text-[var(--success)]"
                         }`}
                       >
-                        <AnimatedCheckIcon checked={isChecking} size={14} />
-                        <span className="hidden sm:inline">Pagar</span>
+                        {isChecking ? (
+                          <AnimatedCheckIcon checked size={18} />
+                        ) : (
+                          <Circle className="h-[18px] w-[18px]" strokeWidth={1.6} aria-hidden="true" />
+                        )}
                       </button>
                     </div>
                   </motion.li>
@@ -347,9 +358,8 @@ export function CanIBuyButton({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-xs font-semibold text-[var(--fg)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+        className="btn-step inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border-[0.5px] border-[var(--accent)]/35 bg-[var(--active-surface)] px-3.5 py-2 text-[12px] font-medium text-[var(--accent)] hover:border-[var(--accent)]/60"
       >
-        <HelpCircle className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
         Posso comprar?
       </button>
 
@@ -359,11 +369,11 @@ export function CanIBuyButton({
         ariaLabelledBy="can-i-buy-title"
         maxWidthClass="max-w-md"
       >
-        <div className="shrink-0 border-b border-[var(--border)] px-5 pb-3.5 pt-3 sm:px-6 sm:pt-5">
+        <div className="shrink-0 border-b-[0.5px] border-[var(--border)] px-5 pb-3.5 pt-3 sm:px-6 sm:pt-5">
           <div className="flex items-center justify-between gap-2">
             <h2
               id="can-i-buy-title"
-              className="inline-flex items-center gap-2 text-base font-bold text-[var(--fg)]"
+              className="inline-flex items-center gap-2 text-[16px] font-medium text-[var(--fg)]"
             >
               <Sparkles className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
               Posso comprar?
@@ -372,12 +382,12 @@ export function CanIBuyButton({
               type="button"
               aria-label="Fechar"
               onClick={() => setOpen(false)}
-              className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
+              className="rounded-full p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
             >
               <X className="h-5 w-5" aria-hidden="true" />
             </button>
           </div>
-          <p className="mt-1 text-xs text-[var(--fg-muted)]">
+          <p className="mt-1 text-[12px] font-normal text-[var(--fg-muted)]">
             Simule na hora o impacto no seu ciclo atual e nos próximos meses
             sem salvar nada.
           </p>
@@ -395,7 +405,7 @@ export function CanIBuyButton({
           />
 
           <div className="space-y-1.5">
-            <span className="block text-xs font-semibold text-[var(--fg)]">
+            <span className="block text-[12px] font-medium text-[var(--fg)]">
               Parcelamento
             </span>
             <div className="flex flex-wrap gap-1.5">
@@ -404,10 +414,10 @@ export function CanIBuyButton({
                   key={n}
                   type="button"
                   onClick={() => setInstallments(n)}
-                  className={`min-h-8 rounded-lg px-3 text-xs font-semibold transition-colors ${
+                  className={`min-h-8 rounded-full px-3 text-[12px] font-medium transition-colors ${
                     installments === n
-                      ? "bg-[var(--accent)] text-[var(--accent-fg)]"
-                      : "border border-[var(--border)] bg-[var(--bg)] text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                      ? "bg-[var(--active-surface)] text-[var(--accent)] border-[0.5px] border-[var(--accent)]/40"
+                      : "border-[0.5px] border-[var(--border)] bg-[var(--bg)] text-[var(--fg-muted)] hover:text-[var(--fg)]"
                   }`}
                 >
                   {n === 1 ? "À vista" : `${n}x`}
@@ -419,15 +429,15 @@ export function CanIBuyButton({
           <CollapsibleSection open={Boolean(evaluation)}>
             {evaluation && (
               <div
-                className={`rounded-2xl border p-4 text-xs ${
+                className={`rounded-[20px] border-[0.5px] p-4 text-[12px] ${
                   evaluation.verdict === "safe"
-                    ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200"
+                    ? "border-[var(--success)]/35 bg-[var(--success)]/10 text-[var(--success)]"
                     : evaluation.verdict === "caution"
-                      ? "border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-200"
-                      : "border-red-500/35 bg-red-500/10 text-red-800 dark:text-red-200"
+                      ? "border-amber-400/35 bg-amber-400/10 text-amber-300"
+                      : "border-[var(--danger)]/35 bg-[var(--danger)]/10 text-[var(--danger)]"
                 }`}
               >
-                <div className="flex items-center gap-2 text-sm font-bold">
+                <div className="flex items-center gap-2 text-[14px] font-medium">
                   {evaluation.verdict === "safe" ? (
                     <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
                   ) : evaluation.verdict === "caution" ? (
@@ -437,21 +447,21 @@ export function CanIBuyButton({
                   )}
                   <span>{evaluation.headline}</span>
                 </div>
-                <p className="mt-1.5 leading-relaxed opacity-90">
+                <p className="mt-1.5 leading-relaxed text-[var(--fg)]/85">
                   {evaluation.explanation}
                 </p>
-                <div className="mt-3 grid grid-cols-2 gap-2 border-t border-current/15 pt-2.5 tabular-nums">
+                <div className="mt-3 grid grid-cols-2 gap-2 border-t-[0.5px] border-current/15 pt-2.5 tabular-nums">
                   <div>
-                    <p className="text-[10px] opacity-80">
+                    <p className="text-[12px] text-[var(--fg-muted)]">
                       {installments === 1 ? "Valor" : `Parcela (${installments}x)`}
                     </p>
-                    <p className="font-bold">
+                    <p className="text-[14px] font-medium text-[var(--fg)]">
                       {formatMoney(evaluation.installmentAmountCents)}
                     </p>
                   </div>
                   <div>
-                    <p className="text-[10px] opacity-80">Novo disponível/dia</p>
-                    <p className="font-bold">
+                    <p className="text-[12px] text-[var(--fg-muted)]">Novo disponível/dia</p>
+                    <p className="text-[14px] font-medium text-[var(--fg)]">
                       {formatMoney(evaluation.newAvailablePerDayCents)}
                     </p>
                   </div>
@@ -461,7 +471,7 @@ export function CanIBuyButton({
           </CollapsibleSection>
         </div>
 
-        <div className="flex shrink-0 justify-end gap-2 border-t border-[var(--border)] px-5 py-3.5 sm:px-6">
+        <div className="flex shrink-0 justify-end gap-2 border-t-[0.5px] border-[var(--border)] px-5 py-3.5 sm:px-6">
           <Button
             type="button"
             variant="outline"

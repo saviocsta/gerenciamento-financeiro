@@ -81,7 +81,7 @@ export function PlanSwitcher({
         aria-expanded={open}
         aria-label="Trocar planejamento ativo"
         onClick={() => setOpen((prev) => !prev)}
-        className={`inline-flex min-h-10 items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg)]/80 px-2.5 py-1.5 text-left text-xs font-semibold text-[var(--fg)] transition-all hover:border-[var(--accent)]/60 hover:bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] sm:text-sm ${
+        className={`inline-flex min-h-10 items-center gap-2 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-left text-[14px] font-medium text-[var(--fg)] transition-all hover:border-[var(--border-strong)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2 ${
           fullWidth ? "w-full" : "max-w-[165px] sm:max-w-[220px]"
         }`}
       >
@@ -106,7 +106,7 @@ export function PlanSwitcher({
           />
         ) : (
           <ChevronDown
-            className={`ml-auto h-3.5 w-3.5 shrink-0 text-[var(--fg-muted)] transition-transform duration-150 ${
+            className={`ml-auto h-4 w-4 shrink-0 text-[var(--fg-muted)] transition-transform duration-150 ${
               open ? "rotate-180" : ""
             }`}
             aria-hidden="true"
@@ -118,16 +118,16 @@ export function PlanSwitcher({
         open={open}
         role="listbox"
         ariaLabel="Lista de planejamentos ativos"
-        className={`absolute z-50 mt-2 w-72 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/98 p-2 shadow-xl shadow-black/15 backdrop-blur-xl dark:shadow-black/45 ${
-          fullWidth ? "left-0" : "right-0 sm:left-0 sm:right-auto"
+        className={`glass-panel absolute z-50 mt-2 w-full min-w-[240px] rounded-[20px] p-2 shadow-xl shadow-black/35 ${
+          fullWidth ? "left-0" : "right-0 sm:left-0 sm:right-auto sm:w-72"
         }`}
       >
-        <p className="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
+        <p className="px-2.5 py-1.5 text-[12px] font-normal text-[var(--fg-muted)]">
           Trocar planejamento
         </p>
 
         {activePlans.length === 0 ? (
-          <p className="px-2.5 py-3 text-xs text-[var(--fg-muted)]">
+          <p className="px-2.5 py-3 text-[12px] text-[var(--fg-muted)]">
             Nenhum planejamento ativo ainda. Crie o primeiro para começar.
           </p>
         ) : (
@@ -142,10 +142,10 @@ export function PlanSwitcher({
                     aria-selected={isSelected}
                     disabled={isPending}
                     onClick={() => handleSelect(plan.id)}
-                    className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors ${
+                    className={`flex w-full items-center gap-2.5 rounded-full px-3 py-2 text-left transition-colors ${
                       isSelected
-                        ? "bg-[var(--surface-muted)] text-[var(--fg)]"
-                        : "hover:bg-[var(--surface-muted)]/70 text-[var(--fg)]"
+                        ? "bg-[var(--active-surface)] text-[var(--accent)]"
+                        : "text-[var(--fg)] hover:bg-[var(--surface-muted)]"
                     }`}
                   >
                     <PlanBadge
@@ -154,10 +154,10 @@ export function PlanSwitcher({
                       size="sm"
                     />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold">
+                      <p className="truncate text-[14px] font-medium">
                         {plan.name}
                       </p>
-                      <p className="text-[11px] tabular-nums text-[var(--fg-muted)]">
+                      <p className="text-[12px] font-normal tabular-nums text-[var(--fg-muted)]">
                         Saldo inicial: {formatMoney(plan.initial_balance_cents)}
                       </p>
                     </div>
@@ -174,11 +174,11 @@ export function PlanSwitcher({
           </ul>
         )}
 
-        <div className="mt-2 space-y-1 border-t border-[var(--border)] pt-2">
+        <div className="mt-2 space-y-1 border-t-[0.5px] border-[var(--border)] pt-2">
           <Link
             href="/planejamentos?novo=1"
             onClick={() => setOpen(false)}
-            className="flex min-h-9 items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--surface-muted)]"
+            className="flex min-h-9 items-center gap-2 rounded-full px-3 py-1.5 text-[12px] font-medium text-[var(--accent)] hover:bg-[var(--surface-muted)]"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             Novo planejamento
@@ -186,16 +186,16 @@ export function PlanSwitcher({
           <Link
             href="/planejamentos"
             onClick={() => setOpen(false)}
-            className="flex min-h-9 items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs font-medium text-[var(--fg)] hover:bg-[var(--surface-muted)]"
+            className="flex min-h-9 items-center gap-2 rounded-full px-3 py-1.5 text-[12px] font-normal text-[var(--fg)] hover:bg-[var(--surface-muted)]"
           >
             <FolderKanban className="h-3.5 w-3.5 text-[var(--fg-muted)]" aria-hidden="true" />
-            Gerenciar todos os planejamentos
+            Gerenciar planejamentos
           </Link>
           {activePlans.length >= 2 && (
             <Link
               href="/planejamentos/comparar"
               onClick={() => setOpen(false)}
-              className="flex min-h-9 items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs font-medium text-[var(--fg)] hover:bg-[var(--surface-muted)]"
+              className="flex min-h-9 items-center gap-2 rounded-full px-3 py-1.5 text-[12px] font-normal text-[var(--fg)] hover:bg-[var(--surface-muted)]"
             >
               <Columns2 className="h-3.5 w-3.5 text-[var(--fg-muted)]" aria-hidden="true" />
               Comparar dois lado a lado

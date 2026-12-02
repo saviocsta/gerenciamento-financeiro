@@ -2,16 +2,19 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  AlertTriangle,
   ArrowLeft,
   Banknote,
+  Check,
   CheckCircle2,
   CheckSquare,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Circle,
   CopyPlus,
   CreditCard,
   ListChecks,
+  MoreHorizontal,
   Pencil,
   Plus,
   Redo2,
@@ -35,15 +38,14 @@ import {
   useTransition,
 } from "react";
 import { CardsCarousel } from "@/components/cards/cards-carousel";
-import { PageHeader } from "@/components/layout/page-header";
 import { useAppReducedMotion } from "@/components/motion/motion-provider";
 import {
   AnimatedCheckIcon,
   AnimatedSwitch,
-  AnimatedTabBar,
   CollapsibleSection,
   DirectionalSlide,
   FloatingToast,
+  MotionPopover,
   MotionSheet,
 } from "@/components/motion/primitives";
 import { MoneyValue, usePrivacy } from "@/components/privacy/privacy-provider";
@@ -54,16 +56,22 @@ import {
   PAYMENT_METHOD_OPTIONS,
   type FormPaymentMethod,
 } from "@/lib/finance/accounts";
-import { CategoryBadge, CategoryIcon } from "@/lib/finance/category-icons";
+import { CategoryIcon } from "@/lib/finance/category-icons";
 import {
+  computeCardStatementSummary,
   computeStatementMonth,
   formatStatementMonthPt,
   isCardSubscriptionTx,
   isIncludedInManualStatementTx,
   isManualCardStatementTx,
   isPixCreditTx,
+  pickBestCardForToday,
   stripCardMetaTags,
 } from "@/lib/finance/credit-cards";
+import {
+  getCardInitials,
+  resolveBankSurfaceColor,
+} from "@/lib/finance/bank-visuals";
 import {
   addYearMonths,
   calculatePreviousMonthsCarryoverCents,
@@ -100,7 +108,7 @@ import { Input } from "@/components/ui/input";
 import { MonthPicker } from "@/components/ui/month-picker";
 import { formatIsoDateBr } from "@/lib/finance/dates";
 import { sumCents } from "@/lib/finance/money";
-import { DURATION, EASE_ENTER, EASE_EXIT } from "@/lib/motion";
+import { DURATION, EASE_ENTER, EASE_EXIT, SPRING_PILL } from "@/lib/motion";
 import {
   countActiveTransactionFilters,
   getPeriodBalanceLabel,
@@ -124,6 +132,7 @@ interface TransactionsManagerProps {
   initialMonth?: string;
   initialCategoryId?: string;
   openNewOnMount?: boolean;
+  openTrashOnMount?: boolean;
   categories: CategoryRow[];
   accounts?: AccountRow[];
   creditCards: CreditCardRow[];
@@ -151,6 +160,7 @@ export function TransactionsManager({
   initialMonth,
   initialCategoryId,
   openNewOnMount = false,
+  openTrashOnMount = false,
   categories,
   accounts = [],
   creditCards,
@@ -165,7 +175,9 @@ export function TransactionsManager({
 }: TransactionsManagerProps) {
   const { formatMoney } = usePrivacy();
   const reducedMotion = useAppReducedMotion();
-  const [view, setView] = useState<"active" | "trash">("active");
+  const [view, setView] = useState<"active" | "trash">(
+    openTrashOnMount ? "trash" : "active",
+  );
   const [monthFilter, setMonthFilter] = useState<string>(
     initialMonth ?? todayIso.slice(0, 7),
   );
@@ -223,6 +235,9 @@ export function TransactionsManager({
   const [isRecurring, setIsRecurring] = useState(false);
   const [recurrenceOccurrencesInput, setRecurrenceOccurrencesInput] = useState("12");
   const [isCltPayrollLoan, setIsCltPayrollLoan] = useState(false);
+  const [modalIsMandatory, setModalIsMandatory] = useState(false);
+  const [modalNotes, setModalNotes] = useState("");
+  const [showNotesField, setShowNotesField] = useState(false);
   const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
   const [showFiltersSheet, setShowFiltersSheet] = useState(false);
   const [showIncomeSheet, setShowIncomeSheet] = useState(false);
@@ -268,6 +283,65 @@ export function TransactionsManager({
 
   const isCardPaymentSelected =
     txType === "expense" && isCreditCardPaymentMethod(modalPaymentMethod);
+
+  const modalCardSelectorMeta = useMemo(() => {
+    if (creditCards.length === 0) {
+      return { bestCardId: null as string | null, usagePctByCardId: new Map<string, number>() };
+    }
+    const txInputs = transactions.map((t) => ({
+      id: t.id,
+      creditCardId: t.credit_card_id,
+      statementMonth: t.statement_month,
+      type: t.type,
+      amountCents: t.amount_cents,
+      date: t.date,
+      status: t.status,
+      statementPaymentId: t.statement_payment_id,
+      notes: t.notes,
+    }));
+    const stmtInputs = creditCardStatements.map((s) => ({
+      id: s.id,
+      creditCardId: s.credit_card_id,
+      statementMonth: s.statement_month,
+      status: s.status,
+      paidAmountCents: s.paid_amount_cents,
+      paidAt: s.paid_at,
+      paidAccountId: s.paid_account_id,
+    }));
+    const cardInputs = creditCards.map((c) => ({
+      id: c.id,
+      name: c.name,
+      color: c.color,
+      limitCents: c.limit_cents,
+      personalLimitCents: c.personal_limit_cents,
+      closingDay: c.closing_day,
+      dueDay: c.due_day,
+      last4: c.last4,
+      isActive: c.is_active,
+    }));
+
+    const best = pickBestCardForToday({
+      cards: cardInputs.filter((c) => c.isActive !== false),
+      transactions: txInputs,
+      statements: stmtInputs,
+      referenceDateIso: todayIso,
+    });
+
+    const refYm = todayIso.slice(0, 7);
+    const usagePctByCardId = new Map<string, number>();
+    for (const c of cardInputs) {
+      const summary = computeCardStatementSummary(c, refYm, txInputs, {
+        referenceDateIso: todayIso,
+        statements: stmtInputs,
+      });
+      usagePctByCardId.set(c.id, summary.limitUsagePct);
+    }
+
+    return {
+      bestCardId: best?.card.id ?? null,
+      usagePctByCardId,
+    };
+  }, [creditCards, transactions, creditCardStatements, todayIso]);
 
   const predictedStatementMonth = useMemo(() => {
     if (!isCardPaymentSelected || !selectedModalCard) return null;
@@ -357,12 +431,16 @@ export function TransactionsManager({
     setEditSeriesScope("single");
     setIsCltPayrollLoan(false);
     setIsRecurring(false);
+    setModalIsMandatory(false);
+    setModalNotes("");
+    setShowNotesField(false);
     setShowModal(true);
   }
 
   function openEditTransactionModal(tx: TransactionRow) {
     const pm = resolveInitialPaymentMethod(tx);
     const usesCard = tx.type === "expense" && isCreditCardPaymentMethod(pm);
+    const cleanNotes = stripCardMetaTags(tx.notes);
     setEditingTx(tx);
     setRepeatingTx(null);
     setTxType(tx.type);
@@ -380,12 +458,16 @@ export function TransactionsManager({
     setEditSeriesScope("single");
     setIsCltPayrollLoan(Boolean(tx.is_clt_payroll_loan));
     setIsRecurring(false);
+    setModalIsMandatory(Boolean(tx.is_mandatory));
+    setModalNotes(cleanNotes);
+    setShowNotesField(Boolean(cleanNotes));
     setShowModal(true);
   }
 
   function openRepeatTransactionModal(tx: TransactionRow) {
     const pm = resolveInitialPaymentMethod(tx);
     const usesCard = tx.type === "expense" && isCreditCardPaymentMethod(pm);
+    const cleanNotes = stripCardMetaTags(tx.notes);
     setEditingTx(null);
     setRepeatingTx(tx);
     setTxType(tx.type);
@@ -403,6 +485,9 @@ export function TransactionsManager({
     setEditSeriesScope("single");
     setIsCltPayrollLoan(Boolean(tx.is_clt_payroll_loan));
     setIsRecurring(false);
+    setModalIsMandatory(Boolean(tx.is_mandatory));
+    setModalNotes(cleanNotes);
+    setShowNotesField(Boolean(cleanNotes));
     setShowModal(true);
   }
 
@@ -436,7 +521,7 @@ export function TransactionsManager({
     }
   }
 
-  const [, saveAction, isSaving] = useActionState<
+  const [saveState, saveAction, isSaving] = useActionState<
     ActionResult | null,
     FormData
   >(async (prev, fd) => {
@@ -901,6 +986,9 @@ export function TransactionsManager({
       );
       form?.requestSubmit();
     };
+    const onToggleTrash = () => {
+      setView((prev) => (prev === "trash" ? "active" : "trash"));
+    };
 
     window.addEventListener("meubolso:prev-month", onPrevMonth);
     window.addEventListener("meubolso:next-month", onNextMonth);
@@ -918,6 +1006,7 @@ export function TransactionsManager({
     window.addEventListener("meubolso:undo", onUndo);
     window.addEventListener("meubolso:redo", onRedo);
     window.addEventListener("meubolso:save", onSave);
+    window.addEventListener("meubolso:toggle-trash", onToggleTrash);
 
     return () => {
       window.removeEventListener("meubolso:prev-month", onPrevMonth);
@@ -936,73 +1025,100 @@ export function TransactionsManager({
       window.removeEventListener("meubolso:undo", onUndo);
       window.removeEventListener("meubolso:redo", onRedo);
       window.removeEventListener("meubolso:save", onSave);
+      window.removeEventListener("meubolso:toggle-trash", onToggleTrash);
     };
   });
 
+  const [desktopMoreOpen, setDesktopMoreOpen] = useState(false);
+
   return (
-    <div className="space-y-4 sm:space-y-5">
-      <PageHeader
-        title="Gastos e Entradas"
-        actions={
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={isMutating || !canUndo}
-              onClick={() => runAction(() => undoLastTransactionAction(planId))}
-              className="min-h-10 px-2.5 text-xs sm:px-3"
-              title="Desfazer última alteração"
-              aria-label="Desfazer última alteração"
-            >
-              <Undo2 className="h-4 w-4" aria-hidden="true" />
-              <span className="hidden sm:inline">Desfazer</span>
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={isMutating || !canRedo}
-              onClick={() => runAction(() => redoLastTransactionAction(planId))}
-              className="min-h-10 px-2.5 text-xs sm:px-3"
-              title="Refazer alteração"
-              aria-label="Refazer alteração"
-            >
-              <Redo2 className="h-4 w-4" aria-hidden="true" />
-              <span className="hidden sm:inline">Refazer</span>
-            </Button>
+    <div className="space-y-4">
+      {/* Topo compacto somente no desktop (no mobile já está no cabeçalho global com "⋯") */}
+      <div className="hidden items-center justify-between gap-3 lg:flex">
+        <h1 className="text-[16px] font-medium text-[var(--fg)]">
+          Gastos e Entradas
+        </h1>
+
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setDesktopMoreOpen((prev) => !prev)}
+            aria-label="Mais ações"
+            aria-haspopup="menu"
+            aria-expanded={desktopMoreOpen}
+            className={`inline-flex h-9 w-9 items-center justify-center rounded-full border-[0.5px] transition-colors ${
+              desktopMoreOpen
+                ? "border-[var(--accent)]/45 bg-[var(--active-surface)] text-[var(--accent)]"
+                : "border-[var(--border)] bg-[var(--surface)] text-[var(--fg)] hover:border-[var(--border-strong)]"
+            }`}
+          >
+            <MoreHorizontal className="h-[18px] w-[18px]" aria-hidden="true" />
+          </button>
+
+          {desktopMoreOpen && (
+            <div
+              className="fixed inset-0 z-20"
+              aria-hidden="true"
+              onClick={() => setDesktopMoreOpen(false)}
+            />
+          )}
+
+          <MotionPopover
+            open={desktopMoreOpen}
+            role="menu"
+            ariaLabel="Ações de Gastos"
+            origin="top"
+            className="glass-panel absolute right-0 top-11 z-30 w-48 rounded-[20px] p-1.5 shadow-xl"
+          >
             <button
               type="button"
-              onClick={() =>
-                setView((prev) => (prev === "trash" ? "active" : "trash"))
-              }
-              aria-label={
-                view === "trash"
-                  ? "Voltar aos lançamentos"
-                  : `Abrir lixeira (${trashedTransactions.length})`
-              }
-              aria-pressed={view === "trash"}
-              title={
-                view === "trash"
-                  ? "Voltar aos lançamentos"
-                  : `Lixeira (${trashedTransactions.length})`
-              }
-              className={`relative inline-flex h-10 w-10 items-center justify-center rounded-xl border transition-colors ${
-                view === "trash"
-                  ? "border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]"
-                  : "border-[var(--border)] bg-[var(--surface)] text-[var(--fg-muted)] hover:border-[var(--fg-muted)] hover:text-[var(--fg)]"
-              }`}
+              role="menuitem"
+              disabled={isMutating || !canUndo}
+              onClick={() => {
+                setDesktopMoreOpen(false);
+                runAction(() => undoLastTransactionAction(planId));
+              }}
+              className="flex min-h-10 w-full items-center gap-2.5 rounded-full px-3 py-2 text-left text-[14px] font-normal text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)] disabled:opacity-45"
             >
-              <Trash2 className="h-4 w-4" aria-hidden="true" />
+              <Undo2 className="h-4 w-4 text-[var(--fg-muted)]" aria-hidden="true" />
+              <span>Desfazer</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              disabled={isMutating || !canRedo}
+              onClick={() => {
+                setDesktopMoreOpen(false);
+                runAction(() => redoLastTransactionAction(planId));
+              }}
+              className="flex min-h-10 w-full items-center gap-2.5 rounded-full px-3 py-2 text-left text-[14px] font-normal text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)] disabled:opacity-45"
+            >
+              <Redo2 className="h-4 w-4 text-[var(--fg-muted)]" aria-hidden="true" />
+              <span>Refazer</span>
+            </button>
+            <div className="my-1 border-t-[0.5px] border-[var(--border)]" />
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setDesktopMoreOpen(false);
+                setView((prev) => (prev === "trash" ? "active" : "trash"));
+              }}
+              className="flex min-h-10 w-full items-center justify-between gap-2.5 rounded-full px-3 py-2 text-left text-[14px] font-normal text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
+            >
+              <span className="inline-flex items-center gap-2.5">
+                <Trash2 className="h-4 w-4 text-[var(--fg-muted)]" aria-hidden="true" />
+                <span>{view === "trash" ? "Voltar à lista" : "Lixeira"}</span>
+              </span>
               {trashedTransactions.length > 0 && (
-                <span className="absolute -right-1 -top-1 inline-flex min-h-4 min-w-4 items-center justify-center rounded-full bg-[var(--danger)] px-1 text-[10px] font-bold leading-none text-white tabular-nums">
-                  {trashedTransactions.length > 99
-                    ? "99+"
-                    : trashedTransactions.length}
+                <span className="rounded-full bg-[var(--active-surface)] px-2 py-0.5 text-[12px] font-medium text-[var(--accent)] tabular-nums">
+                  {trashedTransactions.length}
                 </span>
               )}
             </button>
-          </div>
-        }
-      />
+          </MotionPopover>
+        </div>
+      </div>
 
       <FloatingToast
         message={feedback?.text ?? null}
@@ -1014,7 +1130,7 @@ export function TransactionsManager({
               type="button"
               disabled={isMutating}
               onClick={() => runAction(() => undoLastTransactionAction(planId))}
-              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[var(--surface)] px-2.5 py-1 text-[11px] font-bold text-[var(--fg)] shadow-xs hover:bg-[var(--surface-muted)]"
+              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--surface)] px-3 py-1 text-[12px] font-medium text-[var(--fg)] hover:bg-[var(--surface-muted)]"
             >
               <Undo2 className="h-3 w-3" aria-hidden="true" />
               Desfazer
@@ -1025,11 +1141,11 @@ export function TransactionsManager({
 
       {view === "active" ? (
         <>
-          {/* BARRA LIMPA: MÊS + BUSCA + BOTÃO FILTROS (N) */}
-          <section className="space-y-2.5">
-            <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
-              {/* Seletor de mês em linha única — tocar no mês abre Mês atual, Todos os meses e Somar mês anterior */}
-              <div className="flex w-full items-center justify-between gap-1 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1 shadow-xs lg:w-auto">
+          {/* SELETOR DE MÊS EM PÍLULA ÚNICA + BUSCA E FILTRO LADO A LADO */}
+          <section className="space-y-3">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              {/* Pílula única do mês */}
+              <div className="flex w-full items-center justify-between gap-1 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-1 lg:w-auto">
                 <button
                   type="button"
                   aria-label="Mês anterior"
@@ -1044,7 +1160,7 @@ export function TransactionsManager({
                       -1,
                     )
                   }
-                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
+                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--fg-muted)] transition-colors hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
                 >
                   <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -1059,11 +1175,12 @@ export function TransactionsManager({
                   clearLabel="Todos os meses"
                   allowClear={true}
                   hideTriggerClear={true}
+                  borderless={true}
                   size="sm"
                   className="min-w-0 flex-1 lg:min-w-[200px]"
                   footerExtra={
                     monthFilter ? (
-                      <div className="flex w-full items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-left text-xs font-medium text-[var(--fg)]">
+                      <div className="flex w-full items-center justify-between gap-2 rounded-full px-2 py-1.5 text-left text-[12px] font-medium text-[var(--fg)]">
                         <span>Somar mês anterior</span>
                         <AnimatedSwitch
                           checked={includePreviousBalance}
@@ -1091,17 +1208,17 @@ export function TransactionsManager({
                       1,
                     )
                   }
-                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
+                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--fg-muted)] transition-colors hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
                 >
                   <ChevronRight className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
 
-              {/* Busca + botão Filtros (N) na mesma linha */}
+              {/* Busca e filtro lado a lado */}
               <div className="flex flex-1 items-center gap-2 lg:max-w-md">
                 <div className="relative flex-1">
                   <Search
-                    className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-[var(--fg-muted)]"
+                    className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-[var(--fg-muted)]"
                     aria-hidden="true"
                   />
                   <input
@@ -1110,8 +1227,8 @@ export function TransactionsManager({
                     aria-label="Buscar lançamentos"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Buscar descrição ou nota..."
-                    className="min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] pl-10 pr-3 text-sm text-[var(--fg)] placeholder:text-[var(--fg-muted)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/20"
+                    placeholder="Buscar..."
+                    className="min-h-10 w-full rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] pl-10 pr-4 text-[14px] font-normal text-[var(--fg)] placeholder:text-[var(--fg-muted)] focus:border-[var(--accent)] focus:outline-none"
                   />
                 </div>
 
@@ -1120,10 +1237,10 @@ export function TransactionsManager({
                   onClick={() => setShowFiltersSheet(true)}
                   aria-haspopup="dialog"
                   aria-expanded={showFiltersSheet}
-                  className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition-colors ${
+                  className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border-[0.5px] px-4 text-[14px] font-medium transition-colors ${
                     activeFiltersCount > 0
-                      ? "border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--accent)]"
-                      : "border-[var(--border)] bg-[var(--surface)] text-[var(--fg)] hover:border-[var(--fg-muted)]"
+                      ? "border-[var(--accent)]/40 bg-[var(--active-surface)] text-[var(--accent)]"
+                      : "border-[var(--border)] bg-[var(--surface)] text-[var(--fg)] hover:border-[var(--border-strong)]"
                   }`}
                 >
                   <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
@@ -1137,12 +1254,12 @@ export function TransactionsManager({
 
             {/* Chips removíveis só quando houver filtros ativos */}
             {activeFiltersCount > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
                 {typeFilter !== "all" && (
                   <button
                     type="button"
                     onClick={() => setTypeFilter("all")}
-                    className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--fg)] hover:border-[var(--accent)]"
+                    className="inline-flex items-center gap-1.5 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[12px] font-medium text-[var(--fg)] hover:border-[var(--border-strong)]"
                   >
                     <span>
                       Tipo:{" "}
@@ -1159,7 +1276,7 @@ export function TransactionsManager({
                   <button
                     type="button"
                     onClick={() => setStatusFilter("all")}
-                    className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--fg)] hover:border-[var(--accent)]"
+                    className="inline-flex items-center gap-1.5 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[12px] font-medium text-[var(--fg)] hover:border-[var(--border-strong)]"
                   >
                     <span>
                       Status: {statusFilter === "paid" ? "Pagos" : "Pendentes"}
@@ -1171,7 +1288,7 @@ export function TransactionsManager({
                   <button
                     type="button"
                     onClick={() => setCategoryFilter("all")}
-                    className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--fg)] hover:border-[var(--accent)]"
+                    className="inline-flex items-center gap-1.5 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[12px] font-medium text-[var(--fg)] hover:border-[var(--border-strong)]"
                   >
                     <span>
                       {categoryMap.get(categoryFilter)?.name ?? "Categoria"}
@@ -1183,9 +1300,8 @@ export function TransactionsManager({
                   <button
                     type="button"
                     onClick={() => setMandatoryOnly(false)}
-                    className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/12 px-2.5 py-1 text-[11px] font-semibold text-amber-600 dark:text-amber-300"
+                    className="inline-flex items-center gap-1.5 rounded-full border-[0.5px] border-[var(--accent)]/40 bg-[var(--active-surface)] px-3 py-1 text-[12px] font-medium text-[var(--accent)]"
                   >
-                    <Star className="h-3 w-3 fill-current" aria-hidden="true" />
                     <span>Obrigatórios</span>
                     <X className="h-3 w-3" aria-hidden="true" />
                   </button>
@@ -1193,7 +1309,7 @@ export function TransactionsManager({
                 <button
                   type="button"
                   onClick={clearAllFilters}
-                  className="px-1.5 py-1 text-[11px] font-semibold text-[var(--accent)] hover:underline"
+                  className="px-2 py-1 text-[12px] font-medium text-[var(--accent)] hover:underline"
                 >
                   Limpar
                 </button>
@@ -1223,27 +1339,25 @@ export function TransactionsManager({
             slideKey={monthFilter || "all"}
             direction={monthDir}
             distance={18}
-            className="space-y-4 sm:space-y-5"
+            className="space-y-4"
           >
-          {/* CARD UNIFICADO DE RESUMO (SALDO GRANDE + ENTRADAS / SAÍDAS / GUARDADO) */}
+          {/* CARD UNIFICADO: "Saldo acumulado" em 28px + Entradas / Saídas / Guardado em uma linha */}
           <section
             aria-label="Resumo do período"
-            className={`rounded-2xl border bg-[var(--surface)] p-4 shadow-xs sm:p-5 ${
-              effectiveNetCents < 0
-                ? "border-rose-500/35"
-                : "border-[var(--border)]"
-            }`}
+            className="mb-card p-5"
           >
             <div className="flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <p className="text-xs font-medium text-[var(--fg-muted)]">
+              <div className="min-w-0">
+                <p className="text-[12px] font-normal text-[var(--fg-muted)]">
                   {balanceLabel}
                 </p>
                 <p
-                  className={`mt-1 text-2xl font-extrabold tracking-tight tabular-nums sm:text-3xl ${
+                  className={`mt-1 text-[28px] font-medium leading-[1.15] tracking-tight tabular-nums ${
                     effectiveNetCents < 0
                       ? "text-[var(--danger)]"
-                      : "text-[var(--fg)]"
+                      : effectiveNetCents > 0
+                        ? "text-[var(--success)]"
+                        : "text-[var(--fg)]"
                   }`}
                 >
                   <MoneyValue cents={effectiveNetCents} />
@@ -1255,62 +1369,58 @@ export function TransactionsManager({
                   type="button"
                   onClick={() => setIncludePreviousBalance(false)}
                   title="Toque para ver apenas o saldo isolado deste mês"
-                  className="inline-flex items-center gap-1 rounded-full border border-[var(--accent)]/40 bg-[var(--accent)]/12 px-2.5 py-1 text-[11px] font-semibold text-[var(--accent)]"
+                  className="inline-flex items-center gap-1 rounded-full border-[0.5px] border-[var(--accent)]/35 bg-[var(--active-surface)] px-3 py-1 text-[12px] font-medium text-[var(--accent)]"
                 >
-                  <span>+ saldo anterior</span>
+                  <span>+ mês anterior</span>
                   <X className="h-3 w-3" aria-hidden="true" />
                 </button>
               )}
             </div>
 
             {applyPreviousBalance ? (
-              <p className="mt-1 text-[11px] tabular-nums text-[var(--fg-muted)]">
+              <p className="mt-1.5 text-[12px] font-normal tabular-nums text-[var(--fg-muted)]">
                 Mês anterior: <MoneyValue cents={previousMonthCarryCents} /> · Este mês:{" "}
                 <MoneyValue cents={totals.net} />
               </p>
             ) : effectiveNetCents < 0 ? (
-              <p className="mt-1 text-[11px] font-medium text-[var(--danger)]">
-                Atenção: despesas acima das entradas
+              <p className="mt-1.5 text-[12px] font-normal text-[var(--danger)]">
+                Despesas acima das entradas neste período
               </p>
             ) : null}
 
-            <div className="mt-4 grid grid-cols-3 gap-2 border-t border-[var(--border)] pt-3.5 sm:gap-4">
+            <div className="mt-4 grid grid-cols-3 gap-2 border-t-[0.5px] border-[var(--border)] pt-4 sm:gap-4">
               <button
                 type="button"
                 onClick={() => setShowIncomeSheet(true)}
-                className="group -m-1.5 rounded-xl p-1.5 text-left transition-colors hover:bg-[var(--bg)]"
+                className="min-w-0 rounded-xl text-left transition-opacity hover:opacity-85"
               >
-                <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-[var(--fg-muted)] group-hover:text-[var(--fg)]">
+                <span className="block text-[12px] font-normal text-[var(--fg-muted)]">
                   Entradas
-                  <ChevronRight
-                    className="h-3.5 w-3.5 text-[var(--fg-muted)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--accent)]"
-                    aria-hidden="true"
-                  />
                 </span>
-                <span className="mt-0.5 block text-sm font-bold tabular-nums text-[var(--success)] sm:text-base">
+                <span className="mt-1 block truncate text-[14px] font-medium tabular-nums text-[var(--success)]">
                   <MoneyValue cents={totals.income} prefix="+" />
                 </span>
               </button>
 
-              <div className="border-l border-[var(--border)] pl-2.5 sm:pl-4">
-                <span className="block text-[11px] font-medium text-[var(--fg-muted)]">
+              <div className="min-w-0 border-l-[0.5px] border-[var(--border)] pl-3 sm:pl-4">
+                <span className="block text-[12px] font-normal text-[var(--fg-muted)]">
                   Saídas
                 </span>
-                <span className="mt-0.5 block text-sm font-bold tabular-nums text-[var(--danger)] sm:text-base">
+                <span className="mt-1 block truncate text-[14px] font-medium tabular-nums text-[var(--danger)]">
                   <MoneyValue cents={totals.expense} prefix="-" />
                 </span>
                 {totals.payrollLoanTotal > 0 && (
-                  <span className="mt-0.5 block text-[10px] tabular-nums text-[var(--fg-muted)]">
+                  <span className="mt-0.5 block text-[12px] font-normal tabular-nums text-[var(--fg-muted)]">
                     <MoneyValue cents={totals.payrollLoanTotal} prefix="+" /> folha
                   </span>
                 )}
               </div>
 
-              <div className="border-l border-[var(--border)] pl-2.5 sm:pl-4">
-                <span className="block text-[11px] font-medium text-[var(--fg-muted)]">
+              <div className="min-w-0 border-l-[0.5px] border-[var(--border)] pl-3 sm:pl-4">
+                <span className="block text-[12px] font-normal text-[var(--fg-muted)]">
                   Guardado
                 </span>
-                <span className="mt-0.5 block text-sm font-bold tabular-nums text-[var(--accent)] sm:text-base">
+                <span className="mt-1 block truncate text-[14px] font-medium tabular-nums text-[var(--accent)]">
                   <MoneyValue cents={totals.savings} />
                 </span>
               </div>
@@ -1410,8 +1520,8 @@ export function TransactionsManager({
               }
             />
           ) : (
-            <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg)] px-4 py-2.5 text-xs text-[var(--fg-muted)]">
+            <div className="mb-list-card overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b-[0.5px] border-[var(--border)] px-4 py-3 text-[12px] text-[var(--fg-muted)]">
                 {showCheckboxes ? (
                   <div className="flex items-center gap-3">
                     <label className="flex cursor-pointer items-center gap-2 font-medium text-[var(--fg)]">
@@ -1432,21 +1542,23 @@ export function TransactionsManager({
                         setSelectionMode(false);
                         setSelectedIds([]);
                       }}
-                      className="font-semibold text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                      className="font-medium text-[var(--fg-muted)] hover:text-[var(--fg)]"
                     >
                       Concluir
                     </button>
                   </div>
                 ) : (
                   <div className="flex items-center gap-2.5">
-                    <span className="font-medium">
-                      {filteredTransactions.length}{" "}
-                      {filteredTransactions.length === 1 ? "item" : "itens"}
+                    <span className="text-[15px] font-medium text-[var(--fg)]">
+                      Lançamentos
+                    </span>
+                    <span className="text-[12px] font-normal tabular-nums text-[var(--fg-muted)]">
+                      {filteredTransactions.length}
                     </span>
                     <button
                       type="button"
                       onClick={() => setSelectionMode(true)}
-                      className="hidden items-center gap-1 rounded-lg px-2 py-0.5 font-semibold text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)] sm:inline-flex"
+                      className="hidden items-center gap-1 rounded-full px-2.5 py-0.5 text-[12px] font-medium text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)] sm:inline-flex"
                     >
                       <CheckSquare className="h-3.5 w-3.5" aria-hidden="true" />
                       Selecionar
@@ -1455,20 +1567,17 @@ export function TransactionsManager({
                 )}
 
                 <div className="flex items-center gap-3">
-                  <span className="hidden md:inline text-[11px]">
-                    Segure no celular para selecionar · Deslize para pagar ou excluir
-                  </span>
                   <button
                     type="button"
                     onClick={toggleExpandAllGroups}
-                    className="font-semibold text-[var(--accent)] hover:underline"
+                    className="text-[12px] font-medium text-[var(--accent)] hover:underline"
                   >
-                    {allExpanded ? "Recolher todos" : "Abrir todos"}
+                    {allExpanded ? "Recolher" : "Detalhes"}
                   </button>
                 </div>
               </div>
 
-              <ul className="divide-y divide-[var(--border)]">
+              <ul className="divide-y-[0.5px] divide-[var(--border)]">
                 <AnimatePresence initial={false}>
                 {displayGroups.map((group) => {
                   const isOpen = Boolean(expandedKeys[group.key]);
@@ -1656,10 +1765,10 @@ export function TransactionsManager({
                       {!group.isGroup && activeSwipeDx !== 0 && (
                         <div
                           aria-hidden="true"
-                          className={`pointer-events-none absolute inset-0 flex items-center px-5 text-xs font-bold text-white ${
+                          className={`pointer-events-none absolute inset-0 flex items-center px-5 text-[12px] font-medium text-[#0B1020] ${
                             activeSwipeDx > 0
-                              ? "justify-start bg-emerald-600"
-                              : "justify-end bg-rose-600"
+                              ? "justify-start bg-[var(--success)]"
+                              : "justify-end bg-[var(--danger)]"
                           }`}
                         >
                           {activeSwipeDx > 0 ? (
@@ -1678,7 +1787,7 @@ export function TransactionsManager({
                         </div>
                       )}
 
-                      {/* CABEÇALHO COMPACTO DO GASTO/ENTRADA (CLIQUE ABRE PARA BAIXO) */}
+                      {/* LINHA LIMPA DO LANÇAMENTO: ícone 38px/r12, data + categoria, valor e ícone discreto de check */}
                       <div
                         onTouchStart={handleRowTouchStart}
                         onTouchMove={handleRowTouchMove}
@@ -1694,11 +1803,11 @@ export function TransactionsManager({
                               ? "none"
                               : "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)",
                         }}
-                        className={`relative z-10 flex items-center gap-2.5 bg-[var(--surface)] px-3.5 py-3 transition-colors hover:bg-[var(--bg)]/60 sm:px-4 ${
+                        className={`relative z-10 flex items-center gap-3 bg-[var(--surface)] px-4 py-3 transition-colors hover:bg-[var(--surface-muted)]/45 ${
                           groupAllSelected
-                            ? "bg-[var(--accent)]/8"
+                            ? "bg-[var(--active-surface)]/70"
                             : isRowFlash
-                              ? "bg-emerald-500/12"
+                              ? "bg-[var(--success)]/12"
                               : ""
                         }`}
                       >
@@ -1712,29 +1821,6 @@ export function TransactionsManager({
                           />
                         )}
 
-                        {!group.isGroup && (
-                          <button
-                            type="button"
-                            disabled={isMutating}
-                            onClick={() => triggerStatusToggle(primary.id)}
-                            aria-label={
-                              primary.status === "paid"
-                                ? `Marcar ${primary.description} como pendente`
-                                : `Marcar ${primary.description} como pago`
-                            }
-                            className={`shrink-0 transition-colors ${
-                              primary.status === "paid"
-                                ? "text-[var(--success)]"
-                                : "text-[var(--fg-muted)] hover:text-[var(--accent)]"
-                            }`}
-                          >
-                            <AnimatedCheckIcon
-                              checked={primary.status === "paid"}
-                              size={20}
-                            />
-                          </button>
-                        )}
-
                         <button
                           type="button"
                           aria-expanded={isOpen}
@@ -1745,100 +1831,128 @@ export function TransactionsManager({
                               toggleExpandGroup(group.key);
                             }
                           }}
-                          className="flex min-w-0 flex-1 items-center justify-between gap-2.5 text-left"
+                          className={`flex min-w-0 flex-1 items-center justify-between gap-3 text-left transition-opacity ${
+                            !group.isGroup && primary.status === "paid"
+                              ? "opacity-50"
+                              : ""
+                          }`}
                         >
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-1">
-                              <span className="truncate text-sm font-bold text-[var(--fg)]">
-                                {primary.description}
-                              </span>
-                              {primary.is_mandatory && (
-                                <Star
-                                  className="h-3 w-3 shrink-0 fill-amber-500 text-amber-500"
-                                  aria-label="Obrigatório"
-                                />
-                              )}
-                              {primary.is_clt_payroll_loan && (
-                                <span className="rounded-full bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-600 dark:text-sky-300">
-                                  Folha CLT
-                                </span>
-                              )}
-                              {group.isGroup ? (
-                                <span className="inline-flex items-center gap-0.5 rounded-full bg-[var(--accent)]/15 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-[var(--accent)]">
-                                  <Repeat className="h-2.5 w-2.5" aria-hidden="true" />
-                                  {group.paidCount}/{group.items.length}
-                                </span>
-                              ) : primary.installment_number && primary.installment_total ? (
-                                <span className="rounded-full bg-[var(--accent)]/15 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-[var(--accent)]">
-                                  {primary.installment_number}/{primary.installment_total}
-                                </span>
-                              ) : null}
-                            </div>
+                          <div className="flex min-w-0 items-center gap-3">
+                            <span
+                              className="inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[12px]"
+                              style={{
+                                backgroundColor: `${category?.color ?? "#8A93A6"}29`,
+                                color: category?.color ?? "#8A93A6",
+                              }}
+                              aria-hidden="true"
+                            >
+                              <CategoryIcon
+                                icon={category?.icon}
+                                name={category?.name ?? primary.description}
+                                className="h-[18px] w-[18px]"
+                              />
+                            </span>
 
-                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums text-[var(--fg-muted)]">
-                              <span>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className={`truncate text-[14px] font-medium text-[var(--fg)] ${
+                                    !group.isGroup && primary.status === "paid"
+                                      ? "line-through"
+                                      : ""
+                                  }`}
+                                >
+                                  {primary.description}
+                                </span>
+                                {primary.is_clt_payroll_loan && (
+                                  <span className="shrink-0 rounded-full bg-[var(--active-surface)] px-2 py-0.5 text-[11px] font-normal text-[var(--accent)]">
+                                    Folha
+                                  </span>
+                                )}
+                                {group.isGroup ? (
+                                  <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[var(--active-surface)] px-2 py-0.5 text-[11px] font-normal tabular-nums text-[var(--accent)]">
+                                    <Repeat className="h-2.5 w-2.5" aria-hidden="true" />
+                                    {group.paidCount}/{group.items.length}
+                                  </span>
+                                ) : primary.installment_number && primary.installment_total ? (
+                                  <span className="shrink-0 rounded-full bg-[var(--active-surface)] px-2 py-0.5 text-[11px] font-normal tabular-nums text-[var(--accent)]">
+                                    {primary.installment_number}/{primary.installment_total}
+                                  </span>
+                                ) : null}
+                              </div>
+
+                              <p className="mt-0.5 truncate text-[12px] font-normal tabular-nums text-[var(--fg-muted)]">
                                 {group.isGroup
                                   ? `${formatIsoDateBr(primary.date).slice(0, 5)}–${formatIsoDateBr(group.last.date).slice(0, 5)}`
                                   : formatIsoDateBr(primary.date).slice(0, 5)}
-                              </span>
-                              {category && (
-                                <CategoryBadge
-                                  name={category.name}
-                                  icon={category.icon}
-                                  color={category.color}
-                                  compact
-                                />
-                              )}
-                              {card && (
-                                <span className="truncate max-w-[90px] text-[10px] font-medium text-[var(--accent)]">
-                                  {card.name}
-                                </span>
-                              )}
+                                {" · "}
+                                {category?.name ?? "Sem categoria"}
+                                {card ? ` · ${card.name}` : ""}
+                              </p>
                             </div>
                           </div>
 
-                          <div className="flex shrink-0 items-center gap-2">
-                            <div className="text-right">
-                              <span
-                                className={`block text-sm font-extrabold tabular-nums sm:text-base ${
-                                  primary.type === "income"
-                                    ? "text-[var(--success)]"
-                                    : primary.type === "savings"
-                                      ? "text-[var(--accent)]"
-                                      : "text-[var(--danger)]"
-                                }`}
-                              >
-                                {formatMoney(
-                                  group.isGroup
-                                    ? group.totalCents
-                                    : primary.amount_cents,
-                                  {
-                                    prefix:
-                                      primary.type === "income" ? "+" : "-",
-                                  },
-                                )}
-                              </span>
-                              {group.isGroup && (
-                                <span className="block text-[10px] text-[var(--fg-muted)]">
-                                  {group.items.length}x
-                                </span>
-                              )}
-                            </div>
-
-                            <ChevronDown
-                              className={`h-4 w-4 text-[var(--fg-muted)] transition-transform duration-150 ${
-                                isOpen ? "rotate-180" : ""
+                          <div className="shrink-0 text-right">
+                            <span
+                              className={`block text-[14px] font-medium tabular-nums ${
+                                primary.type === "income"
+                                  ? "text-[var(--success)]"
+                                  : primary.type === "savings"
+                                    ? "text-[var(--accent)]"
+                                    : "text-[var(--danger)]"
                               }`}
-                              aria-hidden="true"
-                            />
+                            >
+                              {formatMoney(
+                                group.isGroup
+                                  ? group.totalCents
+                                  : primary.amount_cents,
+                                {
+                                  prefix:
+                                    primary.type === "income" ? "+" : "-",
+                                },
+                              )}
+                            </span>
+                            {group.isGroup && (
+                              <span className="block text-[12px] font-normal text-[var(--fg-muted)]">
+                                {group.items.length}x
+                              </span>
+                            )}
                           </div>
                         </button>
+
+                        {!group.isGroup && (
+                          <button
+                            type="button"
+                            disabled={isMutating}
+                            onClick={() => triggerStatusToggle(primary.id)}
+                            aria-label={
+                              primary.status === "paid"
+                                ? `Marcar ${primary.description} como pendente`
+                                : `Marcar ${primary.description} como pago`
+                            }
+                            className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors ${
+                              primary.status === "paid"
+                                ? "text-[var(--success)]"
+                                : "text-[var(--fg-muted)] hover:text-[var(--success)]"
+                            }`}
+                          >
+                            {primary.status === "paid" ? (
+                              <AnimatedCheckIcon checked size={18} />
+                            ) : (
+                              <Circle
+                                className="h-[18px] w-[18px]"
+                                strokeWidth={1.6}
+                                aria-hidden="true"
+                              />
+                            )}
+                          </button>
+                        )}
                       </div>
 
                       {/* CONTEÚDO EXPANDIDO PARA BAIXO COM ALTURA ANIMADA */}
                       <CollapsibleSection open={isOpen}>
-                        <div className="border-t border-[var(--border)] bg-[var(--bg)]/55 px-4 py-3">
-                          <ul className="divide-y divide-[var(--border)]">
+                        <div className="border-t-[0.5px] border-[var(--border)] bg-[var(--bg)]/55 px-4 py-3">
+                          <ul className="divide-y-[0.5px] divide-[var(--border)]">
                             {group.items.map((tx) => {
                               const txCat = tx.category_id
                                 ? categoryMap.get(tx.category_id)
@@ -1883,32 +1997,37 @@ export function TransactionsManager({
                                       className={`mt-0.5 shrink-0 transition-colors ${
                                         tx.status === "paid"
                                           ? "text-[var(--success)]"
-                                          : "text-[var(--fg-muted)] hover:text-[var(--accent)]"
+                                          : "text-[var(--fg-muted)] hover:text-[var(--success)]"
                                       }`}
                                     >
-                                      <AnimatedCheckIcon
-                                        checked={tx.status === "paid"}
-                                        size={17}
-                                      />
+                                      {tx.status === "paid" ? (
+                                        <AnimatedCheckIcon checked size={17} />
+                                      ) : (
+                                        <Circle
+                                          className="h-[17px] w-[17px]"
+                                          strokeWidth={1.6}
+                                          aria-hidden="true"
+                                        />
+                                      )}
                                     </button>
 
-                                    <div className="min-w-0 text-xs">
+                                    <div className="min-w-0 text-[12px]">
                                       <div className="flex flex-wrap items-center gap-2">
-                                        <span className="font-bold tabular-nums text-[var(--fg)]">
+                                        <span className="font-medium tabular-nums text-[var(--fg)]">
                                           {formatIsoDateBr(tx.date)}
                                         </span>
                                         {tx.installment_number &&
                                           tx.installment_total && (
-                                            <span className="rounded-full bg-[var(--accent)]/15 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-[var(--accent)]">
+                                            <span className="rounded-full bg-[var(--active-surface)] px-2 py-0.5 text-[11px] font-normal tabular-nums text-[var(--accent)]">
                                               Parcela {tx.installment_number}/
                                               {tx.installment_total}
                                             </span>
                                           )}
                                         <span
-                                          className={`font-semibold ${
+                                          className={`font-medium ${
                                             tx.status === "paid"
                                               ? "text-[var(--success)]"
-                                              : "text-amber-600 dark:text-amber-300"
+                                              : "text-[var(--fg-muted)]"
                                           }`}
                                         >
                                           {tx.status === "paid"
@@ -1939,22 +2058,22 @@ export function TransactionsManager({
                                           </span>
                                         )}
                                         {isPixCreditTx(tx) && (
-                                          <span className="rounded-full bg-violet-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-violet-600 dark:text-violet-300">
+                                          <span className="rounded-full bg-[var(--active-surface)] px-2 py-0.5 text-[11px] font-normal text-[var(--accent)]">
                                             Pix no crédito
                                           </span>
                                         )}
                                         {isCardSubscriptionTx(tx) && (
-                                          <span className="rounded-full bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-600 dark:text-sky-300">
+                                          <span className="rounded-full bg-[var(--active-surface)] px-2 py-0.5 text-[11px] font-normal text-[var(--accent)]">
                                             Assinatura
                                           </span>
                                         )}
                                         {isIncludedInManualStatementTx(tx) && (
-                                          <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                                          <span className="rounded-full bg-[var(--surface-muted)] px-2 py-0.5 text-[11px] font-normal text-[var(--fg-muted)]">
                                             Já na fatura
                                           </span>
                                         )}
                                         {isManualCardStatementTx(tx) && (
-                                          <span className="rounded-full bg-[var(--accent)]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
+                                          <span className="rounded-full bg-[var(--active-surface)] px-2 py-0.5 text-[11px] font-normal text-[var(--accent)]">
                                             Fatura informada
                                           </span>
                                         )}
@@ -1963,7 +2082,7 @@ export function TransactionsManager({
                                       {tx.is_clt_payroll_loan &&
                                         (tx.payroll_loan_q1_cents > 0 ||
                                           tx.payroll_loan_q2_cents > 0) && (
-                                          <p className="mt-1 text-[11px] tabular-nums text-sky-600 dark:text-sky-300">
+                                          <p className="mt-1 text-[12px] tabular-nums text-[var(--fg-muted)]">
                                             Desconto em folha — 1ª quinzena:{" "}
                                             {formatMoney(
                                               tx.payroll_loan_q1_cents,
@@ -1976,7 +2095,7 @@ export function TransactionsManager({
                                         )}
 
                                       {stripCardMetaTags(tx.notes) && (
-                                        <p className="mt-1 text-[11px] text-[var(--fg-muted)]">
+                                        <p className="mt-1 text-[12px] text-[var(--fg-muted)]">
                                           Obs.: {stripCardMetaTags(tx.notes)}
                                         </p>
                                       )}
@@ -1985,7 +2104,7 @@ export function TransactionsManager({
 
                                   <div className="flex items-center justify-between gap-2 sm:justify-end">
                                       <span
-                                        className={`text-sm font-bold tabular-nums ${
+                                        className={`text-[14px] font-medium tabular-nums ${
                                           tx.type === "income"
                                             ? "text-[var(--success)]"
                                             : tx.type === "savings"
@@ -2005,7 +2124,7 @@ export function TransactionsManager({
                                         aria-label={`Repetir ${tx.description}`}
                                         title="Repetir lançamento"
                                         onClick={() => openRepeatTransactionModal(tx)}
-                                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--accent)]"
+                                        className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--accent)]"
                                       >
                                         <CopyPlus
                                           className="h-4 w-4"
@@ -2014,32 +2133,9 @@ export function TransactionsManager({
                                       </button>
                                       <button
                                         type="button"
-                                        disabled={isMutating}
-                                        aria-label="Alternar obrigatório"
-                                        onClick={() =>
-                                          runAction(() =>
-                                            toggleTransactionMandatoryAction(
-                                              planId,
-                                              tx.id,
-                                            ),
-                                          )
-                                        }
-                                        className={`inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-[var(--surface-muted)] ${
-                                          tx.is_mandatory
-                                            ? "text-amber-500"
-                                            : "text-[var(--fg-muted)]"
-                                        }`}
-                                      >
-                                        <Star
-                                          className="h-4 w-4"
-                                          aria-hidden="true"
-                                        />
-                                      </button>
-                                      <button
-                                        type="button"
                                         aria-label={`Editar ${tx.description}`}
                                         onClick={() => openEditTransactionModal(tx)}
-                                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
+                                        className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
                                       >
                                         <Pencil
                                           className="h-4 w-4"
@@ -2073,7 +2169,7 @@ export function TransactionsManager({
                                             });
                                           }
                                         }}
-                                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--danger)] hover:bg-[var(--surface-muted)]"
+                                        className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--danger)] hover:bg-[var(--surface-muted)]"
                                       >
                                         <Trash2
                                           className="h-4 w-4"
@@ -2098,19 +2194,19 @@ export function TransactionsManager({
           </DirectionalSlide>
         </>
       ) : (
-        /* VISÃO LIXEIRA (ABERTA PELO ÍCONE DO TOPO) */
+        /* VISÃO LIXEIRA (ABERTA PELO MENU "⋯") */
         <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
+          <div className="mb-list-card flex flex-wrap items-center justify-between gap-2 px-4 py-3">
             <div className="flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => setView("active")}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-xs font-semibold text-[var(--fg)] hover:border-[var(--accent)]"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-3.5 text-[12px] font-medium text-[var(--fg)] hover:border-[var(--border-strong)]"
               >
                 <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
                 Voltar
               </button>
-              <span className="text-sm font-bold text-[var(--fg)]">
+              <span className="text-[15px] font-medium text-[var(--fg)]">
                 Lixeira ({trashedTransactions.length})
               </span>
             </div>
@@ -2121,7 +2217,7 @@ export function TransactionsManager({
                 variant="danger"
                 disabled={isMutating}
                 onClick={() => runAction(() => emptyTrashAction(planId))}
-                className="min-h-9 px-3 py-1.5 text-xs"
+                className="min-h-9 px-3.5 py-1.5 text-[12px]"
               >
                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                 Esvaziar lixeira
@@ -2129,23 +2225,23 @@ export function TransactionsManager({
             )}
           </div>
 
-          <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
+          <div className="mb-list-card overflow-hidden">
             {trashedTransactions.length === 0 ? (
-              <p className="p-8 text-center text-sm text-[var(--fg-muted)]">
+              <p className="p-8 text-center text-[14px] text-[var(--fg-muted)]">
                 A lixeira está vazia.
               </p>
             ) : (
-              <ul className="divide-y divide-[var(--border)]">
+              <ul className="divide-y-[0.5px] divide-[var(--border)]">
                 {trashedTransactions.map((tx) => (
                   <li
                     key={tx.id}
                     className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
                   >
                     <div>
-                      <p className="text-sm font-bold text-[var(--fg)]">
+                      <p className="text-[14px] font-medium text-[var(--fg)]">
                         {tx.description}
                       </p>
-                      <p className="text-xs tabular-nums text-[var(--fg-muted)]">
+                      <p className="text-[12px] tabular-nums text-[var(--fg-muted)]">
                         {formatIsoDateBr(tx.date)} ·{" "}
                         {formatMoney(tx.amount_cents)}
                       </p>
@@ -2193,194 +2289,208 @@ export function TransactionsManager({
         onClose={() => setShowFiltersSheet(false)}
         ariaLabelledBy="filters-sheet-title"
         maxWidthClass="max-w-md"
+        panelClassName="!bg-[var(--bg)] !border-[0.5px] !border-[var(--border)] !backdrop-blur-none"
       >
-        <div className="shrink-0 border-b border-[var(--border)] px-5 pb-3.5 pt-3 sm:px-6 sm:pt-5">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <SlidersHorizontal
-                className="h-4 w-4 text-[var(--accent)]"
+        <div className="flex shrink-0 items-center justify-between gap-3 px-4 pb-2.5 pt-1 sm:px-5 sm:pt-2">
+          <h2
+            id="filters-sheet-title"
+            className="text-[16px] font-medium text-[var(--fg)]"
+          >
+            Filtros
+            {activeFiltersCount > 0 ? ` (${activeFiltersCount})` : ""}
+          </h2>
+          <button
+            type="button"
+            aria-label="Fechar filtros"
+            onClick={() => setShowFiltersSheet(false)}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] text-[var(--fg-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--fg)]"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="panel-scroll-body space-y-4 px-4 pb-4 pt-1 sm:px-5">
+          {/* Tipo — seletor segmentado em uma linha (4 opções) */}
+          <div className="space-y-1.5">
+            <p className="text-[12px] font-normal text-[var(--fg-muted)]">
+              Tipo
+            </p>
+            <div
+              role="radiogroup"
+              aria-label="Filtrar por tipo"
+              className="relative grid grid-cols-4 items-center gap-1 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-1"
+            >
+              {(
+                [
+                  { value: "all", label: "Todos" },
+                  { value: "expense", label: "Saídas" },
+                  { value: "income", label: "Entradas" },
+                  { value: "savings", label: "Guardado" },
+                ] as const
+              ).map((opt) => {
+                const active = typeFilter === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setTypeFilter(opt.value)}
+                    className={`relative z-10 flex min-h-8 items-center justify-center rounded-full px-1.5 py-1.5 text-[12px] font-medium transition-colors sm:text-[13px] ${
+                      active
+                        ? "text-[#E8ECF4]"
+                        : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="filter-type-pill"
+                        transition={
+                          reducedMotion ? { duration: 0.01 } : SPRING_PILL
+                        }
+                        className="absolute inset-0 -z-10 rounded-full bg-[var(--segment-active)]"
+                      />
+                    )}
+                    <span className="truncate">{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Status — seletor segmentado em uma linha (3 opções) */}
+          <div className="space-y-1.5">
+            <p className="text-[12px] font-normal text-[var(--fg-muted)]">
+              Status
+            </p>
+            <div
+              role="radiogroup"
+              aria-label="Filtrar por status"
+              className="relative grid grid-cols-3 items-center gap-1 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-1"
+            >
+              {(
+                [
+                  { value: "all", label: "Todos" },
+                  { value: "paid", label: "Pagos" },
+                  { value: "pending", label: "Pendentes" },
+                ] as const
+              ).map((opt) => {
+                const active = statusFilter === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setStatusFilter(opt.value)}
+                    className={`relative z-10 flex min-h-8 items-center justify-center rounded-full px-2 py-1.5 text-[13px] font-medium transition-colors ${
+                      active
+                        ? "text-[#E8ECF4]"
+                        : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="filter-status-pill"
+                        transition={
+                          reducedMotion ? { duration: 0.01 } : SPRING_PILL
+                        }
+                        className="absolute inset-0 -z-10 rounded-full bg-[var(--segment-active)]"
+                      />
+                    )}
+                    <span className="truncate">{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Categoria — chips pequenos com bolinha na cor da categoria */}
+          <div className="space-y-1.5">
+            <p className="text-[12px] font-normal text-[var(--fg-muted)]">
+              Categoria
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setCategoryFilter("all")}
+                aria-pressed={categoryFilter === "all"}
+                className={`inline-flex h-8 items-center rounded-full px-3 text-[12px] transition-colors ${
+                  categoryFilter === "all"
+                    ? "border-[0.5px] border-[var(--accent)]/40 bg-[var(--segment-active)] font-medium text-[#E8ECF4]"
+                    : "border-[0.5px] border-[var(--border)] bg-[var(--surface)] font-normal text-[var(--fg)] hover:border-[var(--border-strong)]"
+                }`}
+              >
+                Todas
+              </button>
+              {categories.map((cat) => {
+                const selected = categoryFilter === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setCategoryFilter(cat.id)}
+                    aria-pressed={selected}
+                    className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] transition-colors ${
+                      selected
+                        ? "border border-[var(--accent)] bg-[var(--active-surface)] font-medium text-[var(--accent)]"
+                        : "border-[0.5px] border-[var(--border)] bg-[var(--surface)] font-normal text-[var(--fg)] hover:border-[var(--border-strong)]"
+                    }`}
+                  >
+                    <span
+                      className="h-2 w-2 shrink-0 rounded-full"
+                      style={{ backgroundColor: cat.color }}
+                      aria-hidden="true"
+                    />
+                    <span>{cat.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Apenas gastos obrigatórios — linha com estrela e interruptor */}
+          <div className="flex w-full items-center justify-between gap-3 rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-3.5 py-3">
+            <span className="inline-flex min-w-0 items-center gap-2.5">
+              <Star
+                className={`h-4 w-4 shrink-0 transition-colors ${
+                  mandatoryOnly
+                    ? "fill-[var(--accent)] text-[var(--accent)]"
+                    : "text-[var(--fg-muted)]"
+                }`}
                 aria-hidden="true"
               />
-              <h2
-                id="filters-sheet-title"
-                className="text-base font-bold text-[var(--fg)]"
-              >
-                Filtros
-                {activeFiltersCount > 0 ? ` (${activeFiltersCount})` : ""}
-              </h2>
-            </div>
-            <button
-              type="button"
-              aria-label="Fechar filtros"
-              onClick={() => setShowFiltersSheet(false)}
-              className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
-            >
-              <X className="h-5 w-5" aria-hidden="true" />
-            </button>
+              <span className="text-[14px] font-normal text-[var(--fg)]">
+                Apenas gastos obrigatórios
+              </span>
+            </span>
+            <AnimatedSwitch
+              checked={mandatoryOnly}
+              onToggle={() => setMandatoryOnly((prev) => !prev)}
+              ariaLabel="Apenas gastos obrigatórios"
+              activeColorClass="bg-[var(--fab-bg)]"
+            />
           </div>
         </div>
 
-            <div className="panel-scroll-body space-y-5 px-5 py-4 sm:px-6">
-              {/* Tipo */}
-              <div className="space-y-2">
-                <p className="text-xs font-semibold text-[var(--fg-muted)]">
-                  Tipo
-                </p>
-                <div className="grid grid-cols-2 gap-2">
-                  {(
-                    [
-                      { value: "all", label: "Todos" },
-                      { value: "expense", label: "Saídas" },
-                      { value: "income", label: "Entradas" },
-                      { value: "savings", label: "Guardado" },
-                    ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => setTypeFilter(opt.value)}
-                      aria-pressed={typeFilter === opt.value}
-                      className={`min-h-10 rounded-xl border px-3 text-xs font-semibold transition-colors ${
-                        typeFilter === opt.value
-                          ? "border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]"
-                          : "border-[var(--border)] bg-[var(--bg)] text-[var(--fg)] hover:border-[var(--fg-muted)]"
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Status */}
-              <div className="space-y-2">
-                <p className="text-xs font-semibold text-[var(--fg-muted)]">
-                  Status
-                </p>
-                <div className="grid grid-cols-3 gap-2">
-                  {(
-                    [
-                      { value: "all", label: "Todos" },
-                      { value: "paid", label: "Pagos" },
-                      { value: "pending", label: "Pendentes" },
-                    ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => setStatusFilter(opt.value)}
-                      aria-pressed={statusFilter === opt.value}
-                      className={`min-h-10 rounded-xl border px-3 text-xs font-semibold transition-colors ${
-                        statusFilter === opt.value
-                          ? "border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]"
-                          : "border-[var(--border)] bg-[var(--bg)] text-[var(--fg)] hover:border-[var(--fg-muted)]"
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Categoria (mesmo estilo em botões/chips que Tipo e Status) */}
-              <div className="space-y-2">
-                <p className="text-xs font-semibold text-[var(--fg-muted)]">
-                  Categoria
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setCategoryFilter("all")}
-                    aria-pressed={categoryFilter === "all"}
-                    className={`min-h-9 rounded-xl border px-3 text-xs font-semibold transition-colors ${
-                      categoryFilter === "all"
-                        ? "border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]"
-                        : "border-[var(--border)] bg-[var(--bg)] text-[var(--fg)] hover:border-[var(--fg-muted)]"
-                    }`}
-                  >
-                    Todas
-                  </button>
-                  {categories.map((cat) => {
-                    const selected = categoryFilter === cat.id;
-                    return (
-                      <button
-                        key={cat.id}
-                        type="button"
-                        onClick={() => setCategoryFilter(cat.id)}
-                        aria-pressed={selected}
-                        className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors ${
-                          selected
-                            ? "border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]"
-                            : "border-[var(--border)] bg-[var(--bg)] text-[var(--fg)] hover:border-[var(--fg-muted)]"
-                        }`}
-                      >
-                        <span
-                          className="inline-flex h-4 w-4 items-center justify-center rounded-md"
-                          style={{
-                            backgroundColor: `${cat.color}22`,
-                            color: cat.color,
-                          }}
-                          aria-hidden="true"
-                        >
-                          <CategoryIcon
-                            icon={cat.icon}
-                            name={cat.name}
-                            className="h-3 w-3"
-                          />
-                        </span>
-                        <span>{cat.name}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Apenas obrigatórios */}
-              <div
-                className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors ${
-                  mandatoryOnly
-                    ? "border-amber-500/50 bg-amber-500/10"
-                    : "border-[var(--border)] bg-[var(--bg)]"
-                }`}
-              >
-                <span className="flex items-center gap-2 text-xs font-semibold text-[var(--fg)]">
-                  <Star
-                    className={`h-4 w-4 ${
-                      mandatoryOnly
-                        ? "fill-amber-500 text-amber-500"
-                        : "text-[var(--fg-muted)]"
-                    }`}
-                    aria-hidden="true"
-                  />
-                  Apenas gastos obrigatórios
-                </span>
-                <AnimatedSwitch
-                  checked={mandatoryOnly}
-                  onToggle={() => setMandatoryOnly((prev) => !prev)}
-                  ariaLabel="Apenas gastos obrigatórios"
-                  activeColorClass="bg-amber-500"
-                />
-              </div>
-            </div>
-
-            <div className="shrink-0 flex items-center gap-2.5 border-t border-[var(--border)] px-5 py-3.5 sm:px-6">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={activeFiltersCount === 0}
-                onClick={clearAllFilters}
-                className="flex-1 text-xs"
-              >
-                Limpar filtros
-              </Button>
-              <Button
-                type="button"
-                onClick={() => setShowFiltersSheet(false)}
-                className="flex-1 text-xs"
-              >
-                Ver resultados ({filteredTransactions.length})
-              </Button>
-            </div>
+        <div className="flex shrink-0 items-center gap-2.5 border-t-[0.5px] border-[var(--border)] bg-[var(--bg)] px-4 py-3 sm:px-5">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={activeFiltersCount === 0}
+            onClick={clearAllFilters}
+            className="h-11 w-[32%] shrink-0 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] text-[14px] font-medium text-[var(--fg)]"
+          >
+            Limpar
+          </Button>
+          <Button
+            type="button"
+            onClick={() => setShowFiltersSheet(false)}
+            className="h-11 flex-1 rounded-full bg-[var(--fab-bg)] text-[14px] font-medium text-[var(--fab-fg)] hover:brightness-110"
+          >
+            Ver resultados ({filteredTransactions.length})
+          </Button>
+        </div>
       </MotionSheet>
 
       {/* PAINEL DE DETALHES DAS ENTRADAS (ABRE AO TOCAR EM "ENTRADAS ›") */}
@@ -2515,10 +2625,14 @@ export function TransactionsManager({
         }}
         ariaLabelledBy="tx-modal-title"
         maxWidthClass="max-w-lg"
+        panelClassName="!bg-[var(--bg)] !border-[0.5px] !border-[var(--border)] !backdrop-blur-none"
       >
-        <div className="shrink-0 flex items-center justify-between border-b border-[var(--border)] px-5 pb-3.5 pt-3 sm:px-6 sm:pt-5">
-          <div>
-            <h2 id="tx-modal-title" className="text-lg font-bold text-[var(--fg)]">
+        <div className="flex shrink-0 items-center justify-between px-4 pb-2.5 pt-1 sm:px-5 sm:pt-2">
+          <div className="min-w-0">
+            <h2
+              id="tx-modal-title"
+              className="truncate text-[16px] font-medium text-[var(--fg)]"
+            >
               {editingTx
                 ? "Editar lançamento"
                 : repeatingTx
@@ -2526,7 +2640,7 @@ export function TransactionsManager({
                   : "Novo lançamento"}
             </h2>
             {repeatingTx && (
-              <p className="text-xs text-[var(--fg-muted)]">
+              <p className="text-[12px] font-normal text-[var(--fg-muted)]">
                 Confira data e valor antes de salvar.
               </p>
             )}
@@ -2538,432 +2652,621 @@ export function TransactionsManager({
               setShowModal(false);
               setRepeatingTx(null);
             }}
-            className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] text-[var(--fg-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--fg)]"
           >
-            <X className="h-5 w-5" />
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
-            <form
-              action={saveAction}
-              className="flex min-h-0 flex-1 flex-col overflow-hidden"
-            >
-              <div className="panel-scroll-body space-y-4 px-5 py-4 sm:px-6">
-                <input type="hidden" name="planId" value={planId} />
-                {editingTx && (
-                  <input
-                    type="hidden"
-                    name="transactionId"
-                    value={editingTx.id}
-                  />
-                )}
+        <form
+          action={saveAction}
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        >
+          <div className="panel-scroll-body space-y-2.5 px-4 pb-3 pt-0.5 sm:px-5">
+            <input type="hidden" name="planId" value={planId} />
+            {editingTx && (
+              <input
+                type="hidden"
+                name="transactionId"
+                value={editingTx.id}
+              />
+            )}
 
-                <div>
-                  <AnimatedTabBar
-                    layoutId="tx-type-pill"
-                    ariaLabel="Tipo de lançamento"
-                    activeId={txType}
-                    onSelect={handleTxTypeChange}
-                    className="bg-[var(--bg)]"
-                    items={[
-                      { id: "expense", label: "Saída" },
-                      { id: "income", label: "Entrada" },
-                      { id: "savings", label: "Guardado" },
-                    ]}
-                  />
-                  <input type="hidden" name="type" value={txType} />
-                </div>
-
-                <CollapsibleSection open={txType === "income"}>
-                  <div className="rounded-xl border border-[var(--accent)]/30 bg-[var(--accent)]/10 p-3 text-xs text-[var(--fg)]">
-                    <strong>Dica:</strong> seu salário mensal, 13º e férias
-                    cadastrados em{" "}
-                    <Link
-                      href="/pagamentos"
-                      className="font-semibold text-[var(--accent)] underline"
-                    >
-                      Salário e Renda
-                    </Link>{" "}
-                    já entram automaticamente. Use <strong>Entrada</strong> aqui
-                    apenas para dinheiro avulso extra.
-                  </div>
-                </CollapsibleSection>
-
-                <div className="space-y-2">
-                  <Input
-                    name="description"
-                    label="Descrição"
-                    value={modalDescDraft}
-                    onChange={(e) => setModalDescDraft(e.target.value)}
-                    placeholder="Ex.: Supermercado, Aluguel, Freela"
-                    required
-                  />
-                  {localCatSuggestion && (
+            {/* Seletor segmentado colorido: Saída (vermelho) / Entrada (verde) / Guardado (teal) */}
+            <div>
+              <div
+                role="tablist"
+                aria-label="Tipo de lançamento"
+                className="relative grid grid-cols-3 items-center gap-1 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-1"
+              >
+                {(
+                  [
+                    {
+                      id: "expense",
+                      label: "Saída",
+                      pillClass: "bg-[var(--danger)]/20 border-[0.5px] border-[var(--danger)]/40",
+                      activeText: "text-[var(--danger)]",
+                    },
+                    {
+                      id: "income",
+                      label: "Entrada",
+                      pillClass: "bg-[var(--success)]/18 border-[0.5px] border-[var(--success)]/40",
+                      activeText: "text-[var(--success)]",
+                    },
+                    {
+                      id: "savings",
+                      label: "Guardado",
+                      pillClass: "bg-[var(--segment-active)] border-[0.5px] border-[var(--accent)]/40",
+                      activeText: "text-[#E8ECF4]",
+                    },
+                  ] as const
+                ).map((item) => {
+                  const active = txType === item.id;
+                  return (
                     <button
+                      key={item.id}
                       type="button"
-                      onClick={() =>
-                        setModalCategoryId(localCatSuggestion.categoryId)
-                      }
-                      className="anim-fade inline-flex items-center gap-1.5 rounded-full border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-3 py-1 text-[11px] font-semibold text-[var(--accent)] hover:bg-[var(--accent)]/15"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => handleTxTypeChange(item.id)}
+                      className={`relative z-10 flex min-h-8 items-center justify-center rounded-full px-3 py-1.5 text-[13px] font-medium transition-colors ${
+                        active
+                          ? item.activeText
+                          : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                      }`}
                     >
-                      <Sparkles className="h-3 w-3" aria-hidden="true" />
-                      <span>
-                        Sugestão:{" "}
-                        <strong>{localCatSuggestion.categoryName}</strong> (toque
-                        para usar)
-                      </span>
+                      {active && (
+                        <motion.span
+                          layoutId="tx-type-pill"
+                          transition={
+                            reducedMotion ? { duration: 0.01 } : SPRING_PILL
+                          }
+                          className={`absolute inset-0 -z-10 rounded-full ${item.pillClass}`}
+                        />
+                      )}
+                      <span>{item.label}</span>
                     </button>
-                  )}
-                </div>
+                  );
+                })}
+              </div>
+              <input type="hidden" name="type" value={txType} />
+            </div>
 
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <Input
-                    key={`tx-amt-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
-                    name="amount"
-                    label="Valor (R$)"
-                    defaultValue={
-                      editingTx
-                        ? centsToInput(editingTx.amount_cents)
-                        : repeatingTx
-                          ? centsToInput(repeatingTx.amount_cents)
-                          : ""
-                    }
-                    placeholder="150,00"
-                    required
-                  />
-                  <DatePicker
-                    key={`tx-date-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
-                    name="date"
-                    value={modalDate}
-                    onChange={setModalDate}
-                    label="Data"
-                    align="right"
-                    required
-                  />
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <CustomSelect
-                    key={`tx-cat-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
-                    id="tx-category"
-                    name="categoryId"
-                    label="Categoria"
-                    value={modalCategoryId}
-                    onChange={setModalCategoryId}
-                    options={[
-                      { value: "", label: "Sem categoria" },
-                      ...categories.map((c) => ({
-                        value: c.id,
-                        label: c.name,
-                        dotColor: c.color,
-                      })),
-                    ]}
-                  />
-
-                  <CustomSelect
-                    key={`tx-status-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
-                    id="tx-status"
-                    name="status"
-                    label="Status"
-                    defaultValue={editingTx?.status ?? "pending"}
-                    align="right"
-                    options={[
-                      { value: "pending", label: "Pendente", dotColor: "#f59e0b" },
-                      { value: "paid", label: "Pago", dotColor: "#10b981" },
-                    ]}
-                  />
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <CustomSelect
-                    id="tx-payment-method"
-                    name="paymentMethod"
-                    label="Forma de pagamento"
-                    value={modalPaymentMethod}
-                    onChange={(val) =>
-                      handlePaymentMethodChange(val as FormPaymentMethod)
-                    }
-                    options={PAYMENT_METHOD_OPTIONS.filter((o) => {
-                      if (o.value === "transfer") return false;
-                      if (
-                        txType !== "expense" &&
-                        isCreditCardPaymentMethod(o.value)
-                      ) {
-                        return false;
-                      }
-                      if (
-                        creditCards.length === 0 &&
-                        isCreditCardPaymentMethod(o.value)
-                      ) {
-                        return false;
-                      }
-                      return true;
-                    }).map((o) => ({
-                      value: o.value,
-                      label: o.label,
-                    }))}
-                  />
-
-                  {isCardPaymentSelected ? (
-                    <CustomSelect
-                      id="tx-card"
-                      name="creditCardId"
-                      label="Cartão de crédito"
-                      value={modalCreditCardId}
-                      onChange={setModalCreditCardId}
-                      align="right"
-                      options={[
-                        { value: "", label: "Selecione o cartão..." },
-                        ...creditCards.map((card) => ({
-                          value: card.id,
-                          label: `${card.name} (fecha ${card.closing_day} · vence ${card.due_day})`,
-                          dotColor: card.color,
-                        })),
-                      ]}
-                    />
-                  ) : (
-                    <>
-                      <input type="hidden" name="creditCardId" value="" />
-                      <CustomSelect
-                        id="tx-account"
-                        name="accountId"
-                        label="Conta de origem"
-                        value={modalAccountId}
-                        onChange={setModalAccountId}
-                        align="right"
-                        options={[
-                          { value: "", label: "Sem conta específica" },
-                          ...accounts
-                            .filter((a) => a.is_active)
-                            .map((acc) => ({
-                              value: acc.id,
-                              label: acc.name,
-                              dotColor: acc.color,
-                            })),
-                        ]}
-                      />
-                    </>
-                  )}
-                </div>
-
-                {isCardPaymentSelected && (
-                  <input type="hidden" name="accountId" value="" />
-                )}
-
-                <CollapsibleSection open={isCardPaymentSelected && Boolean(selectedModalCard)}>
-                  {selectedModalCard && (
-                  <div className="space-y-2.5 rounded-xl border border-[var(--accent)]/30 bg-[var(--accent)]/8 p-3.5 text-xs">
-                    {predictedStatementMonth && (
-                      <p className="text-[11px] font-medium text-[var(--fg)]">
-                        Entra na{" "}
-                        <strong className="text-[var(--accent)]">
-                          Fatura de {formatStatementMonthPt(predictedStatementMonth)}
-                        </strong>{" "}
-                        de <strong>{selectedModalCard.name}</strong> (fecha dia{" "}
-                        {selectedModalCard.closing_day}, vence dia{" "}
-                        {selectedModalCard.due_day}).
-                      </p>
-                    )}
-
-                    {!(editingTx && isManualCardStatementTx(editingTx)) && (
-                      <div className="space-y-2 border-t border-[var(--border)] pt-2.5">
-                        <label className="flex cursor-pointer items-start gap-2.5">
-                          <input
-                            type="checkbox"
-                            name="isCardSubscription"
-                            checked={modalIsCardSub}
-                            onChange={(e) => {
-                              const checked = e.target.checked;
-                              setModalIsCardSub(checked);
-                              if (checked && !modalBillingDay) {
-                                setModalBillingDay(
-                                  String(Number(modalDate.slice(8, 10)) || 1),
-                                );
-                              }
-                            }}
-                            className="mt-0.5 h-4 w-4 rounded accent-[var(--accent)]"
-                          />
-                          <span>
-                            <strong className="text-[var(--fg)]">
-                              É uma assinatura mensal neste cartão
-                            </strong>
-                            <span className="block text-[11px] text-[var(--fg-muted)]">
-                              Só ocupa limite quando o dia da cobrança chegar;
-                              as cobranças futuras ficam como previsão por mês.
-                            </span>
-                          </span>
-                        </label>
-
-                        <CollapsibleSection open={modalIsCardSub}>
-                          <div className="grid gap-2.5 pt-1 sm:grid-cols-2">
-                            <Input
-                              name="subscriptionBillingDay"
-                              type="number"
-                              min={1}
-                              max={31}
-                              value={modalBillingDay}
-                              onChange={(e) => setModalBillingDay(e.target.value)}
-                              label="Dia da cobrança (1 a 31)"
-                              placeholder="Ex.: 7"
-                              required={modalIsCardSub}
-                            />
-                            {!editingTx && (
-                              <Input
-                                name="recurrenceOccurrences"
-                                type="number"
-                                min={2}
-                                max={60}
-                                value={recurrenceOccurrencesInput}
-                                onChange={(e) =>
-                                  setRecurrenceOccurrencesInput(e.target.value)
-                                }
-                                label="Quantos meses prever?"
-                              />
-                            )}
-                          </div>
-                        </CollapsibleSection>
-                      </div>
-                    )}
-
-                    <CollapsibleSection open={Boolean(matchingManualStatementTx || modalIncludedInManual)}>
-                      <div className="rounded-xl border border-amber-500/40 bg-amber-500/12 p-3 text-xs">
-                        <label className="flex cursor-pointer items-start gap-2.5">
-                          <input
-                            type="checkbox"
-                            name="includedInManualStatement"
-                            checked={modalIncludedInManual}
-                            onChange={(e) =>
-                              setModalIncludedInManual(e.target.checked)
-                            }
-                            className="mt-0.5 h-4 w-4 rounded accent-amber-600"
-                          />
-                          <span>
-                            <strong className="text-[var(--fg)]">
-                              Esta compra já está incluída na fatura informada de{" "}
-                              {predictedStatementMonth
-                                ? formatStatementMonthPt(predictedStatementMonth)
-                                : "este mês"}
-                              {matchingManualStatementTx
-                                ? ` (${formatMoney(matchingManualStatementTx.amount_cents)})`
-                                : ""}
-                              ?
-                            </strong>
-                            <span className="block text-[11px] text-[var(--fg-muted)]">
-                              Marque para manter o histórico da compra sem somar
-                              duas vezes no saldo nem no limite do cartão.
-                            </span>
-                          </span>
-                        </label>
-                      </div>
-                    </CollapsibleSection>
-                  </div>
-                  )}
-                </CollapsibleSection>
-
-                <Input
-                  key={`tx-notes-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
-                  name="notes"
-                  label="Observação (opcional)"
+            {/* Campo Valor centralizado em 36px com "R$" na frente */}
+            <div className="flex flex-col items-center justify-center py-1">
+              <label htmlFor="tx-amount-input" className="sr-only">
+                Valor (R$)
+              </label>
+              <div className="inline-flex items-baseline justify-center gap-1.5 rounded-[16px] px-3 py-1 transition-colors focus-within:bg-[var(--surface)]/70">
+                <span
+                  aria-hidden="true"
+                  className={`text-[18px] font-normal ${
+                    txType === "expense"
+                      ? "text-[var(--danger)]/75"
+                      : txType === "income"
+                        ? "text-[var(--success)]/75"
+                        : "text-[var(--accent)]/80"
+                  }`}
+                >
+                  R$
+                </span>
+                <input
+                  id="tx-amount-input"
+                  key={`tx-amt-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
+                  name="amount"
+                  inputMode="decimal"
                   defaultValue={
                     editingTx
-                      ? stripCardMetaTags(editingTx.notes)
+                      ? centsToInput(editingTx.amount_cents)
                       : repeatingTx
-                        ? stripCardMetaTags(repeatingTx.notes)
+                        ? centsToInput(repeatingTx.amount_cents)
                         : ""
                   }
-                  placeholder="Detalhes adicionais"
+                  placeholder="0,00"
+                  required
+                  className={`w-44 bg-transparent text-center text-[36px] font-medium leading-none tracking-tight tabular-nums placeholder:text-[var(--fg-muted)]/40 focus:outline-none sm:w-52 ${
+                    txType === "expense"
+                      ? "text-[var(--danger)]"
+                      : txType === "income"
+                        ? "text-[var(--success)]"
+                        : "text-[var(--accent)]"
+                  }`}
                 />
+              </div>
+            </div>
 
-                <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5 text-xs">
-                  <label className="flex cursor-pointer items-center gap-2.5">
-                    <input
-                      key={`tx-mand-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
-                      type="checkbox"
-                      name="isMandatory"
-                      defaultChecked={
-                        editingTx?.is_mandatory ??
-                        repeatingTx?.is_mandatory ??
-                        false
-                      }
-                      className="h-4 w-4 rounded accent-[var(--accent)]"
-                    />
-                    <span>Marcar como gasto/compromisso obrigatório</span>
-                  </label>
+            <CollapsibleSection open={txType === "income"}>
+              <div className="rounded-[16px] border-[0.5px] border-[var(--accent)]/30 bg-[var(--active-surface)]/70 px-3.5 py-2.5 text-[12px] font-normal text-[var(--fg)]">
+                <span className="font-medium text-[var(--accent)]">Dica:</span> seu salário mensal, 13º e férias
+                cadastrados em{" "}
+                <Link
+                  href="/pagamentos"
+                  className="font-medium text-[var(--accent)] underline"
+                >
+                  Salário e Renda
+                </Link>{" "}
+                já entram automaticamente. Use{" "}
+                <span className="font-medium">Entrada</span> aqui apenas para dinheiro avulso extra.
+              </div>
+            </CollapsibleSection>
 
-                  {txType === "expense" && (
-                    <div className="space-y-2.5 border-t border-[var(--border)] pt-2.5">
-                      <label className="flex cursor-pointer items-start gap-2.5">
-                        <input
-                          type="checkbox"
-                          name="isCltPayrollLoan"
-                          checked={isCltPayrollLoan}
-                          onChange={(e) => setIsCltPayrollLoan(e.target.checked)}
-                          className="mt-0.5 h-4 w-4 rounded accent-[var(--accent)]"
-                        />
-                        <span>
-                          <strong className="text-[var(--fg)]">
-                            Empréstimo CLT já descontado no salário
-                          </strong>
-                          <span className="block text-[11px] text-[var(--fg-muted)]">
-                            Fica registrado para controle sem descontar duas vezes
-                            do seu salário líquido.
+            {/* Descrição (largura total) */}
+            <div className="space-y-1.5">
+              <Input
+                name="description"
+                label="Descrição"
+                value={modalDescDraft}
+                onChange={(e) => setModalDescDraft(e.target.value)}
+                placeholder="Ex.: Supermercado, Aluguel, Freela"
+                required
+              />
+              {localCatSuggestion && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setModalCategoryId(localCatSuggestion.categoryId)
+                  }
+                  className="anim-fade inline-flex items-center gap-1.5 rounded-full border-[0.5px] border-[var(--accent)]/40 bg-[var(--active-surface)] px-3 py-1 text-[12px] font-normal text-[var(--accent)] transition-colors hover:brightness-110"
+                >
+                  <Sparkles className="h-3 w-3" aria-hidden="true" />
+                  <span>
+                    Sugestão:{" "}
+                    <span className="font-medium">
+                      {localCatSuggestion.categoryName}
+                    </span>{" "}
+                    (toque para usar)
+                  </span>
+                </button>
+              )}
+            </div>
+
+            {/* Data e Categoria lado a lado */}
+            <div className="grid grid-cols-2 gap-2.5">
+              <DatePicker
+                key={`tx-date-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
+                name="date"
+                value={modalDate}
+                onChange={setModalDate}
+                label="Data"
+                align="left"
+                required
+              />
+              <CustomSelect
+                key={`tx-cat-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
+                id="tx-category"
+                name="categoryId"
+                label="Categoria"
+                value={modalCategoryId}
+                onChange={setModalCategoryId}
+                align="right"
+                options={[
+                  { value: "", label: "Sem categoria" },
+                  ...categories.map((c) => ({
+                    value: c.id,
+                    label: c.name,
+                    dotColor: c.color,
+                  })),
+                ]}
+              />
+            </div>
+
+            {/* Status e Pagamento lado a lado */}
+            <div className="grid grid-cols-2 gap-2.5">
+              <CustomSelect
+                key={`tx-status-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
+                id="tx-status"
+                name="status"
+                label="Status"
+                defaultValue={editingTx?.status ?? "pending"}
+                align="left"
+                options={[
+                  { value: "pending", label: "Pendente", dotColor: "#F0A93A" },
+                  { value: "paid", label: "Pago", dotColor: "#4ADE9A" },
+                ]}
+              />
+              <CustomSelect
+                id="tx-payment-method"
+                name="paymentMethod"
+                label="Pagamento"
+                value={modalPaymentMethod}
+                onChange={(val) =>
+                  handlePaymentMethodChange(val as FormPaymentMethod)
+                }
+                align="right"
+                options={PAYMENT_METHOD_OPTIONS.filter((o) => {
+                  if (o.value === "transfer") return false;
+                  if (
+                    txType !== "expense" &&
+                    isCreditCardPaymentMethod(o.value)
+                  ) {
+                    return false;
+                  }
+                  if (
+                    creditCards.length === 0 &&
+                    isCreditCardPaymentMethod(o.value)
+                  ) {
+                    return false;
+                  }
+                  return true;
+                }).map((o) => ({
+                  value: o.value,
+                  label: o.label,
+                }))}
+              />
+            </div>
+
+            {/* Conta de origem (largura total) ou Seletor clicável de Cartão de crédito */}
+            {isCardPaymentSelected ? (
+              <div className="space-y-1.5">
+                <input type="hidden" name="accountId" value="" />
+                <input type="hidden" name="creditCardId" value={modalCreditCardId} />
+                <span className="block text-[12px] font-normal leading-4 text-[var(--fg-muted)]">
+                  Em qual cartão?
+                </span>
+                <div
+                  role="radiogroup"
+                  aria-label="Em qual cartão?"
+                  className="space-y-2"
+                >
+                  {creditCards.map((card) => {
+                    const selected = modalCreditCardId === card.id;
+                    const cardBg = resolveBankSurfaceColor(card.name, card.color);
+                    const initials = getCardInitials(card.name);
+                    const isBestToday =
+                      modalCardSelectorMeta.bestCardId === card.id;
+                    const usagePct =
+                      modalCardSelectorMeta.usagePctByCardId.get(card.id) ?? 0;
+                    const isNearLimit = usagePct > 80;
+
+                    return (
+                      <button
+                        key={card.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => setModalCreditCardId(card.id)}
+                        className={`flex w-full items-center gap-3 rounded-[20px] px-3.5 py-2.5 text-left transition-all duration-150 active:scale-[0.99] ${
+                          selected
+                            ? "border-[1.5px] border-[var(--accent)] bg-[var(--active-surface)]"
+                            : "border-[0.5px] border-[var(--border)] bg-[var(--surface)] hover:border-[var(--border-strong)]"
+                        }`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          style={{ backgroundColor: cardBg }}
+                          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] text-[13px] font-medium tracking-wide text-white"
+                        >
+                          {initials}
+                        </span>
+
+                        <span className="min-w-0 flex-1">
+                          <span className="flex flex-wrap items-center gap-1.5">
+                            <span className="truncate text-[14px] font-medium text-[var(--fg)]">
+                              {card.name}
+                            </span>
+                            {isBestToday && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-[var(--success)]/15 px-2 py-0.5 text-[11px] font-medium text-[var(--success)]">
+                                <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                Melhor hoje
+                              </span>
+                            )}
+                            {isNearLimit && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-[var(--warning)]/15 px-2 py-0.5 text-[11px] font-medium text-[var(--warning)]">
+                                <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                Perto do limite
+                              </span>
+                            )}
+                          </span>
+                          <span className="mt-0.5 block text-[12px] font-normal text-[var(--fg-muted)]">
+                            Fecha dia {card.closing_day} · vence dia {card.due_day}
                           </span>
                         </span>
-                      </label>
 
-                      <CollapsibleSection open={isCltPayrollLoan}>
-                        <div className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3">
-                          <p className="text-[11px] font-medium text-[var(--fg-muted)]">
-                            Se você recebe por quinzena, informe quanto é
-                            descontado em cada quinzena (opcional):
+                        {selected ? (
+                          <span
+                            aria-hidden="true"
+                            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[#0B1020]"
+                          >
+                            <Check className="h-3.5 w-3.5 stroke-[2.5]" />
+                          </span>
+                        ) : (
+                          <span
+                            aria-hidden="true"
+                            className="h-5 w-5 shrink-0 rounded-full border-[1.5px] border-[var(--fg-muted)]/45"
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+                {saveState?.fieldErrors?.creditCardId && !modalCreditCardId && (
+                  <p
+                    role="alert"
+                    className="anim-shake text-[12px] font-medium text-[var(--danger)]"
+                  >
+                    {saveState.fieldErrors.creditCardId}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <>
+                <input type="hidden" name="creditCardId" value="" />
+                <CustomSelect
+                  id="tx-account"
+                  name="accountId"
+                  label="Conta de origem"
+                  value={modalAccountId}
+                  onChange={setModalAccountId}
+                  options={[
+                    { value: "", label: "Sem conta específica" },
+                    ...accounts
+                      .filter((a) => a.is_active)
+                      .map((acc) => ({
+                        value: acc.id,
+                        label: acc.name,
+                        dotColor: acc.color,
+                      })),
+                  ]}
+                />
+              </>
+            )}
+
+            <CollapsibleSection open={isCardPaymentSelected && Boolean(selectedModalCard)}>
+              {selectedModalCard && (
+                <div className="space-y-2.5 rounded-[20px] border-[0.5px] border-[var(--accent)]/30 bg-[var(--active-surface)]/55 p-3.5 text-[12px]">
+                  {predictedStatementMonth && (
+                    <p className="font-normal text-[var(--fg)]">
+                      Entra na{" "}
+                      <span className="font-medium text-[var(--accent)]">
+                        Fatura de {formatStatementMonthPt(predictedStatementMonth)}
+                      </span>{" "}
+                      de <span className="font-medium">{selectedModalCard.name}</span> (fecha dia{" "}
+                      {selectedModalCard.closing_day}, vence dia{" "}
+                      {selectedModalCard.due_day}).
+                    </p>
+                  )}
+
+                  {!(editingTx && isManualCardStatementTx(editingTx)) && (
+                    <div className="space-y-2 border-t-[0.5px] border-[var(--border)] pt-2.5">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-[13px] font-medium text-[var(--fg)]">
+                            Assinatura mensal neste cartão
                           </p>
-                          <div className="grid gap-2.5 sm:grid-cols-2">
+                          <p className="text-[12px] font-normal text-[var(--fg-muted)]">
+                            Só ocupa limite quando o dia da cobrança chegar; cobranças futuras ficam como previsão.
+                          </p>
+                        </div>
+                        <input
+                          type="checkbox"
+                          name="isCardSubscription"
+                          checked={modalIsCardSub}
+                          readOnly
+                          className="sr-only"
+                        />
+                        <AnimatedSwitch
+                          checked={modalIsCardSub}
+                          ariaLabel="Assinatura mensal neste cartão"
+                          onToggle={() => {
+                            const checked = !modalIsCardSub;
+                            setModalIsCardSub(checked);
+                            if (checked && !modalBillingDay) {
+                              setModalBillingDay(
+                                String(Number(modalDate.slice(8, 10)) || 1),
+                              );
+                            }
+                          }}
+                        />
+                      </div>
+
+                      <CollapsibleSection open={modalIsCardSub}>
+                        <div className="grid grid-cols-2 gap-2.5 pt-1">
+                          <Input
+                            name="subscriptionBillingDay"
+                            type="number"
+                            min={1}
+                            max={31}
+                            value={modalBillingDay}
+                            onChange={(e) => setModalBillingDay(e.target.value)}
+                            label="Dia da cobrança"
+                            placeholder="Ex.: 7"
+                            required={modalIsCardSub}
+                          />
+                          {!editingTx && (
                             <Input
-                              name="payrollLoanQ1"
-                              label="1ª quinzena (R$)"
-                              defaultValue={
-                                editingTx && editingTx.payroll_loan_q1_cents > 0
-                                  ? centsToInput(editingTx.payroll_loan_q1_cents)
-                                  : ""
+                              name="recurrenceOccurrences"
+                              type="number"
+                              min={2}
+                              max={60}
+                              value={recurrenceOccurrencesInput}
+                              onChange={(e) =>
+                                setRecurrenceOccurrencesInput(e.target.value)
                               }
-                              placeholder="0,00"
+                              label="Meses para prever"
                             />
-                            <Input
-                              name="payrollLoanQ2"
-                              label="2ª quinzena (R$)"
-                              defaultValue={
-                                editingTx && editingTx.payroll_loan_q2_cents > 0
-                                  ? centsToInput(editingTx.payroll_loan_q2_cents)
-                                  : ""
-                              }
-                              placeholder="193,00"
-                            />
-                          </div>
+                          )}
                         </div>
                       </CollapsibleSection>
                     </div>
                   )}
 
-                  {!editingTx && !modalIsCardSub && (
-                    <label className="flex cursor-pointer items-center gap-2.5">
-                      <input
-                        type="checkbox"
-                        name="isRecurring"
-                        checked={isRecurring}
-                        onChange={(e) => setIsRecurring(e.target.checked)}
-                        className="h-4 w-4 rounded accent-[var(--accent)]"
-                      />
-                      <span>Repetir como lançamento recorrente</span>
-                    </label>
-                  )}
+                  <CollapsibleSection open={Boolean(matchingManualStatementTx || modalIncludedInManual)}>
+                    <div className="rounded-[16px] border-[0.5px] border-[var(--warning)]/40 bg-[var(--warning)]/12 p-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-[12px] font-medium text-[var(--fg)]">
+                            Já incluída na fatura informada de{" "}
+                            {predictedStatementMonth
+                              ? formatStatementMonthPt(predictedStatementMonth)
+                              : "este mês"}
+                            {matchingManualStatementTx
+                              ? ` (${formatMoney(matchingManualStatementTx.amount_cents)})`
+                              : ""}
+                            ?
+                          </p>
+                          <p className="mt-0.5 text-[12px] font-normal text-[var(--fg-muted)]">
+                            Mantém o histórico sem somar duas vezes no saldo nem no limite.
+                          </p>
+                        </div>
+                        <input
+                          type="checkbox"
+                          name="includedInManualStatement"
+                          checked={modalIncludedInManual}
+                          readOnly
+                          className="sr-only"
+                        />
+                        <AnimatedSwitch
+                          checked={modalIncludedInManual}
+                          ariaLabel="Já incluída na fatura informada"
+                          activeColorClass="bg-[var(--warning)]"
+                          onToggle={() =>
+                            setModalIncludedInManual((prev) => !prev)
+                          }
+                        />
+                      </div>
+                    </div>
+                  </CollapsibleSection>
+                </div>
+              )}
+            </CollapsibleSection>
 
-                  <CollapsibleSection open={!editingTx && !modalIsCardSub && isRecurring}>
-                    <div className="mt-2 space-y-2 pt-2">
-                      <div className="grid gap-3 sm:grid-cols-2">
+            {/* Observação escondida atrás do link "+ Adicionar observação" */}
+            <div>
+              {!showNotesField ? (
+                <>
+                  <input type="hidden" name="notes" value={modalNotes} />
+                  <button
+                    type="button"
+                    onClick={() => setShowNotesField(true)}
+                    className="inline-flex items-center gap-1 py-0.5 text-[12px] font-medium text-[var(--accent)] transition-opacity hover:opacity-85"
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Adicionar observação</span>
+                  </button>
+                </>
+              ) : (
+                <Input
+                  key={`tx-notes-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
+                  name="notes"
+                  label="Observação (opcional)"
+                  value={modalNotes}
+                  onChange={(e) => setModalNotes(e.target.value)}
+                  placeholder="Detalhes adicionais"
+                />
+              )}
+            </div>
+
+            {/* Lista de interruptores dentro de um bloco único */}
+            <div className="divide-y divide-[var(--border)] rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--surface)]">
+              {/* 1. Marcar como obrigatório */}
+              <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                <span className="text-[14px] font-normal text-[var(--fg)]">
+                  Marcar como obrigatório
+                </span>
+                <input
+                  type="checkbox"
+                  name="isMandatory"
+                  checked={modalIsMandatory}
+                  readOnly
+                  className="sr-only"
+                />
+                <AnimatedSwitch
+                  checked={modalIsMandatory}
+                  ariaLabel="Marcar como obrigatório"
+                  activeColorClass="bg-[var(--fab-bg)]"
+                  onToggle={() => setModalIsMandatory((prev) => !prev)}
+                />
+              </div>
+
+              {/* 2. Empréstimo CLT já descontado */}
+              {txType === "expense" && (
+                <div className="px-3.5 py-2.5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-[14px] font-normal text-[var(--fg)]">
+                        Empréstimo CLT já descontado
+                      </p>
+                      <p className="mt-0.5 text-[12px] font-normal leading-snug text-[var(--fg-muted)]">
+                        Fica registrado sem descontar duas vezes do salário líquido.
+                      </p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      name="isCltPayrollLoan"
+                      checked={isCltPayrollLoan}
+                      readOnly
+                      className="sr-only"
+                    />
+                    <AnimatedSwitch
+                      checked={isCltPayrollLoan}
+                      ariaLabel="Empréstimo CLT já descontado"
+                      activeColorClass="bg-[var(--fab-bg)]"
+                      onToggle={() => setIsCltPayrollLoan((prev) => !prev)}
+                    />
+                  </div>
+
+                  <CollapsibleSection open={isCltPayrollLoan}>
+                    <div className="mt-2.5 space-y-2 rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] p-3">
+                      <p className="text-[12px] font-normal text-[var(--fg-muted)]">
+                        Se você recebe por quinzena, informe quanto é descontado em cada uma (opcional):
+                      </p>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <Input
+                          name="payrollLoanQ1"
+                          label="1ª quinzena (R$)"
+                          defaultValue={
+                            editingTx && editingTx.payroll_loan_q1_cents > 0
+                              ? centsToInput(editingTx.payroll_loan_q1_cents)
+                              : ""
+                          }
+                          placeholder="0,00"
+                        />
+                        <Input
+                          name="payrollLoanQ2"
+                          label="2ª quinzena (R$)"
+                          defaultValue={
+                            editingTx && editingTx.payroll_loan_q2_cents > 0
+                              ? centsToInput(editingTx.payroll_loan_q2_cents)
+                              : ""
+                          }
+                          placeholder="193,00"
+                        />
+                      </div>
+                    </div>
+                  </CollapsibleSection>
+                </div>
+              )}
+
+              {/* 3. Repetir como recorrente */}
+              {!editingTx && !modalIsCardSub && (
+                <div className="px-3.5 py-2.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-[14px] font-normal text-[var(--fg)]">
+                      Repetir como recorrente
+                    </span>
+                    <input
+                      type="checkbox"
+                      name="isRecurring"
+                      checked={isRecurring}
+                      readOnly
+                      className="sr-only"
+                    />
+                    <AnimatedSwitch
+                      checked={isRecurring}
+                      ariaLabel="Repetir como recorrente"
+                      activeColorClass="bg-[var(--fab-bg)]"
+                      onToggle={() => setIsRecurring((prev) => !prev)}
+                    />
+                  </div>
+
+                  <CollapsibleSection open={isRecurring}>
+                    <div className="mt-2.5 space-y-2 pt-1">
+                      <div className="grid grid-cols-2 gap-2.5">
                         <CustomSelect
                           name="recurrenceFrequency"
                           label="Frequência"
                           defaultValue="monthly"
+                          align="left"
                           options={[
                             { value: "monthly", label: "Mensal" },
                             { value: "biweekly", label: "Quinzenal" },
@@ -2980,15 +3283,17 @@ export function TransactionsManager({
                           onChange={(e) =>
                             setRecurrenceOccurrencesInput(e.target.value)
                           }
-                          label="Prazo (quantas parcelas/meses?)"
+                          label="Parcelas / meses"
                         />
                       </div>
                       {Number(recurrenceOccurrencesInput) >= 2 && (
-                        <p className="text-[11px] text-[var(--fg-muted)]">
+                        <p className="text-[12px] font-normal text-[var(--fg-muted)]">
                           Serão criadas{" "}
-                          <strong>{Number(recurrenceOccurrencesInput)}</strong>{" "}
-                          parcelas/meses (término previsto em{" "}
-                          <strong>
+                          <span className="font-medium text-[var(--fg)]">
+                            {Number(recurrenceOccurrencesInput)}
+                          </span>{" "}
+                          ocorrências (término previsto em{" "}
+                          <span className="font-medium text-[var(--fg)]">
                             {formatStatementMonthPt(
                               addYearMonths(
                                 todayIso.slice(0, 7),
@@ -2998,57 +3303,63 @@ export function TransactionsManager({
                                 ),
                               ),
                             )}
-                          </strong>
-                          ) e agrupadas em um único card expansível na lista.
+                          </span>
+                          ).
                         </p>
                       )}
                     </div>
                   </CollapsibleSection>
                 </div>
-              </div>
+              )}
+            </div>
+          </div>
 
-              <div className="shrink-0 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border)] px-5 py-3.5 sm:px-6">
-                {editingTx?.recurrence_id && (
-                  <CustomSelect
-                    ariaLabel="Escopo da edição em série"
-                    size="sm"
-                    value={editSeriesScope}
-                    onChange={(val) =>
-                      setEditSeriesScope(
-                        val as "single" | "this_and_following" | "all",
-                      )
-                    }
-                    className="mr-auto w-44"
-                    options={[
-                      { value: "single", label: "Alterar só este" },
-                      { value: "this_and_following", label: "Este e os próximos" },
-                      { value: "all", label: "Todos da série" },
-                    ]}
-                  />
-                )}
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => {
-                    setShowModal(false);
-                    setRepeatingTx(null);
-                  }}
-                >
-                  Cancelar
-                </Button>
-                <Button
-                  type="submit"
-                  loading={isSaving}
-                  feedbackState={saveFeedback}
-                >
-                  {saveFeedback === "success"
-                    ? "Salvo"
-                    : editingTx
-                      ? "Salvar alterações"
-                      : "Salvar lançamento"}
-                </Button>
-              </div>
-            </form>
+          {/* Rodapé fixo: botão secundário ~32% à esquerda, botão principal ocupando o restante */}
+          <div className="shrink-0 space-y-2 border-t-[0.5px] border-[var(--border)] bg-[var(--bg)] px-4 py-3 sm:px-5">
+            {editingTx?.recurrence_id && (
+              <CustomSelect
+                ariaLabel="Escopo da edição em série"
+                size="sm"
+                value={editSeriesScope}
+                onChange={(val) =>
+                  setEditSeriesScope(
+                    val as "single" | "this_and_following" | "all",
+                  )
+                }
+                options={[
+                  { value: "single", label: "Alterar só este" },
+                  { value: "this_and_following", label: "Este e os próximos" },
+                  { value: "all", label: "Todos da série" },
+                ]}
+              />
+            )}
+            <div className="flex items-center gap-2.5">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setShowModal(false);
+                  setRepeatingTx(null);
+                }}
+                className="h-11 w-[32%] shrink-0 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] text-[14px] font-medium text-[var(--fg)]"
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                loading={isSaving}
+                feedbackState={saveFeedback}
+                className="h-11 flex-1 rounded-full bg-[var(--fab-bg)] text-[14px] font-medium text-[var(--fab-fg)] hover:brightness-110"
+              >
+                {saveFeedback === "success"
+                  ? "Salvo"
+                  : editingTx
+                    ? "Salvar alterações"
+                    : "Salvar lançamento"}
+              </Button>
+            </div>
+          </div>
+        </form>
       </MotionSheet>
 
       {/* MODAL ESCOPO EXCLUSÃO EM SÉRIE */}

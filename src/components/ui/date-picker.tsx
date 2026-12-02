@@ -134,12 +134,12 @@ export function DatePicker({
   return (
     <div
       ref={containerRef}
-      className={cn("relative", label && "space-y-1.5", className)}
+      className={cn("relative", label && "space-y-1", className)}
     >
       {label && (
         <label
           htmlFor={triggerId}
-          className="block text-sm font-medium text-[var(--fg)]"
+          className="block text-[12px] font-normal leading-4 text-[var(--fg-muted)]"
         >
           {label}
         </label>
@@ -168,15 +168,15 @@ export function DatePicker({
           setOpen((prev) => !prev);
         }}
         className={cn(
-          "group flex w-full items-center justify-between gap-2 rounded-xl border bg-[var(--surface)] text-left transition-all duration-150",
-          "hover:border-[var(--accent)]/60 focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/25",
+          "group flex w-full items-center justify-between gap-2 rounded-[16px] border-[0.5px] bg-[var(--surface)] text-left transition-all duration-150",
+          "hover:border-[var(--accent)]/60 focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/20",
           size === "sm"
-            ? "min-h-10 px-3 py-1.5 text-xs font-medium"
-            : "min-h-11 px-3.5 py-2.5 text-sm font-medium",
+            ? "h-10 min-h-10 px-3 text-[12px] font-normal"
+            : "h-[46px] min-h-[46px] px-3.5 text-[14px] font-normal",
           open
             ? "border-[var(--accent)] ring-2 ring-[var(--accent)]/20"
             : error
-              ? "border-red-600 dark:border-red-400"
+              ? "border-[var(--danger)]"
               : "border-[var(--border)]",
         )}
       >
@@ -204,7 +204,7 @@ export function DatePicker({
         role="dialog"
         ariaLabel="Calendário de seleção de data"
         className={cn(
-          "absolute z-50 mt-1.5 w-72 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/98 p-3 shadow-xl shadow-black/15 backdrop-blur-xl dark:shadow-black/45",
+          "absolute z-50 mt-1.5 w-72 rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--surface)]/98 p-3 shadow-xl shadow-black/15 backdrop-blur-xl dark:shadow-black/45",
           align === "right" ? "right-0" : "left-0",
         )}
       >
@@ -213,24 +213,24 @@ export function DatePicker({
             type="button"
             aria-label="Mês anterior"
             onClick={() => shiftMonth(-1)}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg)] text-[var(--fg-muted)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--fg)]"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full border-[0.5px] border-[var(--border)] bg-[var(--bg)] text-[var(--fg-muted)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--fg)]"
           >
             <ChevronLeft className="h-4 w-4" aria-hidden="true" />
           </button>
-          <span className="text-xs font-bold text-[var(--fg)]">
+          <span className="text-[13px] font-medium text-[var(--fg)]">
             {MONTHS_PT[viewMonth0]} de {viewYear}
           </span>
           <button
             type="button"
             aria-label="Próximo mês"
             onClick={() => shiftMonth(1)}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg)] text-[var(--fg-muted)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--fg)]"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full border-[0.5px] border-[var(--border)] bg-[var(--bg)] text-[var(--fg-muted)] transition-colors hover:border-[var(--accent)]/50 hover:text-[var(--fg)]"
           >
             <ChevronRight className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="grid grid-cols-7 gap-1 pb-1 text-center text-[10px] font-semibold uppercase tracking-wide text-[var(--fg-muted)]">
+        <div className="grid grid-cols-7 gap-1 pb-1 text-center text-[10px] font-medium uppercase tracking-wide text-[var(--fg-muted)]">
           {WEEKDAYS_PT.map((wd) => (
             <span key={wd}>{wd}</span>
           ))}

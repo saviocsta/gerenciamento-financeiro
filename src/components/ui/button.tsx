@@ -21,15 +21,15 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const variantClasses: Record<ButtonVariant, string> = {
   primary:
-    "bg-[var(--accent)] text-[var(--accent-fg)] hover:opacity-95 shadow-sm",
+    "bg-[var(--fab-bg)] text-[var(--fab-fg)] hover:opacity-95",
   secondary:
-    "bg-[var(--surface-muted)] text-[var(--fg)] hover:opacity-90 border border-[var(--border)]",
+    "bg-[var(--active-surface)] text-[var(--accent)] hover:opacity-90 border-[0.5px] border-[var(--border)]",
   outline:
-    "bg-transparent text-[var(--fg)] border border-[var(--border)] hover:bg-[var(--surface-muted)]",
+    "bg-transparent text-[var(--fg)] border-[0.5px] border-[var(--border)] hover:bg-[var(--surface-muted)]",
   ghost:
     "bg-transparent text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-[var(--surface-muted)]",
   danger:
-    "bg-red-700 text-white hover:bg-red-800 dark:bg-red-600 dark:hover:bg-red-500 shadow-sm",
+    "bg-[var(--danger)] text-[#0B1020] hover:opacity-95",
 };
 
 export function Button({
@@ -53,8 +53,8 @@ export function Button({
     <button
       disabled={disabled || loading}
       className={cn(
-        "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors duration-150",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg)]",
+        "btn-step inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-4 py-2.5 text-[14px] font-medium transition-colors duration-150",
+        "focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2",
         "disabled:cursor-not-allowed disabled:opacity-60",
         variantClasses[variant],
         feedbackState === "error" && "anim-shake",

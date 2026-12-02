@@ -52,6 +52,7 @@ export interface MonthPickerProps {
   footerExtra?: ReactNode;
   referenceTodayYm?: string; // YYYY-MM opcional para botão "Este mês"
   size?: "sm" | "md";
+  borderless?: boolean;
   className?: string;
   align?: "left" | "right";
 }
@@ -80,6 +81,7 @@ export function MonthPicker({
   footerExtra,
   referenceTodayYm,
   size = "md",
+  borderless = false,
   className,
   align = "left",
 }: MonthPickerProps) {
@@ -163,17 +165,21 @@ export function MonthPicker({
           aria-label={ariaLabel ?? label ?? placeholder}
           onClick={openPopover}
           className={cn(
-            "group flex w-full items-center gap-2 rounded-xl border bg-[var(--surface)] text-left transition-all duration-150",
-            "hover:border-[var(--accent)]/60 focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/25",
-            size === "sm"
-              ? "min-h-10 px-3 py-1.5 text-xs font-medium"
-              : "min-h-11 px-3.5 py-2.5 text-sm font-medium",
+            "group flex w-full items-center gap-2 text-left transition-all duration-150",
+            borderless
+              ? "justify-center rounded-full bg-transparent px-2 py-1.5 text-[14px] font-medium focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+              : cn(
+                  "rounded-full border-[0.5px] bg-[var(--surface)] hover:border-[var(--border-strong)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/25",
+                  size === "sm"
+                    ? "min-h-10 px-3.5 py-1.5 text-[12px] font-medium"
+                    : "min-h-11 px-4 py-2.5 text-[14px] font-medium",
+                  open
+                    ? "border-[var(--accent)] ring-2 ring-[var(--accent)]/20"
+                    : error
+                      ? "border-[var(--danger)]"
+                      : "border-[var(--border)]",
+                ),
             allowClear && !hideTriggerClear && value ? "pr-9" : "",
-            open
-              ? "border-[var(--accent)] ring-2 ring-[var(--accent)]/20"
-              : error
-                ? "border-red-600 dark:border-red-400"
-                : "border-[var(--border)]",
           )}
         >
           <Calendar

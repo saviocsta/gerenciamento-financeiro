@@ -23,6 +23,8 @@ function getContrastingForeground(hexColor: string): string {
   return luminance > 0.36 ? "#042f2e" : "#ffffff";
 }
 
+const LEGACY_DEFAULT_ACCENTS = new Set(["#0F766E", "#14B8A6", "#3FB6A0"]);
+
 export function ThemeApplier({
   theme,
   accentColor,
@@ -32,12 +34,19 @@ export function ThemeApplier({
     const root = document.documentElement;
     root.setAttribute("data-theme", theme);
     root.setAttribute("data-reduced-motion", reducedMotion ? "true" : "false");
-    if (/^#[0-9A-Fa-f]{6}$/.test(accentColor)) {
-      root.style.setProperty("--accent", accentColor);
+    const normalized = accentColor?.toUpperCase() ?? "";
+    if (
+      /^#[0-9A-F]{6}$/.test(normalized) &&
+      !LEGACY_DEFAULT_ACCENTS.has(normalized)
+    ) {
+      root.style.setProperty("--accent", normalized);
       root.style.setProperty(
         "--accent-fg",
-        getContrastingForeground(accentColor),
+        getContrastingForeground(normalized),
       );
+    } else {
+      root.style.removeProperty("--accent");
+      root.style.removeProperty("--accent-fg");
     }
   }, [theme, accentColor, reducedMotion]);
 

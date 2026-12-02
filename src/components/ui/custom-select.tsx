@@ -119,11 +119,11 @@ export function CustomSelect({
   }
 
   return (
-    <div ref={containerRef} className={cn("relative", label && "space-y-1.5", className)}>
+    <div ref={containerRef} className={cn("relative", label && "space-y-1", className)}>
       {label && (
         <label
           htmlFor={triggerId}
-          className="block text-sm font-medium text-[var(--fg)]"
+          className="block text-[12px] font-normal leading-4 text-[var(--fg-muted)]"
         >
           {label}
         </label>
@@ -148,16 +148,16 @@ export function CustomSelect({
           setOpen((prev) => !prev);
         }}
         className={cn(
-          "group flex w-full items-center justify-between gap-2 rounded-xl border bg-[var(--surface)] text-left transition-all duration-150",
-          "hover:border-[var(--accent)]/60 focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/25",
+          "group flex w-full items-center justify-between gap-2 rounded-[16px] border-[0.5px] bg-[var(--surface)] text-left transition-all duration-150",
+          "hover:border-[var(--accent)]/60 focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/20",
           "disabled:cursor-not-allowed disabled:opacity-55",
           size === "sm"
-            ? "min-h-10 px-3 py-1.5 text-xs font-medium"
-            : "min-h-11 px-3.5 py-2.5 text-sm font-medium",
+            ? "h-10 min-h-10 px-3 text-[12px] font-normal"
+            : "h-[46px] min-h-[46px] px-3.5 text-[14px] font-normal",
           open
             ? "border-[var(--accent)] ring-2 ring-[var(--accent)]/20"
             : error
-              ? "border-red-600 dark:border-red-400"
+              ? "border-[var(--danger)]"
               : "border-[var(--border)]",
         )}
       >
@@ -193,12 +193,12 @@ export function CustomSelect({
         role="listbox"
         ariaLabel={label ?? ariaLabel ?? "Opções"}
         className={cn(
-          "absolute z-50 mt-1.5 max-h-64 min-w-full overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)]/98 p-1.5 shadow-xl shadow-black/10 backdrop-blur-xl dark:shadow-black/40",
+          "absolute z-50 mt-1.5 max-h-64 min-w-full overflow-y-auto rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--surface)]/98 p-1.5 shadow-xl shadow-black/10 backdrop-blur-xl dark:shadow-black/40",
           align === "right" ? "right-0" : "left-0",
         )}
       >
         {options.length === 0 ? (
-          <p className="px-3 py-2 text-xs text-[var(--fg-muted)]">
+          <p className="px-3 py-2 text-[12px] text-[var(--fg-muted)]">
             Nenhuma opção disponível
           </p>
         ) : (
@@ -214,13 +214,13 @@ export function CustomSelect({
                 onMouseEnter={() => setHighlightedIndex(idx)}
                 onClick={() => selectValue(option.value)}
                 className={cn(
-                  "flex w-full items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-left transition-colors",
-                  size === "sm" ? "text-xs" : "text-sm",
+                  "flex w-full items-center justify-between gap-2.5 rounded-[14px] px-3 py-2 text-left transition-colors",
+                  size === "sm" ? "text-[12px]" : "text-[14px]",
                   isSelected
-                    ? "bg-[var(--accent)]/12 font-semibold text-[var(--fg)]"
+                    ? "bg-[var(--active-surface)] font-medium text-[var(--fg)]"
                     : isHighlighted
-                      ? "bg-[var(--surface-muted)] text-[var(--fg)]"
-                      : "text-[var(--fg)] hover:bg-[var(--surface-muted)]",
+                      ? "bg-[var(--surface-muted)] font-normal text-[var(--fg)]"
+                      : "font-normal text-[var(--fg)] hover:bg-[var(--surface-muted)]",
                 )}
               >
                 <span className="flex min-w-0 flex-1 items-center gap-2">

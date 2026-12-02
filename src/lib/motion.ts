@@ -12,6 +12,8 @@
 
 export const EASE_ENTER = [0.22, 1, 0.36, 1] as const;
 export const EASE_EXIT = [0.4, 0, 1, 1] as const;
+/** Curva UI de alta precisão (sem overshoot) inspirada em design-taste-frontend */
+export const EASE_UI = [0.2, 0.8, 0.2, 1] as const;
 export const EASE_OUT = EASE_ENTER;
 
 export const DURATION = {
@@ -33,27 +35,27 @@ export const DURATION = {
   chart: 0.55,
 } as const;
 
-/** Mola suave para painéis, gavetas e sheets. */
+/** Mola suave e criticamente amortecida (sem bounce/overshoot) para painéis e sheets. */
 export const SPRING_SOFT = {
   type: "spring",
   stiffness: 340,
-  damping: 32,
+  damping: 36,
   mass: 0.85,
 } as const;
 
-/** Mola responsiva para indicadores deslizantes (menu inferior e abas). */
+/** Mola responsiva sem overshoot para indicadores deslizantes (menu inferior e abas). */
 export const SPRING_PILL = {
   type: "spring",
   stiffness: 420,
-  damping: 32,
+  damping: 38,
   mass: 0.78,
 } as const;
 
-/** Mola rápida para micro-interações (botões, switches, checks). */
+/** Mola rápida sem exagero para micro-interações (botões, switches, checks). */
 export const SPRING_SNAPPY = {
   type: "spring",
   stiffness: 500,
-  damping: 34,
+  damping: 40,
   mass: 0.65,
 } as const;
 

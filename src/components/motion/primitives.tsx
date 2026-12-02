@@ -79,7 +79,7 @@ export function MotionSheet({
         : "items-end justify-center p-0 sm:items-center sm:p-4";
 
   const roundedClasses =
-    align === "bottom" ? "rounded-t-3xl sm:rounded-2xl" : "rounded-2xl";
+    align === "bottom" ? "rounded-t-[24px] sm:rounded-[24px]" : "rounded-[24px]";
 
   return (
     <AnimatePresence>
@@ -150,9 +150,9 @@ export function MotionSheet({
                   if (!reducedMotion) dragControls.start(e);
                 }}
                 aria-hidden="true"
-                className="flex shrink-0 cursor-grab touch-none items-center justify-center pt-2.5 pb-1 active:cursor-grabbing sm:hidden"
+                className="flex shrink-0 cursor-grab touch-none items-center justify-center pt-2.5 pb-1 active:cursor-grabbing"
               >
-                <span className="h-1 w-10 rounded-full bg-[var(--border)]" />
+                <span className="h-1 w-10 rounded-full bg-[var(--fg-muted)]/35" />
               </div>
             )}
             {children}
@@ -249,7 +249,7 @@ export function AnimatedTabBar<T extends string>({
       role="tablist"
       aria-label={ariaLabel}
       className={cn(
-        "rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1",
+        "rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-1",
         scrollable
           ? "scrollbar-none flex flex-nowrap gap-1 overflow-x-auto"
           : "grid gap-1",
@@ -271,18 +271,18 @@ export function AnimatedTabBar<T extends string>({
             aria-selected={isActive}
             onClick={() => onSelect(item.id)}
             className={cn(
-              "relative inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors sm:text-sm",
+              "relative inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full px-3.5 py-1.5 text-[14px] font-medium transition-colors",
               scrollable && "shrink-0 whitespace-nowrap",
               isActive
-                ? "text-[var(--accent-fg)]"
-                : "text-[var(--fg-muted)] hover:text-[var(--fg)]",
+                ? "text-[var(--accent)]"
+                : "font-normal text-[var(--fg-muted)] hover:text-[var(--fg)]",
             )}
           >
             {isActive && (
               <motion.span
                 layoutId={layoutId}
                 transition={reducedMotion ? { duration: 0.01 } : SPRING_PILL}
-                className="absolute inset-0 rounded-lg bg-[var(--accent)] shadow-xs"
+                className="absolute inset-0 rounded-full bg-[var(--active-surface)]"
                 aria-hidden="true"
               />
             )}

@@ -73,7 +73,7 @@ export default async function AuthenticatedAppLayout({
           />
 
           <main className="w-full flex-1 lg:pl-64">
-            <div className="mx-auto w-full max-w-6xl px-4 pb-36 pt-5 sm:px-6 sm:pb-20 sm:pt-7">
+            <div className="mx-auto w-full max-w-6xl px-[14px] pb-40 pt-3.5 sm:px-6 sm:pb-24 sm:pt-6">
               <PageTransition reducedMotionPreference={reducedMotion}>
                 {children}
               </PageTransition>

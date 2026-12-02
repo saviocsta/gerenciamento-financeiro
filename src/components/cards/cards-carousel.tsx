@@ -2,12 +2,11 @@
 
 import Link from "next/link";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Plus, Sparkles } from "lucide-react";
+import { AlertTriangle, Plus } from "lucide-react";
 import { CardDetailModal } from "@/components/cards/card-detail-modal";
 import { CreditCardFormModal } from "@/components/cards/credit-card-form-modal";
 import { AnimatedProgressBar } from "@/components/motion/primitives";
 import { MoneyValue } from "@/components/privacy/privacy-provider";
-import { getEntityInitials } from "@/lib/finance/accounts";
 import { getReadableCardColors } from "@/lib/finance/color-contrast";
 import {
   computeCardStatementSummary,
@@ -31,6 +30,97 @@ interface CardsCarouselProps {
   transactions: TransactionRow[];
 }
 
+function normalizeBankSlug(name: string): string {
+  const clean = name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "");
+
+  if (clean.includes("nubank") || clean === "nu") return "nubank";
+  if (clean.includes("picpay")) return "picpay";
+  if (clean.includes("mercadopago")) return "mercadopago";
+  if (clean.includes("santander")) return "santander";
+  if (clean.includes("bradesco")) return "bradesco";
+  if (clean.includes("itau")) return "itau";
+  if (clean.includes("inter")) return "inter";
+  if (clean.includes("neon")) return "neon";
+  if (clean.includes("caixa")) return "caixa";
+  if (clean.includes("bancodobrasil") || clean === "bb") return "bb";
+  if (clean.includes("c6")) return "c6";
+  if (clean.includes("btg")) return "btg";
+  if (clean.includes("xp")) return "xp";
+  return clean || "card";
+}
+
+function resolveBankSurfaceColor(name: string, savedColor: string): string {
+  const slug = normalizeBankSlug(name);
+  const upper = savedColor.trim().toUpperCase();
+  // Aplica a cor sólida oficial do banco para Nubank (#6A35D9) e PicPay (#2F7D47)
+  // quando o cartão usa o tom padrão/original do banco, preservando personalizações explícitas
+  if (
+    slug === "nubank" &&
+    (upper === "#7C3AED" ||
+      upper === "#8A05BE" ||
+      upper === "#820AD1" ||
+      upper === "#6D28D9" ||
+      upper === "#9333EA" ||
+      upper === "#6A35D9")
+  ) {
+    return "#6A35D9";
+  }
+  if (
+    slug === "picpay" &&
+    (upper === "#16A34A" ||
+      upper === "#22C55E" ||
+      upper === "#10B981" ||
+      upper === "#11C76F" ||
+      upper === "#15803D" ||
+      upper === "#059669" ||
+      upper === "#2F7D47")
+  ) {
+    return "#2F7D47";
+  }
+  return savedColor || "#121A2B";
+}
+
+function BankWatermark({
+  bankName,
+  inkColor,
+}: {
+  bankName: string;
+  inkColor: string;
+}) {
+  const slug = normalizeBankSlug(bankName);
+  const [stage, setStage] = useState<"png" | "svg" | "abstract">("png");
+
+  if (stage !== "abstract") {
+    const src = `/assets/banks/${slug}.${stage}`;
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={src}
+        alt=""
+        aria-hidden="true"
+        onError={() => setStage((prev) => (prev === "png" ? "svg" : "abstract"))}
+        className="pointer-events-none absolute -right-5 top-1/2 z-0 h-[116px] w-auto max-w-[170px] -translate-y-1/2 select-none object-contain opacity-[0.11] brightness-0 invert"
+      />
+    );
+  }
+
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 180 180"
+      className="pointer-events-none absolute -right-7 top-1/2 z-0 h-36 w-36 -translate-y-1/2 select-none opacity-[0.10]"
+      fill="none"
+    >
+      <rect x="34" y="18" width="128" height="128" rx="44" fill={inkColor} />
+      <circle cx="52" cy="128" r="40" fill={inkColor} fillOpacity="0.6" />
+    </svg>
+  );
+}
+
 export function CardsCarousel({
   planId,
   todayIso,
@@ -41,7 +131,8 @@ export function CardsCarousel({
   transactions,
 }: CardsCarouselProps) {
   const [selectedCard, setSelectedCard] = useState<CreditCardRow | null>(null);
-  const [lastSelectedCard, setLastSelectedCard] = useState<CreditCardRow | null>(null);
+  const [lastSelectedCard, setLastSelectedCard] =
+    useState<CreditCardRow | null>(null);
   const [showNewCardModal, setShowNewCardModal] = useState(false);
   const [activeCardIdx, setActiveCardIdx] = useState(0);
   const carouselRef = useRef<HTMLDivElement>(null);
@@ -155,38 +246,32 @@ export function CardsCarousel({
     if (!el) return;
     const child = el.children[idx] as HTMLElement | undefined;
     if (!child) return;
-    child.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+    child.scrollIntoView({
+      behavior: "smooth",
+      inline: "start",
+      block: "nearest",
+    });
     setActiveCardIdx(idx);
   }
 
   const detailCard = selectedCard ?? lastSelectedCard;
 
   return (
-    <section className="space-y-2">
+    <section className="space-y-2.5">
       <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <h2 className="text-xs font-semibold text-[var(--fg-muted)]">
-            Cartões
-          </h2>
-          {bestCard && activeCards.length > 1 && (
-            <span className="inline-flex items-center gap-1 truncate rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
-              <Sparkles className="h-3 w-3 shrink-0" />
-              Melhor hoje: {bestCard.card.name}
-            </span>
-          )}
-        </div>
+        <h2 className="text-[15px] font-medium text-[var(--fg)]">Cartões</h2>
         <div className="flex shrink-0 items-center gap-2">
           <button
             type="button"
             onClick={() => setShowNewCardModal(true)}
-            className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--fg)] hover:bg-[var(--surface-muted)]"
+            className="inline-flex min-h-8 items-center gap-1 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-3 text-[12px] font-medium text-[var(--fg)] hover:border-[var(--border-strong)]"
           >
-            <Plus className="h-3.5 w-3.5" />
+            <Plus className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
             Cartão
           </button>
           <Link
             href="/categorias?aba=cartoes"
-            className="text-xs font-semibold text-[var(--accent)] hover:underline"
+            className="text-[12px] font-medium text-[var(--accent)] hover:underline"
           >
             Ver todos
           </Link>
@@ -197,18 +282,18 @@ export function CardsCarousel({
         <button
           type="button"
           onClick={() => setShowNewCardModal(true)}
-          className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-left transition hover:bg-[var(--surface-muted)]/60"
+          className="mb-list-card card-interactive flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left"
         >
           <div>
-            <p className="text-xs font-semibold text-[var(--fg)]">
-              Acompanhe suas faturas de cartão aqui
+            <p className="text-[14px] font-medium text-[var(--fg)]">
+              Acompanhe suas faturas aqui
             </p>
-            <p className="text-[11px] text-[var(--fg-muted)]">
-              Cadastre nome, cor, limite, fechamento e vencimento.
+            <p className="mt-0.5 text-[12px] font-normal text-[var(--fg-muted)]">
+              Cadastre banco, limite, fechamento e vencimento.
             </p>
           </div>
-          <span className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-[var(--accent)] px-3 text-xs font-semibold text-[var(--accent-fg)]">
-            <Plus className="h-3.5 w-3.5" />
+          <span className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full bg-[var(--fab-bg)] px-3.5 text-[12px] font-medium text-[var(--fab-fg)]">
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             Cartão
           </span>
         </button>
@@ -217,7 +302,7 @@ export function CardsCarousel({
           <div
             ref={carouselRef}
             onScroll={handleCarouselScroll}
-            className="-mx-1 flex snap-x snap-mandatory gap-3 overflow-x-auto px-1 py-1 scrollbar-none"
+            className="-mx-[14px] flex snap-x snap-mandatory gap-3 overflow-x-auto px-[14px] py-0.5 scrollbar-none sm:mx-0 sm:px-0"
           >
             {cardSummaries.map(({ raw, summary }, idx) => {
               const pct = Math.min(100, Math.max(0, summary.limitUsagePct));
@@ -225,8 +310,10 @@ export function CardsCarousel({
               const dueShort = `${dueParts[2]}/${dueParts[1]}`;
               const isBest =
                 bestCard?.card.id === raw.id && activeCards.length > 1;
-              const palette = getReadableCardColors(raw.color);
-              const isCentered = cardSummaries.length === 1 || idx === activeCardIdx;
+              const surfaceColor = resolveBankSurfaceColor(raw.name, raw.color);
+              const palette = getReadableCardColors(surfaceColor);
+              const isCentered =
+                cardSummaries.length === 1 || idx === activeCardIdx;
 
               return (
                 <button
@@ -236,49 +323,49 @@ export function CardsCarousel({
                     setSelectedCard(raw);
                     setLastSelectedCard(raw);
                   }}
-                  className={`flex w-[82%] shrink-0 snap-center flex-col justify-between gap-3 rounded-2xl border p-4 text-left transition-[transform,opacity,box-shadow] duration-200 sm:w-[278px] ${
+                  className={`card-interactive relative flex w-[78%] shrink-0 snap-start flex-col justify-between gap-2.5 overflow-hidden rounded-[24px] border-[0.5px] border-white/12 p-4 text-left transition-[transform,opacity] duration-200 sm:w-[276px] ${
                     isCentered
-                      ? "scale-100 border-white/25 opacity-100 shadow-lg shadow-black/15"
-                      : "scale-[0.96] border-white/10 opacity-85 shadow-xs sm:scale-100 sm:opacity-95"
+                      ? "opacity-100"
+                      : "opacity-90 sm:opacity-95"
                   }`}
                   style={{
-                    backgroundColor: raw.color,
+                    backgroundColor: surfaceColor,
                     color: palette.textColor,
                   }}
                 >
-                  {/* Topo: avatar iniciais + nome + vencimento */}
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <span
-                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold"
-                        style={{ backgroundColor: palette.chipBg }}
+                  {/* Marca d'água grande da logo branca do banco (ou formas arredondadas abstratas) */}
+                  <BankWatermark
+                    bankName={raw.name}
+                    inkColor={palette.textColor}
+                  />
+
+                  {/* Topo: nome do banco, vencimento e selo "Melhor" */}
+                  <div className="relative z-10 flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-[15px] font-medium leading-tight">
+                        {raw.name}
+                      </p>
+                      <p
+                        className="mt-0.5 text-[12px] font-normal tabular-nums"
+                        style={{ color: palette.mutedTextColor }}
                       >
-                        {getEntityInitials(raw.name)}
-                      </span>
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-bold">{raw.name}</p>
-                        <p
-                          className="text-[11px]"
-                          style={{ color: palette.mutedTextColor }}
-                        >
-                          Vence {dueShort}
-                        </p>
-                      </div>
+                        Vence {dueShort}
+                      </p>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-1">
+                    <div className="flex shrink-0 items-center gap-1.5">
                       {summary.effectiveAlertLevel !== "none" && (
                         <span
                           className="inline-flex h-6 w-6 items-center justify-center rounded-full"
                           style={{ backgroundColor: palette.chipBg }}
-                          title="Atenção ao limite ou teto pessoal"
+                          title="Atenção ao limite"
                         >
-                          <AlertTriangle className="h-3.5 w-3.5" />
+                          <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
                         </span>
                       )}
                       {isBest && (
                         <span
-                          className="rounded-full px-2 py-0.5 text-[10px] font-bold"
+                          className="rounded-full px-2.5 py-0.5 text-[12px] font-medium"
                           style={{ backgroundColor: palette.chipBg }}
                         >
                           Melhor
@@ -287,57 +374,47 @@ export function CardsCarousel({
                     </div>
                   </div>
 
-                  {/* Valores: fatura + limite livre */}
-                  <div className="flex items-end justify-between gap-2">
-                    <div>
-                      <p
-                        className="text-[11px]"
-                        style={{ color: palette.mutedTextColor }}
-                      >
-                        Fatura de {formatStatementMonthPt(statementMonth)}
-                      </p>
-                      <p className="text-base font-extrabold tabular-nums">
-                        <MoneyValue cents={summary.statementTotalCents} />
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <p
-                        className="text-[11px]"
-                        style={{ color: palette.mutedTextColor }}
-                      >
-                        Disponível
-                      </p>
-                      <p className="text-xs font-bold tabular-nums">
-                        <MoneyValue cents={summary.availableLimitCents} />
-                      </p>
-                    </div>
+                  {/* Meio: valor da fatura em 28px */}
+                  <div className="relative z-10">
+                    <p
+                      className="text-[12px] font-normal"
+                      style={{ color: palette.mutedTextColor }}
+                    >
+                      Fatura de {formatStatementMonthPt(statementMonth)}
+                    </p>
+                    <p className="mt-0.5 text-[28px] font-medium leading-[1.1] tracking-tight tabular-nums">
+                      <MoneyValue cents={summary.statementTotalCents} />
+                    </p>
                   </div>
 
-                  {/* Barra de limite usado e disponível */}
-                  <div className="space-y-1">
+                  {/* Base: barra de limite + "X% usado" e disponível */}
+                  <div className="relative z-10 space-y-1.5">
                     <AnimatedProgressBar
                       percent={pct}
                       ariaLabel={`Uso de limite do cartão ${raw.name}`}
-                      trackClassName="h-2 bg-transparent"
+                      trackClassName="h-1.5 bg-transparent"
                       trackStyle={{ backgroundColor: palette.trackBg }}
                       fillClassName="bg-transparent"
                       fillStyle={{
                         backgroundColor:
                           summary.limitAlertLevel === "exceeded_100"
-                            ? "#FCA5A5"
+                            ? "#F0716B"
                             : palette.fillColor,
                       }}
                     />
                     <div
-                      className="flex items-center justify-between text-[10px] tabular-nums"
+                      className="flex items-center justify-between gap-2 text-[12px] font-normal tabular-nums"
                       style={{ color: palette.mutedTextColor }}
                     >
+                      <span>{summary.limitUsagePct}% usado</span>
                       <span>
-                        Usado: <MoneyValue cents={summary.usedLimitCents} /> (
-                        {summary.limitUsagePct}%)
-                      </span>
-                      <span>
-                        Limite: <MoneyValue cents={raw.limit_cents} />
+                        Disponível{" "}
+                        <span
+                          className="font-medium"
+                          style={{ color: palette.textColor }}
+                        >
+                          <MoneyValue cents={summary.availableLimitCents} />
+                        </span>
                       </span>
                     </div>
                   </div>
@@ -362,7 +439,7 @@ export function CardsCarousel({
                     className={`h-1.5 rounded-full transition-all duration-200 ${
                       active
                         ? "w-5 bg-[var(--accent)]"
-                        : "w-1.5 bg-[var(--border)]"
+                        : "w-1.5 bg-[var(--border-strong)]"
                     }`}
                   />
                 );
@@ -372,7 +449,6 @@ export function CardsCarousel({
         </>
       )}
 
-      {/* Modal de detalhes ao tocar no cartão (mantém animação de saída suave) */}
       {detailCard && (
         <CardDetailModal
           key={detailCard.id}
@@ -388,7 +464,6 @@ export function CardsCarousel({
         />
       )}
 
-      {/* Formulário único "+ Cartão" */}
       <CreditCardFormModal
         open={showNewCardModal}
         planId={planId}

@@ -2,7 +2,6 @@ import {
   AlertTriangle,
   ArrowRight,
   BarChart3,
-  ChevronRight,
   FolderKanban,
   FolderPlus,
   Landmark,
@@ -20,14 +19,10 @@ import {
 import { ReorderableDashboard } from "@/components/dashboard/reorderable-dashboard";
 import { WidgetAndRemindersSync } from "@/components/native/widget-and-reminders-sync";
 import { FirstUseWizard } from "@/components/onboarding/first-use-wizard";
-import { PlanBadge } from "@/components/plans/plan-icon";
 import { MoneyValue } from "@/components/privacy/privacy-provider";
 import { Alert } from "@/components/ui/alert";
 import { EmptyState } from "@/components/ui/empty-state";
-import {
-  computeAccountsOverview,
-  isNeutralForBudgetTotals,
-} from "@/lib/finance/accounts";
+import { isNeutralForBudgetTotals } from "@/lib/finance/accounts";
 import { computeCardStatementSummary } from "@/lib/finance/credit-cards";
 import { shouldShowFirstUseOnboarding } from "@/lib/onboarding/eligibility";
 import { computeCategoryBudgetStatus } from "@/lib/finance/categories";
@@ -71,7 +66,7 @@ function formatYmShort(ym: string): string {
 export default async function InicioPage({
   searchParams,
 }: {
-  searchParams: Promise<{ aviso?: string }>;
+  searchParams: Promise<{ aviso?: string; editar?: string }>;
 }) {
   const params = await searchParams;
   const context = await getUserPlansContext();
@@ -137,29 +132,6 @@ export default async function InicioPage({
     installmentTotal: t.installment_total,
   }));
 
-  const accountsOverview = computeAccountsOverview(
-    data.accounts.map((a) => ({
-      id: a.id,
-      name: a.name,
-      color: a.color,
-      initialBalanceCents: a.initial_balance_cents,
-      balanceDate: a.balance_date,
-      isActive: a.is_active,
-      sortOrder: a.sort_order,
-    })),
-    data.transactions.map((t) => ({
-      id: t.id,
-      accountId: t.account_id,
-      creditCardId: t.credit_card_id,
-      type: t.type,
-      amountCents: t.amount_cents,
-      date: t.date,
-      status: t.status,
-      transferGroupId: t.transfer_group_id,
-      statementPaymentId: t.statement_payment_id,
-    })),
-  );
-
   const showOnboarding = shouldShowFirstUseOnboarding({
     onboardingCompleted: Boolean(profile?.onboarding_completed),
     transactionsCount: data.transactions.length,
@@ -212,9 +184,9 @@ export default async function InicioPage({
   });
   const firstNegativeMonth = forecast6m.negativeMonths[0] ?? null;
 
-  // Próximas contas pendentes (atrasadas recentes ou a vencer)
+  // Próximas contas pendentes (atrasadas recentes ou a vencer): exibe só as 3 primeiras + contagem total
   const categoryMap = new Map(data.categories.map((c) => [c.id, c]));
-  const upcomingBills: UpcomingBillItem[] = data.transactions
+  const allPendingExpenses = data.transactions
     .filter(
       (t) =>
         t.type === "expense" &&
@@ -222,8 +194,10 @@ export default async function InicioPage({
         !isNeutralForBudgetTotals(t) &&
         t.status === "pending",
     )
-    .sort((a, b) => a.date.localeCompare(b.date))
-    .slice(0, 5)
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  const upcomingBills: UpcomingBillItem[] = allPendingExpenses
+    .slice(0, 3)
     .map((t) => {
       const cat = t.category_id ? categoryMap.get(t.category_id) : undefined;
       return {
@@ -281,32 +255,46 @@ export default async function InicioPage({
 
   const initialOrder = normalizeDashboardOrder(profile?.dashboard_layout);
 
-  const showRemainingSeparately =
-    cycleSummary.remainingCents !== cycleSummary.availablePerDayCents;
-
   const hasAnyAlert =
     Boolean(firstNegativeMonth) ||
     categoryAlerts.length > 0 ||
     unconfirmedPastEvents.length > 0;
 
+  const availablePerDayColor =
+    cycleSummary.availablePerDayCents < 0
+      ? "text-[var(--danger)]"
+      : cycleSummary.availablePerDayCents > 0
+        ? "text-[var(--success)]"
+        : "text-[var(--fg)]";
+
+  const remainingCycleColor =
+    cycleSummary.remainingCents < 0
+      ? "text-[var(--danger)]"
+      : cycleSummary.remainingCents > 0
+        ? "text-[var(--success)]"
+        : "text-[var(--fg)]";
+
+  const openingBalanceColor =
+    cycleSummary.openingBalanceCents < 0
+      ? "text-[var(--danger)]"
+      : cycleSummary.openingBalanceCents > 0
+        ? "text-[var(--success)]"
+        : "text-[var(--fg)]";
+
   const cycleBlock = (
     <section className="space-y-4">
-      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-3">
-            <PlanBadge
-              icon={activePlan.icon}
-              color={activePlan.color}
-              size="md"
-            />
-            <div className="min-w-0">
-              <h1 className="truncate text-lg font-bold tracking-tight text-[var(--fg)] sm:text-xl">
-                {activePlan.name}
-              </h1>
-              <p className="text-xs text-[var(--fg-muted)]">
-                Visão até o próximo pagamento
-              </p>
-            </div>
+      <div className="mb-card p-5">
+        {/* Valor principal (36px) + botão "Posso comprar?" ao lado */}
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[12px] font-normal text-[var(--fg-muted)]">
+              Disponível por dia
+            </p>
+            <p
+              className={`mt-1 text-[36px] font-medium leading-[1.08] tracking-tight ${availablePerDayColor}`}
+            >
+              <MoneyValue cents={cycleSummary.availablePerDayCents} />
+            </p>
           </div>
 
           <CanIBuyButton
@@ -320,42 +308,17 @@ export default async function InicioPage({
           />
         </div>
 
-        {/* Destaque único: Disponível por dia (+ Sobra apenas quando diferente) */}
-        <div className="mt-4 flex flex-wrap items-end justify-between gap-3 rounded-xl border border-[var(--accent)]/30 bg-[var(--accent)]/10 px-4 py-3.5">
-          <div>
-            <p className="text-xs font-semibold text-[var(--accent)]">
-              Disponível por dia
-            </p>
-            <p
-              className={`mt-0.5 text-2xl font-extrabold tracking-tight sm:text-3xl ${
-                cycleSummary.availablePerDayCents < 0
-                  ? "text-[var(--danger)]"
-                  : "text-[var(--fg)]"
-              }`}
-            >
-              <MoneyValue cents={cycleSummary.availablePerDayCents} />
-            </p>
-          </div>
-
-          {showRemainingSeparately && (
-            <div className="text-right">
-              <p className="text-[11px] font-medium text-[var(--fg-muted)]">
-                Sobra no ciclo
-              </p>
-              <p
-                className={`mt-0.5 text-base font-bold ${
-                  cycleSummary.remainingCents < 0
-                    ? "text-[var(--danger)]"
-                    : "text-[var(--fg)]"
-                }`}
-              >
-                <MoneyValue cents={cycleSummary.remainingCents} />
-              </p>
-            </div>
-          )}
+        {/* Sobra no ciclo logo embaixo */}
+        <div className="mt-3 flex items-baseline gap-2">
+          <span className="text-[12px] font-normal text-[var(--fg-muted)]">
+            Sobra no ciclo
+          </span>
+          <span className={`text-[14px] font-medium ${remainingCycleColor}`}>
+            <MoneyValue cents={cycleSummary.remainingCents} />
+          </span>
         </div>
 
-        {/* Barra compacta do ciclo até o próximo pagamento */}
+        {/* Barra do ciclo com datas e "Faltam X dias" */}
         <CycleProgressStrip
           totalDays={cycleSummary.totalDays}
           remainingDays={cycleSummary.remainingDays}
@@ -365,91 +328,89 @@ export default async function InicioPage({
           pendingBillsInCycleCents={pendingBillsInCycleCents}
         />
 
-        {/* Linha compacta com Saldo inicial, Entradas e Saídas */}
-        <div className="mt-4 grid grid-cols-3 gap-2 border-t border-[var(--border)] pt-3.5 sm:gap-4">
-          <div>
-            <p className="text-[11px] font-medium text-[var(--fg-muted)]">
+        {/* Linha única: Saldo inicial, Entradas e Saídas */}
+        <div className="mt-4 grid grid-cols-3 gap-2 border-t-[0.5px] border-[var(--border)] pt-4 sm:gap-4">
+          <div className="min-w-0">
+            <p className="text-[12px] font-normal text-[var(--fg-muted)]">
               Saldo inicial
             </p>
-            <p className="mt-0.5 text-sm font-bold text-[var(--fg)] sm:text-base">
+            <p className={`mt-1 truncate text-[14px] font-medium ${openingBalanceColor}`}>
               <MoneyValue cents={cycleSummary.openingBalanceCents} />
             </p>
           </div>
-          <div className="border-l border-[var(--border)] pl-2.5 sm:pl-4">
-            <p className="text-[11px] font-medium text-[var(--fg-muted)]">
+          <div className="min-w-0 border-l-[0.5px] border-[var(--border)] pl-3 sm:pl-4">
+            <p className="text-[12px] font-normal text-[var(--fg-muted)]">
               Entradas
             </p>
-            <p className="mt-0.5 text-sm font-bold text-[var(--success)] sm:text-base">
+            <p className="mt-1 truncate text-[14px] font-medium text-[var(--success)]">
               <MoneyValue cents={cycleSummary.totalInflowsCents} prefix="+" />
             </p>
           </div>
-          <div className="border-l border-[var(--border)] pl-2.5 sm:pl-4">
-            <p className="text-[11px] font-medium text-[var(--fg-muted)]">
+          <div className="min-w-0 border-l-[0.5px] border-[var(--border)] pl-3 sm:pl-4">
+            <p className="text-[12px] font-normal text-[var(--fg-muted)]">
               Saídas
             </p>
-            <p className="mt-0.5 text-sm font-bold text-[var(--danger)] sm:text-base">
+            <p className="mt-1 truncate text-[14px] font-medium text-[var(--danger)]">
               <MoneyValue cents={cycleSummary.totalOutflowsCents} prefix="-" />
             </p>
           </div>
         </div>
       </div>
 
-      {/* Próximas contas com botão rápido "Marcar como paga" */}
-      <UpcomingBillsCard bills={upcomingBills} todayIso={todayIso} />
+      {/* Próximas contas: somente as 3 primeiras + "Ver todas (N)" */}
+      <UpcomingBillsCard
+        bills={upcomingBills}
+        totalPendingCount={allPendingExpenses.length}
+        todayIso={todayIso}
+      />
     </section>
   );
 
   // Só renderiza bloco de alertas quando houver alerta real (mês negativo ou limite >= 80%)
   const alertsBlock = hasAnyAlert ? (
-    <section className="space-y-2.5">
+    <section className="space-y-3">
       {firstNegativeMonth && (
         <Link
           href="/planejar"
-          className="flex items-center justify-between gap-3 rounded-2xl border border-red-500/35 bg-red-500/10 px-4 py-3 text-xs text-red-700 transition-colors hover:bg-red-500/15 dark:text-red-300"
+          className="card-interactive flex items-center gap-3 rounded-[20px] border-[0.5px] border-[var(--danger)]/35 bg-[var(--danger)]/10 px-4 py-3 text-[12px] text-[var(--danger)]"
         >
-          <div className="flex min-w-0 items-center gap-2.5">
-            <TrendingDown className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <div className="min-w-0">
-              <p className="font-bold">
-                Atenção: saldo negativo previsto em{" "}
-                {formatYmShort(firstNegativeMonth.month)}
-              </p>
-              <p className="mt-0.5 opacity-90">
-                Fechamento projetado:{" "}
-                <MoneyValue
-                  cents={firstNegativeMonth.closingBalanceCents}
-                  className="font-bold"
-                />
-                {forecast6m.negativeMonths.length > 1
-                  ? ` (${forecast6m.negativeMonths.length} meses no vermelho)`
-                  : ""}
-              </p>
-            </div>
+          <TrendingDown className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <div className="min-w-0">
+            <p className="text-[14px] font-medium text-[var(--fg)]">
+              Saldo negativo previsto em{" "}
+              {formatYmShort(firstNegativeMonth.month)}
+            </p>
+            <p className="mt-0.5 text-[12px] font-normal text-[var(--fg-muted)]">
+              Fechamento projetado:{" "}
+              <MoneyValue
+                cents={firstNegativeMonth.closingBalanceCents}
+                className="font-medium text-[var(--danger)]"
+              />
+              {forecast6m.negativeMonths.length > 1
+                ? ` · ${forecast6m.negativeMonths.length} meses no vermelho`
+                : ""}
+            </p>
           </div>
-          <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />
         </Link>
       )}
 
       {unconfirmedPastEvents.length > 0 && (
         <Link
           href="/pagamentos?aba=eventos"
-          className="flex items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 transition-colors hover:bg-amber-500/15 dark:text-amber-200"
+          className="card-interactive flex items-center gap-3 rounded-[20px] border-[0.5px] border-amber-400/35 bg-amber-400/10 px-4 py-3 text-[12px] text-amber-300"
         >
-          <div className="flex min-w-0 items-center gap-2.5">
-            <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <div className="min-w-0">
-              <p className="font-bold">
-                {unconfirmedPastEvents.length === 1
-                  ? `Confirmar recebimento: ${unconfirmedPastEvents[0]!.label}`
-                  : `${unconfirmedPastEvents.length} eventos previstos aguardam confirmação`}
-              </p>
-              <p className="mt-0.5 opacity-90">
-                Eventos marcados como &ldquo;Previsto&rdquo; em datas passadas não
-                entram no saldo realizado até você confirmar o recebimento.
-              </p>
-            </div>
+          <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <div className="min-w-0">
+            <p className="text-[14px] font-medium text-[var(--fg)]">
+              {unconfirmedPastEvents.length === 1
+                ? `Confirmar recebimento: ${unconfirmedPastEvents[0]!.label}`
+                : `${unconfirmedPastEvents.length} eventos previstos aguardam confirmação`}
+            </p>
+            <p className="mt-0.5 text-[12px] font-normal text-[var(--fg-muted)]">
+              Eventos marcados como &ldquo;Previsto&rdquo; em datas passadas não
+              entram no saldo realizado até você confirmar o recebimento.
+            </p>
           </div>
-          <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />
         </Link>
       )}
 
@@ -475,83 +436,31 @@ export default async function InicioPage({
 
   const shortcutsBlock = (
     <section
-      aria-label="Mais ferramentas"
-      className="divide-y divide-[var(--border)] overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]"
+      aria-label="Atalhos rápidos"
+      className="flex flex-wrap items-center gap-2.5"
     >
       <Link
         href="/relatorios"
-        className="flex items-center justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-[var(--bg)]/60"
+        className="card-interactive inline-flex min-h-10 items-center gap-2 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-[14px] font-medium text-[var(--fg)] hover:border-[var(--border-strong)]"
       >
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent)]/12 text-[var(--accent)]">
-            <BarChart3 className="h-4 w-4" aria-hidden="true" />
-          </span>
-          <div className="min-w-0">
-            <h2 className="text-sm font-bold text-[var(--fg)]">
-              Relatórios e Resumo do Mês
-            </h2>
-            <p className="truncate text-xs text-[var(--fg-muted)]">
-              Gráfico de rosca, resumo mensal, XLSX, CSV, OFX e PDF
-            </p>
-          </div>
-        </div>
-        <ChevronRight className="h-4 w-4 shrink-0 text-[var(--fg-muted)]" aria-hidden="true" />
+        <BarChart3 className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+        <span>Relatórios</span>
       </Link>
 
       <Link
         href="/categorias?aba=contas"
-        className="flex items-center justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-[var(--bg)]/60"
+        className="card-interactive inline-flex min-h-10 items-center gap-2 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-[14px] font-medium text-[var(--fg)] hover:border-[var(--border-strong)]"
       >
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent)]/12 text-[var(--accent)]">
-            <Landmark className="h-4 w-4" aria-hidden="true" />
-          </span>
-          <div className="min-w-0">
-            <h2 className="text-sm font-bold text-[var(--fg)]">
-              Contas e Cartões
-            </h2>
-            <p className="truncate text-xs text-[var(--fg-muted)]">
-              {accountsOverview.summaries.length > 0 ? (
-                <>
-                  Total em contas:{" "}
-                  <strong className="text-[var(--fg)]">
-                    <MoneyValue
-                      cents={accountsOverview.totalCurrentBalanceCents}
-                    />
-                  </strong>{" "}
-                  · {data.creditCards.length}{" "}
-                  {data.creditCards.length === 1 ? "cartão" : "cartões"}
-                </>
-              ) : (
-                <>
-                  {data.categories.length} categorias · {data.creditCards.length}{" "}
-                  {data.creditCards.length === 1 ? "cartão" : "cartões"}
-                </>
-              )}
-            </p>
-          </div>
-        </div>
-        <ChevronRight className="h-4 w-4 shrink-0 text-[var(--fg-muted)]" aria-hidden="true" />
+        <Landmark className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+        <span>Contas e cartões</span>
       </Link>
 
       <Link
         href="/planejamentos"
-        className="flex items-center justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-[var(--bg)]/60"
+        className="card-interactive inline-flex min-h-10 items-center gap-2 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-[14px] font-medium text-[var(--fg)] hover:border-[var(--border-strong)]"
       >
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent)]/12 text-[var(--accent)]">
-            <FolderKanban className="h-4 w-4" aria-hidden="true" />
-          </span>
-          <div className="min-w-0">
-            <h2 className="text-sm font-bold text-[var(--fg)]">
-              Planejamentos
-            </h2>
-            <p className="truncate text-xs text-[var(--fg-muted)]">
-              Trocar, duplicar ou comparar
-            </p>
-          </div>
-        </div>
-        <ChevronRight className="h-4 w-4 shrink-0 text-[var(--fg-muted)]" aria-hidden="true" />
+        <FolderKanban className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+        <span>Planejamentos</span>
       </Link>
     </section>
   );
@@ -647,6 +556,7 @@ export default async function InicioPage({
 
       <ReorderableDashboard
         initialOrder={initialOrder}
+        initialEditing={params.editar === "1"}
         blocks={{
           cycle_summary: {
             title: "Ciclo e próximas contas",

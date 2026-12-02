@@ -4,22 +4,31 @@
   color-scheme: light;
   --font-sans: "Segoe UI", "Inter", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, monospace;
-  --bg: #f8fafc;
+  --bg: #f6f8fb;
   --surface: #ffffff;
-  --surface-muted: #f1f5f9;
-  --border: #e2e8f0;
+  --surface-muted: #edf2f7;
+  --border: rgba(15, 23, 42, 0.08);
+  --border-strong: rgba(15, 23, 42, 0.16);
   --fg: #0f172a;
-  --fg-muted: #475569;
-  --accent: #0f766e;
+  --fg-muted: #64748b;
+  --accent: #1f8f7e;
   --accent-fg: #ffffff;
-  --danger: #b91c1c;
-  --success: #047857;
+  --fab-bg: #1f8f7e;
+  --fab-fg: #ffffff;
+  --active-surface: #e6f5f2;
+  --segment-active: #1f6f63;
+  --danger: #dc4c46;
+  --success: #16a34a;
+  --warning: #d97706;
 
-  /* Padrão único de animação do Meu Bolso (alinhado com src/lib/motion.ts) */
+  /* Padrão único de animação do Meu Bolso (alinhado com src/lib/motion.ts + design-taste-frontend) */
+  --ease-ui: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-enter: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
   --ease-out: var(--ease-enter);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-hover-in: 150ms;
+  --dur-hover-out: 120ms;
   --dur-tap: 120ms;
   --dur-fast: 140ms;
   --dur-exit: 160ms;
@@ -37,31 +46,43 @@
   :root[data-theme="system"],
   :root:not([data-theme]) {
     color-scheme: dark;
-    --bg: #0b1120;
-    --surface: #111827;
-    --surface-muted: #1e293b;
-    --border: #334155;
-    --fg: #f8fafc;
-    --fg-muted: #94a3b8;
-    --accent: #14b8a6;
-    --accent-fg: #042f2e;
-    --danger: #f87171;
-    --success: #34d399;
+    --bg: #0b1020;
+    --surface: #121a2b;
+    --surface-muted: #182235;
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --fg: #e8ecf4;
+    --fg-muted: #8a93a6;
+    --accent: #3fb6a0;
+    --accent-fg: #071917;
+    --fab-bg: #1f8f7e;
+    --fab-fg: #e8ecf4;
+    --active-surface: #17303a;
+    --segment-active: #1f6f63;
+    --danger: #f0716b;
+    --success: #4ade9a;
+    --warning: #f0a93a;
   }
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0b1120;
-  --surface: #111827;
-  --surface-muted: #1e293b;
-  --border: #334155;
-  --fg: #f8fafc;
-  --fg-muted: #94a3b8;
-  --accent: #14b8a6;
-  --accent-fg: #042f2e;
-  --danger: #f87171;
-  --success: #34d399;
+  --bg: #0b1020;
+  --surface: #121a2b;
+  --surface-muted: #182235;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --fg: #e8ecf4;
+  --fg-muted: #8a93a6;
+  --accent: #3fb6a0;
+  --accent-fg: #071917;
+  --fab-bg: #1f8f7e;
+  --fab-fg: #e8ecf4;
+  --active-surface: #17303a;
+  --segment-active: #1f6f63;
+  --danger: #f0716b;
+  --success: #4ade9a;
+  --warning: #f0a93a;
 }
 
 * {
@@ -116,12 +137,26 @@ select {
   display: none;
 }
 
-/* Cards e painéis com efeito de vidro (blur 24px, fundo 89% opaco, fallback quase sólido) */
+/* Cards e superfícies no padrão visual do Meu Bolso (0.5px, raio 24/20) */
 .card-surface {
   background-color: var(--surface);
   color: var(--fg);
-  border: 1px solid var(--border);
-  border-radius: 1rem;
+  border: 0.5px solid var(--border);
+  border-radius: 24px;
+}
+
+.mb-card {
+  background-color: var(--surface);
+  color: var(--fg);
+  border: 0.5px solid var(--border);
+  border-radius: 24px;
+}
+
+.mb-list-card {
+  background-color: var(--surface);
+  color: var(--fg);
+  border: 0.5px solid var(--border);
+  border-radius: 20px;
 }
 
 .glass-overlay {
@@ -347,7 +382,7 @@ a[href]:not([data-no-press]),
   transition-property: scale, color, background-color, border-color, opacity,
     box-shadow, transform;
   transition-duration: var(--dur-tap);
-  transition-timing-function: var(--ease-enter);
+  transition-timing-function: var(--ease-ui);
 }
 
 button:not(:disabled):not([data-no-press]):active,
@@ -355,6 +390,32 @@ button:not(:disabled):not([data-no-press]):active,
 a[href]:not([data-no-press]):active,
 .pressable:active {
   scale: 0.97;
+}
+
+/* Camada de hover refinada (design-taste-frontend: somente ponteiro fino, sem exagero) */
+@media (hover: hover) and (pointer: fine) {
+  .card-interactive {
+    transition: transform 180ms var(--ease-ui),
+      border-color 180ms var(--ease-ui),
+      background-color 180ms var(--ease-ui);
+  }
+  .card-interactive:hover {
+    transform: translateY(-2px);
+    border-color: var(--border-strong);
+  }
+  .btn-step {
+    transition: transform var(--dur-hover-in) var(--ease-ui),
+      background-color var(--dur-hover-in) var(--ease-ui),
+      border-color var(--dur-hover-in) var(--ease-ui),
+      opacity var(--dur-hover-in) var(--ease-ui),
+      scale var(--dur-tap) var(--ease-ui);
+  }
+  .btn-step:not(:disabled):hover {
+    transform: translateY(-1px);
+  }
+  .btn-step:not(:disabled):active {
+    transform: translateY(0.5px);
+  }
 }
 
 /* Destaque suave de foco em campos de formulário */

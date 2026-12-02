@@ -23,9 +23,8 @@ import {
   ArrowUp,
   Check,
   GripVertical,
-  SlidersHorizontal,
 } from "lucide-react";
-import { useState, useTransition, type ReactNode } from "react";
+import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { saveDashboardLayoutAction } from "@/app/actions/profile";
 import { useAppReducedMotion } from "@/components/motion/motion-provider";
 import { StaggerCard } from "@/components/motion/primitives";
@@ -68,13 +67,13 @@ function SortableBlock({
       style={style}
       className={`relative ${isDragging ? "z-30 scale-[1.01] opacity-90 shadow-lg" : ""} ${
         isEditing
-          ? "rounded-2xl border border-dashed border-[var(--accent)]/60 p-2"
+          ? "rounded-[24px] border-[0.5px] border-dashed border-[var(--accent)]/60 p-2"
           : ""
       }`}
     >
       {isEditing && (
         <div className="mb-2 flex items-center justify-end gap-1 px-1">
-          <span className="mr-auto text-[11px] font-semibold uppercase tracking-wider text-[var(--accent)]">
+          <span className="mr-auto text-[12px] font-medium text-[var(--accent)]">
             {item.title}
           </span>
           <button
@@ -82,7 +81,7 @@ function SortableBlock({
             aria-label={`Mover bloco ${item.title} para cima`}
             disabled={index === 0}
             onClick={() => onMove(index, index - 1)}
-            className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] disabled:opacity-35"
+            className="rounded-full p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] disabled:opacity-35"
           >
             <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -91,7 +90,7 @@ function SortableBlock({
             aria-label={`Mover bloco ${item.title} para baixo`}
             disabled={index === total - 1}
             onClick={() => onMove(index, index + 1)}
-            className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] disabled:opacity-35"
+            className="rounded-full p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] disabled:opacity-35"
           >
             <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -100,7 +99,7 @@ function SortableBlock({
             aria-label={`Arrastar bloco ${item.title}`}
             {...attributes}
             {...listeners}
-            className="cursor-grab rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] active:cursor-grabbing"
+            className="cursor-grab rounded-full p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] active:cursor-grabbing"
           >
             <GripVertical className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -115,14 +114,29 @@ function SortableBlock({
 
 export function ReorderableDashboard({
   initialOrder,
+  initialEditing = false,
   blocks,
 }: {
   initialOrder: DashboardBlockId[];
+  initialEditing?: boolean;
   blocks: Partial<Record<DashboardBlockId, { title: string; content: ReactNode }>>;
 }) {
   const [order, setOrder] = useState<DashboardBlockId[]>(initialOrder);
-  const [isEditing, setIsEditing] = useState(false);
+  const [isEditing, setIsEditing] = useState(initialEditing);
   const [, startTransition] = useTransition();
+
+  useEffect(() => {
+    function handleToggleEdit() {
+      setIsEditing((prev) => !prev);
+    }
+    window.addEventListener("meubolso:toggle-edit-dashboard", handleToggleEdit);
+    return () => {
+      window.removeEventListener(
+        "meubolso:toggle-edit-dashboard",
+        handleToggleEdit,
+      );
+    };
+  }, []);
 
   const visibleOrder = order.filter((id) => Boolean(blocks[id]?.content));
 
@@ -162,6 +176,22 @@ export function ReorderableDashboard({
 
   return (
     <div className="space-y-4">
+      {isEditing && (
+        <div className="flex items-center justify-between gap-2 rounded-full border-[0.5px] border-[var(--accent)]/40 bg-[var(--active-surface)] px-4 py-2">
+          <span className="text-[12px] font-medium text-[var(--accent)]">
+            Arraste ou mova os blocos da tela
+          </span>
+          <button
+            type="button"
+            onClick={() => setIsEditing(false)}
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-[var(--fab-bg)] px-3 text-[12px] font-medium text-[var(--fab-fg)]"
+          >
+            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+            Concluir
+          </button>
+        </div>
+      )}
+
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}
@@ -189,30 +219,6 @@ export function ReorderableDashboard({
           </div>
         </SortableContext>
       </DndContext>
-
-      <div className="flex justify-end">
-        <button
-          type="button"
-          onClick={() => setIsEditing((prev) => !prev)}
-          className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors ${
-            isEditing
-              ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]"
-              : "border-[var(--border)] bg-[var(--surface)] text-[var(--fg-muted)] hover:text-[var(--fg)]"
-          }`}
-        >
-          {isEditing ? (
-            <>
-              <Check className="h-3.5 w-3.5" aria-hidden="true" />
-              Concluir edição
-            </>
-          ) : (
-            <>
-              <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-              Editar tela
-            </>
-          )}
-        </button>
-      </div>
     </div>
   );
 }

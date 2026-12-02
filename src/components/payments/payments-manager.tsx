@@ -2,12 +2,14 @@
 
 import {
   AlertTriangle,
+  Banknote,
   CalendarClock,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  CircleDashed,
+  Circle,
   Pause,
   Pencil,
   Play,
@@ -35,10 +37,10 @@ import {
   togglePayScheduleAction,
   type PayScheduleActionResult,
 } from "@/app/actions/payments";
-import { PageHeader } from "@/components/layout/page-header";
 import {
   AnimatedCheckIcon,
   AnimatedProgressBar,
+  AnimatedSwitch,
   AnimatedTabBar,
   CollapsibleSection,
   DirectionalSlide,
@@ -238,6 +240,7 @@ export function PaymentsManager({
   );
   const [q1AdvancePct, setQ1AdvancePct] = useState(40);
   const [q1AdvanceFixedInput, setQ1AdvanceFixedInput] = useState("");
+  const [showHolidaySubView, setShowHolidaySubView] = useState(false);
 
   // Estado do formulário de evento
   const [eventType, setEventType] =
@@ -379,6 +382,7 @@ export function PaymentsManager({
     setPostponeIfSaturday(false);
     setWizardStep(1);
     setShowAdvancedOptions(false);
+    setShowHolidaySubView(false);
   }
 
   function openNewScheduleModal() {
@@ -493,9 +497,8 @@ export function PaymentsManager({
       setQ1AdvanceFixedInput("");
     }
 
-    setShowAdvancedOptions(
-      parsedLoans.length > 0 || parsedAdjustments.length > 0,
-    );
+    setShowAdvancedOptions(false);
+    setShowHolidaySubView(false);
     setWizardStep(1);
     setShowScheduleModal(true);
   }
@@ -687,8 +690,40 @@ export function PaymentsManager({
     return nextMonthDates[0]?.adjustedDate ?? thisMonthDates[0]?.adjustedDate ?? null;
   }
 
-  const showRemainingSeparately =
-    cycleSummary.remainingCents !== cycleSummary.availablePerDayCents;
+  // Resumo para os cards "Rendas do ciclo" e "Eventos" na aba Resumo
+  const activeSchedulesSummary = useMemo(() => {
+    const active = schedules.filter((s) => s.is_active);
+    let totalMonthlyNetCents = 0;
+    for (const s of active) {
+      const resolved = resolveScheduleAmountsForMonth(
+        mapPayScheduleRowToResolved(s),
+        currentMonthYm,
+      );
+      totalMonthlyNetCents += resolved.monthlyNetCents;
+    }
+    return {
+      activeCount: active.length,
+      totalCount: schedules.length,
+      totalMonthlyNetCents,
+    };
+  }, [schedules, currentMonthYm]);
+
+  const eventsQuickSummary = useMemo(() => {
+    const upcoming = payEvents
+      .filter((ev) => ev.event_type !== "no_salary" && ev.status === "expected")
+      .sort((a, b) => a.adjusted_date.localeCompare(b.adjusted_date));
+    const nextEvent = upcoming.find((ev) => ev.adjusted_date >= todayIso) ?? upcoming[0] ?? null;
+    const totalExpectedCents = upcoming.reduce(
+      (sum, ev) => sum + Math.max(0, ev.amount_cents),
+      0,
+    );
+    return {
+      totalCount: payEvents.length,
+      upcomingCount: upcoming.length,
+      nextEvent,
+      totalExpectedCents,
+    };
+  }, [payEvents, todayIso]);
 
   // Eventos "Previsto" em datas passadas não entram no saldo realizado até confirmação
   const unconfirmedPastEvents = useMemo(
@@ -730,22 +765,22 @@ export function PaymentsManager({
     unconfirmedPastEvents.length > 0 ? (
       <section
         aria-label="Confirmação de recebimento pendente"
-        className="space-y-2.5 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs"
+        className="space-y-3 rounded-[20px] border-[0.5px] border-amber-400/35 bg-amber-400/10 p-4 text-[12px]"
       >
         <div className="flex items-start gap-2.5">
           <AlertTriangle
-            className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400"
+            className="mt-0.5 h-4 w-4 shrink-0 text-amber-300"
             aria-hidden="true"
           />
           <div className="min-w-0">
-            <p className="font-bold text-[var(--fg)]">
+            <p className="text-[14px] font-medium text-[var(--fg)]">
               Você recebeu{" "}
               {unconfirmedPastEvents.length === 1
                 ? "este evento previsto"
                 : "estes eventos previstos"}
               ?
             </p>
-            <p className="mt-0.5 text-[11px] text-[var(--fg-muted)]">
+            <p className="mt-0.5 text-[12px] font-normal text-[var(--fg-muted)]">
               Eventos marcados como &ldquo;Previsto&rdquo; em datas passadas não
               entram no saldo realizado até você confirmar.
             </p>
@@ -755,17 +790,17 @@ export function PaymentsManager({
           {unconfirmedPastEvents.map((ev) => (
             <li
               key={ev.id}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5"
             >
               <div className="min-w-0">
-                <p className="truncate font-semibold text-[var(--fg)]">
+                <p className="truncate text-[14px] font-medium text-[var(--fg)]">
                   {ev.label}
                 </p>
-                <p className="text-[11px] tabular-nums text-[var(--fg-muted)]">
+                <p className="text-[12px] tabular-nums text-[var(--fg-muted)]">
                   {formatIsoDateBr(ev.adjusted_date)} ·{" "}
-                  <strong className="text-[var(--success)]">
+                  <span className="font-medium text-[var(--success)]">
                     {formatMoney(ev.amount_cents)}
-                  </strong>
+                  </span>
                 </p>
               </div>
               <Button
@@ -774,10 +809,10 @@ export function PaymentsManager({
                 onClick={() =>
                   runAction(() => togglePayEventStatusAction(ev.id, "received"))
                 }
-                className="min-h-8 px-3 text-xs"
+                className="min-h-8 px-3.5 py-1 text-[12px]"
               >
                 <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                Confirmar recebimento
+                Confirmar
               </Button>
             </li>
           ))}
@@ -792,9 +827,34 @@ export function PaymentsManager({
       100,
   );
 
+  const availablePerDayColor =
+    cycleSummary.availablePerDayCents < 0
+      ? "text-[var(--danger)]"
+      : cycleSummary.availablePerDayCents > 0
+        ? "text-[var(--success)]"
+        : "text-[var(--fg)]";
+
+  const remainingCycleColor =
+    cycleSummary.remainingCents < 0
+      ? "text-[var(--danger)]"
+      : cycleSummary.remainingCents > 0
+        ? "text-[var(--success)]"
+        : "text-[var(--fg)]";
+
+  const openingBalanceColor =
+    cycleSummary.openingBalanceCents < 0
+      ? "text-[var(--danger)]"
+      : cycleSummary.openingBalanceCents > 0
+        ? "text-[var(--success)]"
+        : "text-[var(--fg)]";
+
   return (
-    <div className="space-y-4 sm:space-y-5">
-      <PageHeader title="Salário e Renda" />
+    <div className="space-y-4">
+      <div className="hidden items-center justify-between lg:flex">
+        <h1 className="text-[16px] font-medium text-[var(--fg)]">
+          Salário e Renda
+        </h1>
+      </div>
 
       <FloatingToast
         message={notice?.text ?? null}
@@ -802,7 +862,7 @@ export function PaymentsManager({
         onDismiss={() => setNotice(null)}
       />
 
-      {/* ABAS: RESUMO | RENDAS | EVENTOS */}
+      {/* ABAS EM PÍLULA: RESUMO | RENDAS | EVENTOS */}
       <AnimatedTabBar
         layoutId="payments-main-tabs"
         ariaLabel="Seções de salário e renda"
@@ -810,105 +870,203 @@ export function PaymentsManager({
         onSelect={selectTab}
         items={[
           { id: "summary", label: "Resumo" },
-          { id: "incomes", label: `Rendas (${schedules.length})` },
-          { id: "events", label: `Eventos (${payEvents.length})` },
+          { id: "incomes", label: "Rendas" },
+          { id: "events", label: "Eventos" },
         ]}
       />
 
       <DirectionalSlide slideKey={activeTab} direction={tabDir}>
-      {/* ABA 1: RESUMO COMPACTO DO CICLO ATUAL */}
+      {/* ABA 1: RESUMO DO CICLO + RENDAS DO CICLO + ATALHO EVENTOS */}
       {activeTab === "summary" && (
         <div className="space-y-4">
           {pendingConfirmationBanner}
+
+          {/* MESMO CARD PRINCIPAL DA TELA INÍCIO, COM PRÓXIMO PAGAMENTO NA PRIMEIRA LINHA */}
           <section
             aria-label="Ciclo atual"
-            className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xs"
+            className="mb-card p-5"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--fg)] tabular-nums">
+            {/* Primeira linha: próximo pagamento */}
+            <div className="flex items-center justify-between gap-2 pb-4 border-b-[0.5px] border-[var(--border)]">
+              <div className="flex min-w-0 items-center gap-2">
                 <CalendarClock
-                  className="h-4 w-4 text-[var(--accent)]"
+                  className="h-4 w-4 shrink-0 text-[var(--accent)]"
                   aria-hidden="true"
                 />
-                Próximo pagamento: {formatIsoDateBr(cycleSummary.nextPayDate)}
-              </span>
-              <span className="rounded-full bg-[var(--surface-muted)] px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-[var(--fg-muted)]">
-                {cycleSummary.remainingDays}{" "}
-                {cycleSummary.remainingDays === 1
-                  ? "dia restante"
-                  : "dias restantes"}
-              </span>
-            </div>
-
-            <div className="mt-4 flex flex-wrap items-end justify-between gap-3 rounded-xl border border-[var(--accent)]/35 bg-[var(--accent)]/10 px-4 py-3.5">
-              <div>
-                <p className="text-xs font-semibold text-[var(--accent)]">
-                  Disponível por dia
-                </p>
-                <p
-                  className={`mt-0.5 text-2xl font-extrabold tracking-tight tabular-nums sm:text-3xl ${
-                    cycleSummary.availablePerDayCents < 0
-                      ? "text-[var(--danger)]"
-                      : "text-[var(--fg)]"
-                  }`}
-                >
-                  <MoneyValue cents={cycleSummary.availablePerDayCents} />
-                </p>
+                <span className="truncate text-[14px] font-medium text-[var(--fg)] tabular-nums">
+                  Próximo pagamento · {formatIsoDateBr(cycleSummary.nextPayDate)}
+                </span>
               </div>
-
-              {showRemainingSeparately && (
-                <div className="text-right">
-                  <p className="text-[11px] font-medium text-[var(--fg-muted)]">
-                    Sobra prevista
-                  </p>
-                  <p
-                    className={`mt-0.5 text-base font-bold tabular-nums ${
-                      cycleSummary.remainingCents < 0
-                        ? "text-[var(--danger)]"
-                        : "text-[var(--fg)]"
-                    }`}
-                  >
-                    <MoneyValue cents={cycleSummary.remainingCents} />
-                  </p>
-                </div>
-              )}
+              <span className="shrink-0 rounded-full bg-[var(--active-surface)] px-2.5 py-0.5 text-[12px] font-medium tabular-nums text-[var(--accent)]">
+                Faltam {cycleSummary.remainingDays}{" "}
+                {cycleSummary.remainingDays === 1 ? "dia" : "dias"}
+              </span>
             </div>
 
-            <div className="mt-3">
+            {/* Valor principal em 36px */}
+            <div className="mt-4">
+              <p className="text-[12px] font-normal text-[var(--fg-muted)]">
+                Disponível por dia
+              </p>
+              <p
+                className={`mt-1 text-[36px] font-medium leading-[1.08] tracking-tight tabular-nums ${availablePerDayColor}`}
+              >
+                <MoneyValue cents={cycleSummary.availablePerDayCents} />
+              </p>
+            </div>
+
+            {/* Sobra no ciclo embaixo */}
+            <div className="mt-3 flex items-baseline gap-2">
+              <span className="text-[12px] font-normal text-[var(--fg-muted)]">
+                Sobra no ciclo
+              </span>
+              <span className={`text-[14px] font-medium tabular-nums ${remainingCycleColor}`}>
+                <MoneyValue cents={cycleSummary.remainingCents} />
+              </span>
+            </div>
+
+            {/* Barra do ciclo com datas e dias restantes */}
+            <div className="mt-4 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-[12px] tabular-nums">
+                <span className="font-normal text-[var(--fg-muted)]">
+                  {formatIsoDateBr(cycleSummary.cycleStartDate)} →{" "}
+                  {formatIsoDateBr(cycleSummary.nextPayDate)}
+                </span>
+                <span className="font-medium text-[var(--fg)]">
+                  Faltam {cycleSummary.remainingDays}{" "}
+                  {cycleSummary.remainingDays === 1 ? "dia" : "dias"}
+                </span>
+              </div>
               <AnimatedProgressBar
                 percent={Math.max(4, cycleElapsedPct)}
-                trackClassName="h-1.5"
+                trackClassName="h-1.5 bg-[var(--active-surface)]"
+                fillClassName="bg-[var(--accent)]"
                 ariaLabel="Progresso do ciclo de pagamento"
               />
             </div>
 
-            <div className="mt-4 grid grid-cols-2 gap-3 border-t border-[var(--border)] pt-3.5 sm:grid-cols-3">
-              <div>
-                <p className="text-[11px] font-medium text-[var(--fg-muted)]">
+            {/* Linha única: Saldo inicial, Entradas e Saídas */}
+            <div className="mt-4 grid grid-cols-3 gap-2 border-t-[0.5px] border-[var(--border)] pt-4 sm:gap-4">
+              <div className="min-w-0">
+                <p className="text-[12px] font-normal text-[var(--fg-muted)]">
+                  Saldo inicial
+                </p>
+                <p className={`mt-1 truncate text-[14px] font-medium tabular-nums ${openingBalanceColor}`}>
+                  <MoneyValue cents={cycleSummary.openingBalanceCents} />
+                </p>
+              </div>
+              <div className="min-w-0 border-l-[0.5px] border-[var(--border)] pl-3 sm:pl-4">
+                <p className="text-[12px] font-normal text-[var(--fg-muted)]">
                   Entradas
                 </p>
-                <p className="mt-0.5 text-sm font-bold tabular-nums text-[var(--success)] sm:text-base">
+                <p className="mt-1 truncate text-[14px] font-medium tabular-nums text-[var(--success)]">
                   <MoneyValue cents={cycleSummary.totalInflowsCents} prefix="+" />
                 </p>
               </div>
-              <div className="border-l border-[var(--border)] pl-3">
-                <p className="text-[11px] font-medium text-[var(--fg-muted)]">
+              <div className="min-w-0 border-l-[0.5px] border-[var(--border)] pl-3 sm:pl-4">
+                <p className="text-[12px] font-normal text-[var(--fg-muted)]">
                   Saídas
                 </p>
-                <p className="mt-0.5 text-sm font-bold tabular-nums text-[var(--danger)] sm:text-base">
+                <p className="mt-1 truncate text-[14px] font-medium tabular-nums text-[var(--danger)]">
                   <MoneyValue cents={cycleSummary.totalOutflowsCents} prefix="-" />
-                </p>
-              </div>
-              <div className="col-span-2 border-t border-[var(--border)] pt-2.5 sm:col-span-1 sm:border-l sm:border-t-0 sm:pl-3 sm:pt-0">
-                <p className="text-[11px] font-medium text-[var(--fg-muted)]">
-                  Saldo inicial
-                </p>
-                <p className="mt-0.5 text-sm font-bold tabular-nums text-[var(--fg)] sm:text-base">
-                  <MoneyValue cents={cycleSummary.openingBalanceCents} />
                 </p>
               </div>
             </div>
           </section>
+
+          {/* PREENCHE ÁREA VAZIA: RENDAS DO CICLO (total e quantidade) + EVENTOS (atalho para a aba) */}
+          <div className="space-y-3">
+            <button
+              type="button"
+              onClick={() => selectTab("incomes")}
+              className="mb-list-card card-interactive flex w-full items-center justify-between gap-3 p-4 text-left"
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <span
+                  className="inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[12px]"
+                  style={{
+                    backgroundColor: "rgba(74, 222, 154, 0.16)",
+                    color: "#4ADE9A",
+                  }}
+                  aria-hidden="true"
+                >
+                  <Banknote className="h-[18px] w-[18px]" />
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate text-[15px] font-medium text-[var(--fg)]">
+                    Rendas do ciclo
+                  </p>
+                  <p className="mt-0.5 truncate text-[12px] font-normal text-[var(--fg-muted)]">
+                    {activeSchedulesSummary.activeCount === 0
+                      ? "Nenhuma renda ativa"
+                      : `${activeSchedulesSummary.activeCount} ${
+                          activeSchedulesSummary.activeCount === 1
+                            ? "renda ativa"
+                            : "rendas ativas"
+                        }`}
+                  </p>
+                </div>
+              </div>
+
+              <div className="shrink-0 text-right">
+                <p className="text-[16px] font-medium tabular-nums text-[var(--success)]">
+                  <MoneyValue cents={activeSchedulesSummary.totalMonthlyNetCents} />
+                </p>
+                <p className="mt-0.5 text-[12px] font-normal text-[var(--fg-muted)]">
+                  líquido/mês
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => selectTab("events")}
+              className="mb-list-card card-interactive flex w-full items-center justify-between gap-3 p-4 text-left"
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <span
+                  className="inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[12px]"
+                  style={{
+                    backgroundColor: "rgba(63, 182, 160, 0.16)",
+                    color: "#3FB6A0",
+                  }}
+                  aria-hidden="true"
+                >
+                  <Sparkles className="h-[18px] w-[18px]" />
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate text-[15px] font-medium text-[var(--fg)]">
+                    Eventos
+                  </p>
+                  <p className="mt-0.5 truncate text-[12px] font-normal text-[var(--fg-muted)]">
+                    {eventsQuickSummary.nextEvent
+                      ? `Próximo: ${eventsQuickSummary.nextEvent.label} · ${formatIsoDateBr(eventsQuickSummary.nextEvent.adjusted_date)}`
+                      : eventsQuickSummary.totalCount > 0
+                        ? `${eventsQuickSummary.totalCount} ${eventsQuickSummary.totalCount === 1 ? "evento registrado" : "eventos registrados"}`
+                        : "13º salário, férias e extras"}
+                  </p>
+                </div>
+              </div>
+
+              <div className="shrink-0 text-right">
+                {eventsQuickSummary.upcomingCount > 0 ? (
+                  <>
+                    <p className="text-[14px] font-medium tabular-nums text-[var(--success)]">
+                      <MoneyValue cents={eventsQuickSummary.totalExpectedCents} prefix="+" />
+                    </p>
+                    <p className="mt-0.5 text-[12px] font-normal text-[var(--fg-muted)]">
+                      {eventsQuickSummary.upcomingCount}{" "}
+                      {eventsQuickSummary.upcomingCount === 1 ? "previsto" : "previstos"}
+                    </p>
+                  </>
+                ) : (
+                  <span className="rounded-full bg-[var(--active-surface)] px-3 py-1 text-[12px] font-medium text-[var(--accent)]">
+                    Abrir
+                  </span>
+                )}
+              </div>
+            </button>
+          </div>
         </div>
       )}
 
@@ -916,18 +1074,18 @@ export function PaymentsManager({
       {activeTab === "incomes" && (
         <div className="space-y-3">
           {schedules.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-8 text-center">
-              <p className="text-sm font-semibold text-[var(--fg)]">
+            <div className="mb-list-card p-8 text-center">
+              <p className="text-[15px] font-medium text-[var(--fg)]">
                 Nenhuma renda cadastrada ainda
               </p>
-              <p className="mt-1 text-xs text-[var(--fg-muted)]">
-                Toque em &ldquo;Nova renda&rdquo; para configurar seu salário e
+              <p className="mt-1 text-[12px] font-normal text-[var(--fg-muted)]">
+                Toque no botão &ldquo;+&rdquo; ou abaixo para configurar seu salário e
                 datas de recebimento.
               </p>
               <Button
                 type="button"
                 onClick={openNewScheduleModal}
-                className="mt-4 text-xs"
+                className="mt-4 text-[14px]"
               >
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 Nova renda
@@ -971,7 +1129,7 @@ export function PaymentsManager({
                     <StaggerCard
                       index={schedIdx}
                       onceKey={`pay-sched:${sched.id}`}
-                      className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-xs"
+                      className={`mb-list-card overflow-hidden ${!sched.is_active ? "opacity-60" : ""}`}
                     >
                     <div className="p-4 sm:p-5">
                       <div className="flex items-start justify-between gap-3">
@@ -987,22 +1145,22 @@ export function PaymentsManager({
                           className="min-w-0 flex-1 text-left"
                         >
                           <div className="flex flex-wrap items-center gap-2">
-                            <h2 className="text-base font-bold text-[var(--fg)]">
+                            <h2 className="text-[15px] font-medium text-[var(--fg)]">
                               {sched.name}
                             </h2>
-                            <span className="rounded-full bg-[var(--surface-muted)] px-2.5 py-0.5 text-xs font-semibold text-[var(--fg-muted)]">
+                            <span className="rounded-full bg-[var(--active-surface)] px-2.5 py-0.5 text-[12px] font-normal text-[var(--accent)]">
                               {FREQUENCY_LABELS[sched.frequency]}
                             </span>
                             {!sched.is_active && (
-                              <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-600 dark:text-amber-300">
+                              <span className="rounded-full bg-[var(--surface-muted)] px-2.5 py-0.5 text-[12px] font-normal text-[var(--fg-muted)]">
                                 Pausada
                               </span>
                             )}
                           </div>
 
-                          <p className="mt-1.5 text-xl font-extrabold tabular-nums text-[var(--success)]">
+                          <p className="mt-1.5 text-[28px] font-medium leading-[1.15] tabular-nums text-[var(--success)]">
                             {formatMoney(resolvedCurrent.monthlyNetCents)}
-                            <span className="ml-1 text-xs font-medium text-[var(--fg-muted)]">
+                            <span className="ml-1.5 text-[12px] font-normal text-[var(--fg-muted)]">
                               /mês líquido
                             </span>
                           </p>
@@ -1010,48 +1168,42 @@ export function PaymentsManager({
                           {sched.frequency === "biweekly" &&
                             resolvedCurrent.q1NetCents !== null &&
                             resolvedCurrent.q2NetCents !== null && (
-                              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm font-medium tabular-nums text-[var(--fg)]">
+                              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[14px] font-normal tabular-nums text-[var(--fg)]">
                                 <span className="whitespace-nowrap">
-                                  1ª quinzena:{" "}
-                                  <strong>
+                                  <span className="text-[var(--fg-muted)]">1ª quinzena:</span>{" "}
+                                  <span className="font-medium">
                                     {formatMoney(resolvedCurrent.q1NetCents)}
-                                  </strong>
+                                  </span>
                                 </span>
                                 <span className="whitespace-nowrap">
-                                  2ª quinzena:{" "}
-                                  <strong>
+                                  <span className="text-[var(--fg-muted)]">2ª quinzena:</span>{" "}
+                                  <span className="font-medium">
                                     {formatMoney(resolvedCurrent.q2NetCents)}
-                                  </strong>
+                                  </span>
                                 </span>
                               </div>
                             )}
 
-                          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--fg-muted)]">
+                          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-[var(--fg-muted)]">
                             {nextPayDate && (
-                              <span className="font-semibold text-[var(--accent)] tabular-nums">
+                              <span className="font-medium text-[var(--accent)] tabular-nums">
                                 Próx. data: {formatIsoDateBr(nextPayDate)}
                               </span>
                             )}
-                            <span className="inline-flex items-center gap-0.5 font-medium text-[var(--fg-muted)]">
+                            <span className="font-normal text-[var(--fg-muted)]">
                               {isExpanded ? "Ocultar detalhes" : "Ver detalhes"}
-                              <ChevronDown
-                                className={`h-3.5 w-3.5 transition-transform ${
-                                  isExpanded ? "rotate-180" : ""
-                                }`}
-                                aria-hidden="true"
-                              />
                             </span>
                           </div>
                         </button>
 
-                        <div className="flex shrink-0 items-center gap-1">
+                        <div className="flex shrink-0 items-center gap-0.5">
                           <button
                             type="button"
                             disabled={isMutating}
                             aria-label={`Editar regra ${sched.name}`}
                             title="Editar"
                             onClick={() => startEditingSchedule(sched)}
-                            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg)] text-[var(--accent)] hover:border-[var(--accent)]"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--accent)]"
                           >
                             <Pencil className="h-4 w-4" aria-hidden="true" />
                           </button>
@@ -1070,7 +1222,7 @@ export function PaymentsManager({
                                 ),
                               )
                             }
-                            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg)] text-[var(--fg)] hover:border-[var(--accent)]"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
                           >
                             {sched.is_active ? (
                               <Pause className="h-4 w-4" aria-hidden="true" />
@@ -1089,7 +1241,7 @@ export function PaymentsManager({
                               }
                               runAction(() => deletePayScheduleAction(sched.id));
                             }}
-                            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg)] text-[var(--danger)] hover:border-[var(--danger)]"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--danger)] hover:bg-[var(--surface-muted)]"
                           >
                             <Trash2 className="h-4 w-4" aria-hidden="true" />
                           </button>
@@ -1099,17 +1251,17 @@ export function PaymentsManager({
 
                     {/* DETALHES EXPANSÍVEIS COM ALTURA ANIMADA */}
                     <CollapsibleSection open={isExpanded}>
-                      <div className="space-y-3 border-t border-[var(--border)] bg-[var(--bg)]/60 p-4 text-sm sm:p-5">
+                      <div className="space-y-3 border-t-[0.5px] border-[var(--border)] bg-[var(--bg)]/55 p-4 text-[14px] sm:p-5">
                         {sched.gross_amount_cents !== null && (
                           <div className="space-y-1.5 tabular-nums">
                             <div className="flex justify-between text-[var(--fg)]">
-                              <span>Salário bruto</span>
-                              <strong>
+                              <span className="font-normal">Salário bruto</span>
+                              <span className="font-medium">
                                 {formatMoney(sched.gross_amount_cents)}
-                              </strong>
+                              </span>
                             </div>
                             {sched.inss_cents > 0 && (
-                              <div className="flex justify-between text-xs text-[var(--fg-muted)]">
+                              <div className="flex justify-between text-[12px] text-[var(--fg-muted)]">
                                 <span>INSS CLT</span>
                                 <span className="text-[var(--danger)]">
                                   {formatMoney(sched.inss_cents, { prefix: "-" })}
@@ -1117,7 +1269,7 @@ export function PaymentsManager({
                               </div>
                             )}
                             {sched.irrf_cents > 0 && (
-                              <div className="flex justify-between text-xs text-[var(--fg-muted)]">
+                              <div className="flex justify-between text-[12px] text-[var(--fg-muted)]">
                                 <span>IRRF CLT</span>
                                 <span className="text-[var(--danger)]">
                                   {formatMoney(sched.irrf_cents, { prefix: "-" })}
@@ -1127,7 +1279,7 @@ export function PaymentsManager({
                             {companyDiscountsList.map((d, idx) => (
                               <div
                                 key={`${d.label}-${idx}`}
-                                className="flex justify-between text-xs text-[var(--fg-muted)]"
+                                className="flex justify-between text-[12px] text-[var(--fg-muted)]"
                               >
                                 <span>{d.label}</span>
                                 <span className="text-[var(--danger)]">
@@ -1136,14 +1288,14 @@ export function PaymentsManager({
                               </div>
                             ))}
                             {resolvedCurrent.activeLoanTotalCents > 0 && (
-                              <div className="flex justify-between text-xs text-[var(--fg-muted)]">
+                              <div className="flex justify-between text-[12px] text-[var(--fg-muted)]">
                                 <span>Empréstimos CLT ativos neste mês</span>
                                 <span className="text-[var(--danger)]">
                                   {formatMoney(resolvedCurrent.activeLoanTotalCents, { prefix: "-" })}
                                 </span>
                               </div>
                             )}
-                            <div className="flex justify-between border-t border-[var(--border)] pt-1.5 text-sm font-bold text-[var(--fg)]">
+                            <div className="flex justify-between border-t-[0.5px] border-[var(--border)] pt-2 text-[14px] font-medium text-[var(--fg)]">
                               <span>Líquido neste mês</span>
                               <span className="text-[var(--success)]">
                                 {formatMoney(resolvedCurrent.monthlyNetCents)}
@@ -1153,8 +1305,8 @@ export function PaymentsManager({
                         )}
 
                         {schedLoans.length > 0 && (
-                          <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 text-xs">
-                            <p className="font-bold text-[var(--fg)]">
+                          <div className="space-y-2 rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-3 text-[12px]">
+                            <p className="font-medium text-[var(--fg)]">
                               Empréstimos CLT ({schedLoans.length})
                             </p>
                             {schedLoans.map((loan) => {
@@ -1183,25 +1335,25 @@ export function PaymentsManager({
                                   className="flex flex-wrap items-center justify-between gap-2"
                                 >
                                   <span className="text-[var(--fg)]">
-                                    <strong>{loan.label}</strong>{" "}
+                                    <span className="font-medium">{loan.label}</span>{" "}
                                     <span className="text-[var(--fg-muted)]">
                                       ({periodText})
                                     </span>{" "}
                                     {startsFuture ? (
-                                      <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                                      <span className="rounded-full bg-[var(--active-surface)] px-2 py-0.5 text-[11px] font-normal text-[var(--accent)]">
                                         Agendado
                                       </span>
                                     ) : endedPast ? (
-                                      <span className="rounded-full bg-[var(--surface-muted)] px-2 py-0.5 text-[10px] font-semibold text-[var(--fg-muted)]">
+                                      <span className="rounded-full bg-[var(--surface-muted)] px-2 py-0.5 text-[11px] font-normal text-[var(--fg-muted)]">
                                         Encerrado
                                       </span>
                                     ) : activeNow ? (
-                                      <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                      <span className="rounded-full bg-[var(--success)]/15 px-2 py-0.5 text-[11px] font-normal text-[var(--success)]">
                                         Ativo
                                       </span>
                                     ) : null}
                                   </span>
-                                  <span className="font-bold tabular-nums text-[var(--danger)]">
+                                  <span className="font-medium tabular-nums text-[var(--danger)]">
                                     {formatMoney(loan.totalCents, { prefix: "-" })}/mês
                                   </span>
                                 </div>
@@ -1211,8 +1363,8 @@ export function PaymentsManager({
                         )}
 
                         {schedAdjustments.length > 0 && (
-                          <div className="space-y-2 rounded-xl border border-emerald-500/30 bg-emerald-500/8 p-3 text-xs">
-                            <p className="font-bold text-emerald-700 dark:text-emerald-300">
+                          <div className="space-y-2 rounded-[16px] border-[0.5px] border-[var(--success)]/25 bg-[var(--success)]/8 p-3 text-[12px]">
+                            <p className="font-medium text-[var(--success)]">
                               Aumentos programados ({schedAdjustments.length})
                             </p>
                             {schedAdjustments.map((adj) => {
@@ -1227,18 +1379,18 @@ export function PaymentsManager({
                                   className="flex flex-wrap items-center justify-between gap-2"
                                 >
                                   <span className="text-[var(--fg)]">
-                                    <strong>{adj.label}</strong> (desde{" "}
+                                    <span className="font-medium">{adj.label}</span> (desde{" "}
                                     {formatYmBr(adj.effectiveMonth)} · bruto{" "}
                                     {formatMoney(adj.grossSalaryCents)})
                                   </span>
-                                  <span className="font-bold tabular-nums text-[var(--success)]">
+                                  <span className="font-medium tabular-nums text-[var(--success)]">
                                     {formatMoney(
                                       resolvedInAdjMonth.monthlyNetCents,
                                     )}
                                     /mês
                                     {resolvedInAdjMonth.activeLoanTotalCents >
                                       0 && (
-                                      <span className="ml-1 text-[10px] font-normal text-[var(--fg-muted)]">
+                                      <span className="ml-1 text-[11px] font-normal text-[var(--fg-muted)]">
                                         (base{" "}
                                         {formatMoney(adj.netBeforeLoansCents)})
                                       </span>
@@ -1250,7 +1402,7 @@ export function PaymentsManager({
                           </div>
                         )}
 
-                        <p className="text-xs text-[var(--fg-muted)]">
+                        <p className="text-[12px] text-[var(--fg-muted)]">
                           Regra:{" "}
                           {sched.rule_type === "nth_business_day"
                             ? `${sched.day_value}º dia útil${sched.count_saturday ? " (com sábado)" : " (sem sábado)"}`
@@ -1277,121 +1429,134 @@ export function PaymentsManager({
         <div className="space-y-3">
           {pendingConfirmationBanner}
           {payEvents.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-8 text-center">
-              <p className="text-sm font-semibold text-[var(--fg)]">
+            <div className="mb-list-card p-8 text-center">
+              <p className="text-[15px] font-medium text-[var(--fg)]">
                 Nenhum evento registrado ainda
               </p>
-              <p className="mt-1 text-xs text-[var(--fg-muted)]">
+              <p className="mt-1 text-[12px] font-normal text-[var(--fg-muted)]">
                 Cadastre 13º salário, férias, saque-aniversário, renda extra ou
                 mês sem salário.
               </p>
               <Button
                 type="button"
                 onClick={() => setShowEventModal(true)}
-                className="mt-4 text-xs"
+                className="mt-4 text-[14px]"
               >
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 Novo evento
               </Button>
             </div>
           ) : (
-            <ul className="space-y-2.5">
-              {payEvents.map((ev, evIdx) => {
-                const isPastUnconfirmed =
-                  ev.event_type !== "no_salary" &&
-                  ev.status === "expected" &&
-                  ev.amount_cents > 0 &&
-                  ev.adjusted_date < todayIso;
-                return (
-                  <li key={ev.id}>
-                    <StaggerCard
-                      index={evIdx}
-                      onceKey={`pay-ev:${ev.id}`}
-                      className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 ${
-                        isPastUnconfirmed
-                          ? "border-amber-500/45 bg-amber-500/5"
-                          : "border-[var(--border)] bg-[var(--surface)]"
-                      }`}
-                    >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="truncate text-sm font-bold text-[var(--fg)]">
-                          {ev.label}
-                        </span>
-                        <span className="rounded-full bg-[var(--surface-muted)] px-2 py-0.5 text-[11px] font-semibold text-[var(--fg-muted)]">
-                          {EVENT_TYPE_LABELS[ev.event_type]}
-                        </span>
-                        {isPastUnconfirmed && (
-                          <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
-                            Não entrou no saldo · confirme se recebeu
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-1 text-sm font-semibold tabular-nums text-[var(--fg)]">
-                        {ev.event_type === "no_salary"
-                          ? "Sem recebimento neste mês"
-                          : formatMoney(ev.amount_cents)}
-                        <span className="ml-2 text-xs font-normal text-[var(--fg-muted)]">
-                          {formatIsoDateBr(ev.adjusted_date)}
-                        </span>
-                      </p>
-                    </div>
-
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      {ev.event_type !== "no_salary" && (
-                        <button
-                          type="button"
-                          disabled={isMutating}
-                          onClick={() =>
-                            runAction(() =>
-                              togglePayEventStatusAction(
-                                ev.id,
-                                ev.status === "received"
-                                  ? "expected"
-                                  : "received",
-                              ),
-                            )
-                          }
-                          className={`inline-flex min-h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold ${
-                            ev.status === "received"
-                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                              : isPastUnconfirmed
-                                ? "bg-[var(--accent)] text-[var(--accent-fg)]"
-                                : "border border-[var(--border)] bg-[var(--bg)] text-[var(--fg-muted)]"
-                          }`}
-                        >
-                          {ev.status === "received" ? (
-                            <AnimatedCheckIcon checked size={14} />
-                          ) : (
-                            <CircleDashed
-                              className="h-3.5 w-3.5"
-                              aria-hidden="true"
-                            />
-                          )}
-                          {ev.status === "received"
-                            ? "Recebido"
-                            : isPastUnconfirmed
-                              ? "Confirmar recebimento"
-                              : "Previsto"}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        disabled={isMutating}
-                        aria-label={`Excluir evento ${ev.label}`}
-                        onClick={() =>
-                          runAction(() => deletePayEventAction(ev.id))
-                        }
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--danger)] hover:bg-[var(--surface-muted)]"
+            <div className="mb-list-card overflow-hidden">
+              <ul className="divide-y-[0.5px] divide-[var(--border)]">
+                {payEvents.map((ev, evIdx) => {
+                  const isPastUnconfirmed =
+                    ev.event_type !== "no_salary" &&
+                    ev.status === "expected" &&
+                    ev.amount_cents > 0 &&
+                    ev.adjusted_date < todayIso;
+                  const isReceived = ev.status === "received";
+                  return (
+                    <li key={ev.id}>
+                      <StaggerCard
+                        index={evIdx}
+                        onceKey={`pay-ev:${ev.id}`}
+                        className={`flex items-center justify-between gap-3 px-4 py-3.5 transition-opacity ${
+                          isReceived ? "opacity-55" : ""
+                        }`}
                       >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
-                    </div>
-                    </StaggerCard>
-                  </li>
-                );
-              })}
-            </ul>
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span
+                            className="inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[12px]"
+                            style={{
+                              backgroundColor: isPastUnconfirmed
+                                ? "rgba(251, 191, 36, 0.16)"
+                                : "rgba(74, 222, 154, 0.16)",
+                              color: isPastUnconfirmed ? "#FBBF24" : "#4ADE9A",
+                            }}
+                            aria-hidden="true"
+                          >
+                            <Sparkles className="h-[18px] w-[18px]" />
+                          </span>
+                          <div className="min-w-0">
+                            <p
+                              className={`truncate text-[14px] font-medium text-[var(--fg)] ${
+                                isReceived ? "line-through" : ""
+                              }`}
+                            >
+                              {ev.label}
+                            </p>
+                            <p className="mt-0.5 truncate text-[12px] font-normal tabular-nums text-[var(--fg-muted)]">
+                              {formatIsoDateBr(ev.adjusted_date)} ·{" "}
+                              {EVENT_TYPE_LABELS[ev.event_type]}
+                              {isPastUnconfirmed ? " · confirmar" : ""}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-2">
+                          <span className="text-[14px] font-medium tabular-nums text-[var(--success)]">
+                            {ev.event_type === "no_salary"
+                              ? "Sem renda"
+                              : formatMoney(ev.amount_cents, { prefix: "+" })}
+                          </span>
+
+                          {ev.event_type !== "no_salary" && (
+                            <button
+                              type="button"
+                              disabled={isMutating}
+                              aria-label={
+                                isReceived
+                                  ? `Marcar ${ev.label} como previsto`
+                                  : `Marcar ${ev.label} como recebido`
+                              }
+                              title={isReceived ? "Recebido" : "Marcar como recebido"}
+                              onClick={() =>
+                                runAction(() =>
+                                  togglePayEventStatusAction(
+                                    ev.id,
+                                    isReceived ? "expected" : "received",
+                                  ),
+                                )
+                              }
+                              className={`inline-flex h-8 w-8 items-center justify-center rounded-full transition-colors ${
+                                isReceived
+                                  ? "text-[var(--success)]"
+                                  : isPastUnconfirmed
+                                    ? "text-amber-300 hover:text-[var(--success)]"
+                                    : "text-[var(--fg-muted)] hover:text-[var(--success)]"
+                              }`}
+                            >
+                              {isReceived ? (
+                                <AnimatedCheckIcon checked size={18} />
+                              ) : (
+                                <Circle
+                                  className="h-[18px] w-[18px]"
+                                  strokeWidth={1.6}
+                                  aria-hidden="true"
+                                />
+                              )}
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            disabled={isMutating}
+                            aria-label={`Excluir evento ${ev.label}`}
+                            onClick={() =>
+                              runAction(() => deletePayEventAction(ev.id))
+                            }
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--danger)]"
+                          >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </StaggerCard>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           )}
         </div>
       )}
@@ -1400,326 +1565,543 @@ export function PaymentsManager({
       {/* MODAL DE CADASTRO / EDIÇÃO DE RENDA EM 3 ETAPAS */}
       <MotionSheet
         open={showScheduleModal}
-        onClose={() => setShowScheduleModal(false)}
+        onClose={() => {
+          setShowHolidaySubView(false);
+          setShowScheduleModal(false);
+        }}
         ariaLabelledBy="schedule-wizard-title"
-        maxWidthClass="max-w-xl"
+        maxWidthClass="max-w-lg"
+        panelClassName="!bg-[var(--bg)] !border-[0.5px] !border-[var(--border)] !backdrop-blur-none"
       >
-        <div className="shrink-0 border-b border-[var(--border)] px-5 pb-3.5 pt-3 sm:px-6 sm:pt-5">
+        <div className="shrink-0 px-4 pb-3 pt-1 sm:px-5 sm:pt-2">
           <div className="flex items-center justify-between gap-2">
-            <h2
-              id="schedule-wizard-title"
-              className="text-base font-bold text-[var(--fg)] sm:text-lg"
-            >
-              {editingScheduleId
-                ? `Editar renda · ${scheduleName}`
-                : "Nova renda"}
-            </h2>
+            {showHolidaySubView ? (
+              <button
+                type="button"
+                onClick={() => setShowHolidaySubView(false)}
+                className="inline-flex items-center gap-1.5 text-[16px] font-medium text-[var(--fg)] transition-opacity hover:opacity-80"
+              >
+                <ChevronLeft className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+                <span id="schedule-wizard-title">Feriado e fim de semana</span>
+              </button>
+            ) : (
+              <h2
+                id="schedule-wizard-title"
+                className="truncate text-[16px] font-medium text-[var(--fg)]"
+              >
+                {editingScheduleId
+                  ? `Editar renda · ${scheduleName}`
+                  : "Nova renda"}
+              </h2>
+            )}
             <button
               type="button"
               aria-label="Fechar cadastro"
-              onClick={() => setShowScheduleModal(false)}
-              className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
+              onClick={() => {
+                setShowHolidaySubView(false);
+                setShowScheduleModal(false);
+              }}
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] text-[var(--fg-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--fg)]"
             >
-              <X className="h-5 w-5" aria-hidden="true" />
+              <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
 
-          {/* BARRA DE ETAPAS (INDICADOR DESLIZANTE) */}
-          <AnimatedTabBar
-            layoutId="schedule-wizard-step-pill"
-            ariaLabel="Etapas do cadastro de renda"
-            activeId={String(wizardStep) as "1" | "2" | "3"}
-            onSelect={(id) => setWizardStep(Number(id) as 1 | 2 | 3)}
-            className="mt-3 bg-[var(--bg)]"
-            items={[
-              { id: "1", label: "1. Salário" },
-              { id: "2", label: "2. Descontos" },
-              { id: "3", label: "3. Data" },
-            ]}
-          />
+          {/* INDICADOR DE PASSOS: 3 círculos ligados por linha */}
+          {!showHolidaySubView && (
+            <nav
+              aria-label="Etapas do cadastro de renda"
+              className="mt-3.5 flex items-start justify-between px-2"
+            >
+              {(
+                [
+                  { step: 1, label: "Salário" },
+                  { step: 2, label: "Descontos" },
+                  { step: 3, label: "Data" },
+                ] as const
+              ).map((item, idx) => {
+                const isDone = wizardStep > item.step;
+                const isCurrent = wizardStep === item.step;
+                const lineDone = wizardStep > item.step;
+                return (
+                  <div
+                    key={item.step}
+                    className={`flex items-start ${idx < 2 ? "flex-1" : "shrink-0"}`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setWizardStep(item.step)}
+                      aria-current={isCurrent ? "step" : undefined}
+                      className="flex flex-col items-center gap-1.5"
+                    >
+                      <span
+                        className={`inline-flex h-7 w-7 items-center justify-center rounded-full text-[12px] font-medium transition-colors ${
+                          isDone
+                            ? "bg-[var(--accent)] text-[#0B1020]"
+                            : isCurrent
+                              ? "bg-[var(--fab-bg)] text-[#E8ECF4]"
+                              : "border-[0.5px] border-[var(--border)] bg-[var(--surface)] text-[var(--fg-muted)]"
+                        }`}
+                      >
+                        {isDone ? (
+                          <Check className="h-3.5 w-3.5 stroke-[2.5]" aria-hidden="true" />
+                        ) : (
+                          item.step
+                        )}
+                      </span>
+                      <span
+                        className={`text-[12px] leading-none ${
+                          isCurrent || isDone
+                            ? "font-medium text-[var(--fg)]"
+                            : "font-normal text-[var(--fg-muted)]"
+                        }`}
+                      >
+                        {item.label}
+                      </span>
+                    </button>
+
+                    {idx < 2 && (
+                      <div
+                        aria-hidden="true"
+                        className={`mx-2 mt-3.5 h-[1.5px] flex-1 rounded-full transition-colors ${
+                          lineDone ? "bg-[var(--accent)]" : "bg-[var(--border)]"
+                        }`}
+                      />
+                    )}
+                  </div>
+                );
+              })}
+            </nav>
+          )}
         </div>
 
-            <form
-              action={scheduleAction}
-              className="flex min-h-0 flex-1 flex-col overflow-hidden"
-            >
-              <div className="panel-scroll-body space-y-4 px-5 py-4 sm:px-6">
-              <input type="hidden" name="planId" value={planId} />
-              <input
-                type="hidden"
-                name="scheduleId"
-                value={editingScheduleId ?? ""}
-              />
-              <input
-                type="hidden"
-                name="referenceMonth"
-                value={currentMonthYm}
-              />
-              <input
-                type="hidden"
-                name="defaultAmount"
-                value={(cltPreview.netMonthlyCents / 100)
-                  .toFixed(2)
-                  .replace(".", ",")}
-              />
-              <input
-                type="hidden"
-                name="companyDiscountsRaw"
-                value={JSON.stringify(companyDiscounts)}
-              />
-              <input
-                type="hidden"
-                name="cltLoansRaw"
-                value={JSON.stringify(normalizedCltLoans)}
-              />
-              <input
-                type="hidden"
-                name="salaryAdjustmentsRaw"
-                value={JSON.stringify(normalizedSalaryAdjustments)}
-              />
+        <form
+          action={scheduleAction}
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        >
+          {/* Inputs sempre montados no form para preservar todos os valores em qualquer etapa ou subtela */}
+          <input type="hidden" name="planId" value={planId} />
+          <input
+            type="hidden"
+            name="scheduleId"
+            value={editingScheduleId ?? ""}
+          />
+          <input
+            type="hidden"
+            name="referenceMonth"
+            value={currentMonthYm}
+          />
+          <input
+            type="hidden"
+            name="defaultAmount"
+            value={(cltPreview.netMonthlyCents / 100)
+              .toFixed(2)
+              .replace(".", ",")}
+          />
+          <input
+            type="hidden"
+            name="companyDiscountsRaw"
+            value={JSON.stringify(companyDiscounts)}
+          />
+          <input
+            type="hidden"
+            name="cltLoansRaw"
+            value={JSON.stringify(normalizedCltLoans)}
+          />
+          <input
+            type="hidden"
+            name="salaryAdjustmentsRaw"
+            value={JSON.stringify(normalizedSalaryAdjustments)}
+          />
+          <input
+            type="checkbox"
+            name="isClt"
+            checked={isClt}
+            readOnly
+            className="sr-only"
+          />
+          <input
+            type="hidden"
+            name="dependentsCount"
+            value={String(dependentsCount)}
+          />
+          <input
+            type="checkbox"
+            name="hasCltLoan"
+            checked={hasCltLoan}
+            readOnly
+            className="sr-only"
+          />
+          <input
+            type="checkbox"
+            name="countSaturday"
+            checked={countSaturday}
+            readOnly
+            className="sr-only"
+          />
+          <input
+            type="checkbox"
+            name="anticipateNonBusinessDay"
+            checked={anticipateNonBusinessDay}
+            readOnly
+            className="sr-only"
+          />
+          <input
+            type="checkbox"
+            name="postponeIfSaturday"
+            checked={postponeIfSaturday}
+            readOnly
+            className="sr-only"
+          />
 
-              {/* ETAPA 1: SALÁRIO */}
-              <div className={wizardStep === 1 ? "space-y-4" : "hidden"}>
-                <Input
-                  name="name"
-                  label="Nome da renda"
-                  value={scheduleName}
-                  onChange={(e) => setScheduleName(e.target.value)}
-                  placeholder="Ex.: Salário CLT, Pró-labore"
-                  required
-                  error={scheduleState?.fieldErrors?.name}
-                />
-                <Input
-                  name="grossAmount"
-                  label="Salário bruto mensal (R$)"
-                  inputMode="decimal"
-                  value={grossInput}
-                  onChange={(e) => setGrossInput(e.target.value)}
-                  placeholder="3.500,00"
-                  required
-                  error={scheduleState?.fieldErrors?.defaultAmountCents}
-                />
+          <div className="panel-scroll-body space-y-3.5 px-4 pb-4 pt-1 sm:px-5">
+            {/* SUBTELA: FERIADO E FIM DE SEMANA */}
+            {showHolidaySubView && (
+              <div className="space-y-3">
+                <p className="text-[12px] font-normal text-[var(--fg-muted)]">
+                  Defina como ajustar a data quando o pagamento cair em sábado, domingo ou feriado.
+                </p>
 
-                <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5">
-                  <label className="flex cursor-pointer items-center gap-2.5 text-xs font-semibold text-[var(--fg)]">
-                    <input
-                      type="checkbox"
-                      name="isClt"
-                      checked={isClt}
-                      onChange={(e) => setIsClt(e.target.checked)}
-                      className="h-4 w-4 rounded accent-[var(--accent)]"
+                <div className="divide-y divide-[var(--border)] rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--surface)]">
+                  <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+                    <span className="text-[14px] font-normal text-[var(--fg)]">
+                      Contar sábado como dia útil
+                    </span>
+                    <AnimatedSwitch
+                      checked={countSaturday}
+                      ariaLabel="Contar sábado como dia útil"
+                      activeColorClass="bg-[var(--fab-bg)]"
+                      onToggle={() => setCountSaturday((prev) => !prev)}
                     />
-                    <span>Calcular descontos CLT (INSS + IRRF)</span>
-                  </label>
+                  </div>
 
-                  <CollapsibleSection open={isClt}>
-                    <label className="flex items-center gap-2 pt-1 text-xs text-[var(--fg-muted)]">
-                      Dependentes (IRRF):
-                      <input
-                        type="number"
-                        name="dependentsCount"
-                        min={0}
-                        max={20}
-                        value={dependentsCount}
-                        onChange={(e) =>
-                          setDependentsCount(
-                            Math.max(
-                              0,
-                              Math.min(20, Number(e.target.value) || 0),
-                            ),
-                          )
-                        }
-                        className="h-8 w-16 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-center text-xs text-[var(--fg)]"
-                      />
-                    </label>
-                  </CollapsibleSection>
+                  <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+                    <span className="text-[14px] font-normal text-[var(--fg)]">
+                      Antecipar se cair em feriado ou fim de semana
+                    </span>
+                    <AnimatedSwitch
+                      checked={anticipateNonBusinessDay}
+                      ariaLabel="Antecipar se cair em feriado ou fim de semana"
+                      activeColorClass="bg-[var(--fab-bg)]"
+                      onToggle={() =>
+                        setAnticipateNonBusinessDay((prev) => !prev)
+                      }
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+                    <span className="text-[14px] font-normal text-[var(--fg)]">
+                      Adiar para o próximo dia útil se cair no sábado
+                    </span>
+                    <AnimatedSwitch
+                      checked={postponeIfSaturday}
+                      ariaLabel="Adiar para o próximo dia útil se cair no sábado"
+                      activeColorClass="bg-[var(--fab-bg)]"
+                      onToggle={() => setPostponeIfSaturday((prev) => !prev)}
+                    />
+                  </div>
                 </div>
               </div>
+            )}
 
-              {/* ETAPA 2: DESCONTOS + OPÇÕES AVANÇADAS (EMPRÉSTIMOS E AUMENTOS) */}
-              <div className={wizardStep === 2 ? "space-y-4" : "hidden"}>
-                <div className="space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5">
-                  <p className="text-xs font-semibold text-[var(--fg)]">
-                    Descontos da empresa (opcional)
+            {/* ETAPA 1: SALÁRIO */}
+            <div
+              className={
+                !showHolidaySubView && wizardStep === 1 ? "space-y-3.5" : "hidden"
+              }
+            >
+              <Input
+                name="name"
+                label="Nome da renda"
+                value={scheduleName}
+                onChange={(e) => setScheduleName(e.target.value)}
+                placeholder="Ex.: Salário CLT, Pró-labore"
+                required
+                error={scheduleState?.fieldErrors?.name}
+              />
+
+              {/* Salário bruto em fonte grande */}
+              <div className="space-y-1">
+                <label
+                  htmlFor="schedule-gross-amount"
+                  className="block text-[12px] font-normal leading-4 text-[var(--fg-muted)]"
+                >
+                  Salário bruto mensal
+                </label>
+                <div className="flex items-baseline justify-center gap-1.5 rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-4 py-3.5 focus-within:border-[var(--accent)]">
+                  <span
+                    aria-hidden="true"
+                    className="text-[18px] font-normal text-[var(--fg-muted)]"
+                  >
+                    R$
+                  </span>
+                  <input
+                    id="schedule-gross-amount"
+                    name="grossAmount"
+                    inputMode="decimal"
+                    value={grossInput}
+                    onChange={(e) => setGrossInput(e.target.value)}
+                    placeholder="3.500,00"
+                    required
+                    className="w-48 bg-transparent text-center text-[32px] font-medium leading-none tracking-tight tabular-nums text-[var(--fg)] placeholder:text-[var(--fg-muted)]/40 focus:outline-none"
+                  />
+                </div>
+                {scheduleState?.fieldErrors?.defaultAmountCents && (
+                  <p
+                    role="alert"
+                    className="anim-shake text-[12px] font-medium text-[var(--danger)]"
+                  >
+                    {scheduleState.fieldErrors.defaultAmountCents}
                   </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const vt6 = Math.round(
-                          cltPreview.grossSalaryCents * 0.06,
-                        );
-                        if (vt6 > 0)
-                          addCompanyDiscount("Vale-Transporte (6%)", vt6);
-                      }}
-                      className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--fg)] hover:border-[var(--accent)]"
-                    >
-                      + VT (6%)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setNewDiscountLabel("Plano de Saúde");
-                        setNewDiscountAmount("150,00");
-                      }}
-                      className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--fg)] hover:border-[var(--accent)]"
-                    >
-                      + Plano de Saúde
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setNewDiscountLabel("Vale-Refeição");
-                        setNewDiscountAmount("50,00");
-                      }}
-                      className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--fg)] hover:border-[var(--accent)]"
-                    >
-                      + VR / VA
-                    </button>
-                  </div>
+                )}
+              </div>
 
-                  <div className="flex flex-col gap-2 sm:flex-row">
-                    <input
-                      type="text"
-                      value={newDiscountLabel}
-                      onChange={(e) => setNewDiscountLabel(e.target.value)}
-                      placeholder="Nome (ex.: Plano de Saúde)"
-                      className="min-h-9 flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs text-[var(--fg)]"
-                    />
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      value={newDiscountAmount}
-                      onChange={(e) => setNewDiscountAmount(e.target.value)}
-                      placeholder="Valor (120,00)"
-                      className="min-h-9 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs tabular-nums text-[var(--fg)] sm:w-28"
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => {
-                        const cents = safeParseCents(newDiscountAmount);
-                        if (newDiscountLabel.trim() && cents > 0) {
-                          addCompanyDiscount(newDiscountLabel, cents);
-                          setNewDiscountLabel("");
-                          setNewDiscountAmount("");
-                        }
-                      }}
-                      className="min-h-9 px-3 text-xs"
-                    >
-                      Adicionar
-                    </Button>
+              {/* Bloco Calcular descontos CLT (INSS + IRRF) com interruptor e dependentes */}
+              <div className="rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-3.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[14px] font-normal text-[var(--fg)]">
+                      Calcular descontos CLT (INSS + IRRF)
+                    </p>
+                    {isClt && (cltPreview.inssCents > 0 || cltPreview.irrfCents > 0) && (
+                      <p className="mt-0.5 text-[12px] font-normal tabular-nums text-[var(--fg-muted)]">
+                        INSS {formatMoney(cltPreview.inssCents)} · IRRF{" "}
+                        {formatMoney(cltPreview.irrfCents)}
+                      </p>
+                    )}
                   </div>
-
-                  {companyDiscounts.length > 0 && (
-                    <ul className="space-y-1.5 pt-1">
-                      {companyDiscounts.map((item, idx) => (
-                        <li
-                          key={`${item.label}-${idx}`}
-                          className="flex items-center justify-between rounded-lg bg-[var(--surface)] px-3 py-1.5 text-xs"
-                        >
-                          <span className="text-[var(--fg)]">{item.label}</span>
-                          <span className="flex items-center gap-2">
-                            <span className="font-semibold tabular-nums text-[var(--danger)]">
-                              {formatMoney(item.amountCents, { prefix: "-" })}
-                            </span>
-                            <button
-                              type="button"
-                              aria-label={`Remover ${item.label}`}
-                              onClick={() =>
-                                setCompanyDiscounts((prev) =>
-                                  prev.filter((_, i) => i !== idx),
-                                )
-                              }
-                              className="text-[var(--fg-muted)] hover:text-[var(--danger)]"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+                  <AnimatedSwitch
+                    checked={isClt}
+                    ariaLabel="Calcular descontos CLT (INSS + IRRF)"
+                    activeColorClass="bg-[var(--fab-bg)]"
+                    onToggle={() => setIsClt((prev) => !prev)}
+                  />
                 </div>
 
-                {/* OPÇÕES AVANÇADAS: EMPRÉSTIMOS CLT E AUMENTOS */}
-                <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg)]">
+                <CollapsibleSection open={isClt}>
+                  <div className="mt-3 flex items-center justify-between gap-3 border-t-[0.5px] border-[var(--border)] pt-3">
+                    <label
+                      htmlFor="schedule-dependents"
+                      className="text-[13px] font-normal text-[var(--fg-muted)]"
+                    >
+                      Dependentes (IRRF)
+                    </label>
+                    <input
+                      id="schedule-dependents"
+                      type="number"
+                      min={0}
+                      max={20}
+                      value={dependentsCount}
+                      onChange={(e) =>
+                        setDependentsCount(
+                          Math.max(
+                            0,
+                            Math.min(20, Number(e.target.value) || 0),
+                          ),
+                        )
+                      }
+                      className="h-10 w-20 rounded-[14px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-2 text-center text-[14px] font-normal tabular-nums text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none"
+                    />
+                  </div>
+                </CollapsibleSection>
+              </div>
+            </div>
+
+            {/* ETAPA 2: DESCONTOS + OPÇÕES AVANÇADAS */}
+            <div
+              className={
+                !showHolidaySubView && wizardStep === 2 ? "space-y-3.5" : "hidden"
+              }
+            >
+              <div className="space-y-3">
+                <p className="text-[12px] font-normal text-[var(--fg-muted)]">
+                  Descontos da empresa (opcional)
+                </p>
+
+                {/* Atalhos como chips */}
+                <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
-                    aria-expanded={showAdvancedOptions}
-                    onClick={() => setShowAdvancedOptions((prev) => !prev)}
-                    className="flex w-full items-center justify-between gap-2 px-3.5 py-3 text-left text-xs font-semibold text-[var(--fg)] hover:bg-[var(--surface-muted)]/40"
+                    onClick={() => {
+                      const vt6 = Math.round(
+                        cltPreview.grossSalaryCents * 0.06,
+                      );
+                      if (vt6 > 0)
+                        addCompanyDiscount("Vale-Transporte (6%)", vt6);
+                    }}
+                    className="inline-flex h-8 items-center rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-3 text-[12px] font-medium text-[var(--fg)] transition-colors hover:border-[var(--accent)]/60"
                   >
-                    <span className="inline-flex items-center gap-2">
-                      <SlidersHorizontal
-                        className="h-3.5 w-3.5 text-[var(--accent)]"
-                        aria-hidden="true"
-                      />
-                      Opções avançadas (empréstimos CLT e aumentos)
-                      {cltLoanDrafts.length + salaryAdjustmentDrafts.length >
-                        0 && (
-                        <span className="rounded-full bg-[var(--accent)]/15 px-2 py-0.5 text-[10px] font-bold text-[var(--accent)]">
-                          {cltLoanDrafts.length + salaryAdjustmentDrafts.length}
-                        </span>
-                      )}
-                    </span>
-                    <ChevronDown
-                      className={`h-4 w-4 text-[var(--fg-muted)] transition-transform ${
-                        showAdvancedOptions ? "rotate-180" : ""
-                      }`}
-                    />
+                    + VT (6%)
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewDiscountLabel("Plano de Saúde");
+                      setNewDiscountAmount("150,00");
+                    }}
+                    className="inline-flex h-8 items-center rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-3 text-[12px] font-medium text-[var(--fg)] transition-colors hover:border-[var(--accent)]/60"
+                  >
+                    + Plano de Saúde
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewDiscountLabel("Vale-Refeição");
+                      setNewDiscountAmount("50,00");
+                    }}
+                    className="inline-flex h-8 items-center rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-3 text-[12px] font-medium text-[var(--fg)] transition-colors hover:border-[var(--accent)]/60"
+                  >
+                    + VR / VA
+                  </button>
+                </div>
 
-                  <CollapsibleSection open={showAdvancedOptions}>
-                    <div className="space-y-4 border-t border-[var(--border)] p-3.5">
+                {/* Nome e valor lado a lado + botão Adicionar */}
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    aria-label="Nome do desconto"
+                    value={newDiscountLabel}
+                    onChange={(e) => setNewDiscountLabel(e.target.value)}
+                    placeholder="Nome"
+                    className="h-[46px] min-w-0 flex-1 rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-3 text-[14px] font-normal text-[var(--fg)] placeholder:text-[var(--fg-muted)]/60 focus:border-[var(--accent)] focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    aria-label="Valor do desconto"
+                    inputMode="decimal"
+                    value={newDiscountAmount}
+                    onChange={(e) => setNewDiscountAmount(e.target.value)}
+                    placeholder="120,00"
+                    className="h-[46px] w-[96px] shrink-0 rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-3 text-[14px] font-normal tabular-nums text-[var(--fg)] placeholder:text-[var(--fg-muted)]/60 focus:border-[var(--accent)] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const cents = safeParseCents(newDiscountAmount);
+                      if (newDiscountLabel.trim() && cents > 0) {
+                        addCompanyDiscount(newDiscountLabel, cents);
+                        setNewDiscountLabel("");
+                        setNewDiscountAmount("");
+                      }
+                    }}
+                    className="inline-flex h-[46px] shrink-0 items-center justify-center rounded-full bg-[var(--active-surface)] px-3.5 text-[13px] font-medium text-[var(--accent)] transition-opacity hover:brightness-110"
+                  >
+                    Adicionar
+                  </button>
+                </div>
+
+                {companyDiscounts.length > 0 && (
+                  <ul className="divide-y divide-[var(--border)] rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--surface)]">
+                    {companyDiscounts.map((item, idx) => (
+                      <li
+                        key={`${item.label}-${idx}`}
+                        className="flex items-center justify-between gap-2 px-3.5 py-2.5 text-[14px]"
+                      >
+                        <span className="truncate font-normal text-[var(--fg)]">
+                          {item.label}
+                        </span>
+                        <span className="flex shrink-0 items-center gap-2">
+                          <span className="font-medium tabular-nums text-[var(--danger)]">
+                            {formatMoney(item.amountCents, { prefix: "-" })}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={`Remover ${item.label}`}
+                            onClick={() =>
+                              setCompanyDiscounts((prev) =>
+                                prev.filter((_, i) => i !== idx),
+                              )
+                            }
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--danger)]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              {/* OPÇÕES AVANÇADAS (começa FECHADA) */}
+              <div className="overflow-hidden rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--surface)]">
+                <button
+                  type="button"
+                  aria-expanded={showAdvancedOptions}
+                  onClick={() => setShowAdvancedOptions((prev) => !prev)}
+                  className="flex w-full items-center justify-between gap-2 px-3.5 py-3 text-left text-[14px] font-medium text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]/40"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <SlidersHorizontal
+                      className="h-4 w-4 text-[var(--accent)]"
+                      aria-hidden="true"
+                    />
+                    <span>Opções avançadas</span>
+                    {cltLoanDrafts.length + salaryAdjustmentDrafts.length > 0 && (
+                      <span className="rounded-full bg-[var(--active-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)] tabular-nums">
+                        {cltLoanDrafts.length + salaryAdjustmentDrafts.length}
+                      </span>
+                    )}
+                  </span>
+                  <ChevronDown
+                    className={`h-4 w-4 text-[var(--fg-muted)] transition-transform ${
+                      showAdvancedOptions ? "rotate-180" : ""
+                    }`}
+                    aria-hidden="true"
+                  />
+                </button>
+
+                <CollapsibleSection open={showAdvancedOptions}>
+                  <div className="space-y-3.5 border-t-[0.5px] border-[var(--border)] p-3.5">
                     {/* Empréstimos CLT */}
                     <div className="space-y-2.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-[var(--fg)]">
-                          <input
-                            type="checkbox"
-                            name="hasCltLoan"
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[14px] font-normal text-[var(--fg)]">
+                          Empréstimos CLT na folha
+                        </span>
+                        <div className="flex items-center gap-2">
+                          {hasCltLoan && (
+                            <button
+                              type="button"
+                              onClick={addLoanDraft}
+                              className="inline-flex h-7 items-center gap-1 rounded-full bg-[var(--active-surface)] px-2.5 text-[12px] font-medium text-[var(--accent)]"
+                            >
+                              <Plus className="h-3 w-3" aria-hidden="true" />
+                              Adicionar
+                            </button>
+                          )}
+                          <AnimatedSwitch
                             checked={hasCltLoan}
-                            onChange={(e) => {
-                              const checked = e.target.checked;
-                              setHasCltLoan(checked);
-                              if (checked && cltLoanDrafts.length === 0) {
+                            ariaLabel="Empréstimos CLT na folha"
+                            activeColorClass="bg-[var(--fab-bg)]"
+                            onToggle={() => {
+                              const next = !hasCltLoan;
+                              setHasCltLoan(next);
+                              if (next && cltLoanDrafts.length === 0) {
                                 setCltLoanDrafts([makeEmptyLoanDraft(1)]);
                               }
                             }}
-                            className="h-4 w-4 rounded accent-[var(--accent)]"
                           />
-                          <span>Empréstimo(s) CLT na folha</span>
-                        </label>
-                        {hasCltLoan && (
-                          <button
-                            type="button"
-                            onClick={addLoanDraft}
-                            className="inline-flex min-h-7 items-center gap-1 rounded-lg border border-[var(--accent)]/50 bg-[var(--accent)]/10 px-2 text-[11px] font-semibold text-[var(--accent)]"
-                          >
-                            <Plus className="h-3 w-3" />
-                            Adicionar
-                          </button>
-                        )}
+                        </div>
                       </div>
 
                       {hasCltLoan &&
                         cltLoanDrafts.map((loan, idx) => (
                           <div
                             key={loan.id}
-                            className="space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3"
+                            className="space-y-2.5 rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] p-3"
                           >
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-bold text-[var(--fg)]">
+                              <span className="text-[13px] font-medium text-[var(--fg)]">
                                 Empréstimo #{idx + 1}
                               </span>
                               <button
                                 type="button"
                                 onClick={() => removeLoanDraft(loan.id)}
                                 aria-label={`Remover empréstimo ${idx + 1}`}
-                                className="rounded-lg p-1 text-[var(--fg-muted)] hover:text-[var(--danger)]"
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--danger)]"
                               >
-                                <Trash2 className="h-3.5 w-3.5" />
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                               </button>
                             </div>
 
@@ -1736,7 +2118,7 @@ export function PaymentsManager({
                             />
 
                             {frequency === "biweekly" ? (
-                              <div className="grid gap-2.5 sm:grid-cols-2">
+                              <div className="grid grid-cols-2 gap-2.5">
                                 <Input
                                   id={`loan-${loan.id}-q1`}
                                   label="1ª quinzena (R$)"
@@ -1777,12 +2159,12 @@ export function PaymentsManager({
                               />
                             )}
 
-                            <div className="grid gap-2.5 sm:grid-cols-2">
+                            <div className="grid grid-cols-2 gap-2.5">
                               <MonthPicker
-                                label="Começa em (opcional)"
+                                label="Começa em"
                                 value={loan.startMonth}
                                 referenceTodayYm={currentMonthYm}
-                                placeholder="Já cobra agora"
+                                placeholder="Agora"
                                 onChange={(nextStart) => {
                                   const n = Number(loan.installmentsHelper);
                                   const patch: Partial<CltLoanDraft> = {
@@ -1803,10 +2185,10 @@ export function PaymentsManager({
                                 }}
                               />
                               <MonthPicker
-                                label="Termina em (opcional)"
+                                label="Termina em"
                                 value={loan.endMonth}
                                 referenceTodayYm={currentMonthYm}
-                                placeholder="Sem prazo final"
+                                placeholder="Sem prazo"
                                 align="right"
                                 onChange={(nextEnd) =>
                                   updateLoanDraft(loan.id, {
@@ -1850,12 +2232,12 @@ export function PaymentsManager({
                         ))}
                     </div>
 
-                    {/* Aumentos futuros */}
-                    <div className="space-y-2.5 border-t border-[var(--border)] pt-3">
+                    {/* Aumento salarial futuro — linha com botão "+ Adicionar" */}
+                    <div className="space-y-2.5 border-t-[0.5px] border-[var(--border)] pt-3">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--fg)]">
+                        <span className="inline-flex items-center gap-2 text-[14px] font-normal text-[var(--fg)]">
                           <TrendingUp
-                            className="h-3.5 w-3.5 text-[var(--accent)]"
+                            className="h-4 w-4 text-[var(--accent)]"
                             aria-hidden="true"
                           />
                           Aumento salarial futuro
@@ -1863,9 +2245,9 @@ export function PaymentsManager({
                         <button
                           type="button"
                           onClick={addSalaryAdjustmentDraft}
-                          className="inline-flex min-h-7 items-center gap-1 rounded-lg border border-[var(--accent)]/50 bg-[var(--accent)]/10 px-2 text-[11px] font-semibold text-[var(--accent)]"
+                          className="inline-flex h-8 items-center gap-1 rounded-full bg-[var(--active-surface)] px-3 text-[12px] font-medium text-[var(--accent)] transition-opacity hover:brightness-110"
                         >
-                          <Plus className="h-3 w-3" />
+                          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                           Adicionar
                         </button>
                       </div>
@@ -1873,19 +2255,19 @@ export function PaymentsManager({
                       {salaryAdjustmentDrafts.map((adj, idx) => (
                         <div
                           key={adj.id}
-                          className="space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3"
+                          className="space-y-2.5 rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] p-3"
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                            <span className="text-[13px] font-medium text-[var(--success)]">
                               Alteração #{idx + 1}
                             </span>
                             <button
                               type="button"
                               onClick={() => removeSalaryAdjustmentDraft(adj.id)}
                               aria-label={`Remover alteração ${idx + 1}`}
-                              className="rounded-lg p-1 text-[var(--fg-muted)] hover:text-[var(--danger)]"
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--danger)]"
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                             </button>
                           </div>
                           <Input
@@ -1899,7 +2281,7 @@ export function PaymentsManager({
                             }
                             placeholder="Ex.: Aumento anual"
                           />
-                          <div className="grid gap-2.5 sm:grid-cols-2">
+                          <div className="grid grid-cols-2 gap-2.5">
                             <MonthPicker
                               label="A partir de"
                               value={adj.effectiveMonth}
@@ -1929,272 +2311,282 @@ export function PaymentsManager({
                         </div>
                       ))}
                     </div>
-                    </div>
-                  </CollapsibleSection>
-                </div>
+                  </div>
+                </CollapsibleSection>
+              </div>
+            </div>
+
+            {/* ETAPA 3: DATA E RECEBIMENTO */}
+            <div
+              className={
+                !showHolidaySubView && wizardStep === 3 ? "space-y-3.5" : "hidden"
+              }
+            >
+              {/* Como você recebe e Regra de data lado a lado */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <CustomSelect
+                  id="pay-frequency"
+                  name="frequency"
+                  label="Como você recebe"
+                  value={frequency}
+                  align="left"
+                  onChange={(val) =>
+                    handleFrequencyChange(val as PayScheduleRow["frequency"])
+                  }
+                  options={[
+                    { value: "monthly", label: "Mensal (1x por mês)" },
+                    { value: "biweekly", label: "Quinzenal (1ª e 2ª)" },
+                    { value: "weekly", label: "Semanal" },
+                    { value: "custom", label: "Personalizado" },
+                  ]}
+                />
+
+                <CustomSelect
+                  id="pay-rule-type"
+                  name="ruleType"
+                  label="Regra de data"
+                  value={ruleType}
+                  align="right"
+                  onChange={(val) =>
+                    setRuleType(val as PayScheduleRow["rule_type"])
+                  }
+                  options={[
+                    { value: "nth_business_day", label: "N-ésimo dia útil" },
+                    { value: "fixed_day", label: "Dia fixo do mês" },
+                    { value: "custom_dates", label: "Datas personalizadas" },
+                  ]}
+                />
               </div>
 
-              {/* ETAPA 3: DATA E RECEBIMENTO */}
-              <div className={wizardStep === 3 ? "space-y-4" : "hidden"}>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <CustomSelect
-                    id="pay-frequency"
-                    name="frequency"
-                    label="Como você recebe?"
-                    value={frequency}
-                    onChange={(val) =>
-                      handleFrequencyChange(val as PayScheduleRow["frequency"])
-                    }
-                    options={[
-                      { value: "monthly", label: "Mensal (1x por mês)" },
-                      { value: "biweekly", label: "Quinzenal (1ª e 2ª)" },
-                      { value: "weekly", label: "Semanal" },
-                      { value: "custom", label: "Personalizado" },
-                    ]}
-                  />
-
-                  <CustomSelect
-                    id="pay-rule-type"
-                    name="ruleType"
-                    label="Regra de data"
-                    value={ruleType}
-                    onChange={(val) =>
-                      setRuleType(val as PayScheduleRow["rule_type"])
-                    }
-                    options={[
-                      { value: "nth_business_day", label: "N-ésimo dia útil" },
-                      { value: "fixed_day", label: "Dia fixo do mês" },
-                      { value: "custom_dates", label: "Datas personalizadas" },
-                    ]}
-                  />
-                </div>
+              {/* Qual dia útil e Segundo pagamento lado a lado (segundo só se quinzenal) */}
+              <div
+                className={
+                  frequency === "biweekly" || frequency === "custom"
+                    ? "grid grid-cols-2 gap-2.5"
+                    : ""
+                }
+              >
+                <Input
+                  name="dayValue"
+                  type="number"
+                  min={1}
+                  max={31}
+                  value={dayValue}
+                  onChange={(e) => setDayValue(e.target.value)}
+                  label={
+                    ruleType === "nth_business_day"
+                      ? "Qual dia útil?"
+                      : "Dia principal"
+                  }
+                  required
+                />
 
                 {frequency === "biweekly" && (
-                  <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5">
-                    <input
-                      type="hidden"
-                      name="q1AdvanceMode"
-                      value={q1AdvanceMode}
-                    />
-                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                      <span className="text-xs font-semibold text-[var(--fg)]">
-                        Adiantamento na 1ª quinzena
-                      </span>
-                      <div className="grid grid-cols-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1 text-xs">
-                        <button
-                          type="button"
-                          onClick={() => setQ1AdvanceMode("percent")}
-                          aria-pressed={q1AdvanceMode === "percent"}
-                          className={`min-h-8 rounded-lg px-2.5 font-semibold transition-colors ${
-                            q1AdvanceMode === "percent"
-                              ? "bg-[var(--accent)] text-[var(--accent-fg)]"
-                              : "text-[var(--fg-muted)]"
-                          }`}
-                        >
-                          Porcentagem (%)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setQ1AdvanceMode("fixed");
-                            if (!q1AdvanceFixedInput.trim()) {
-                              const grossCents = safeParseCents(grossInput);
-                              const currentBaseQ1 = Math.round(
-                                (grossCents * q1AdvancePct) / 100,
-                              );
-                              if (currentBaseQ1 > 0) {
-                                setQ1AdvanceFixedInput(
-                                  centsToInputStr(currentBaseQ1),
-                                );
-                              }
-                            }
-                          }}
-                          aria-pressed={q1AdvanceMode === "fixed"}
-                          className={`min-h-8 rounded-lg px-2.5 font-semibold transition-colors ${
-                            q1AdvanceMode === "fixed"
-                              ? "bg-[var(--accent)] text-[var(--accent-fg)]"
-                              : "text-[var(--fg-muted)]"
-                          }`}
-                        >
-                          Valor exato (R$)
-                        </button>
-                      </div>
-                    </div>
-
-                    {q1AdvanceMode === "percent" ? (
-                      <CustomSelect
-                        id="q1-advance-pct"
-                        name="q1AdvancePct"
-                        label="Percentual (padrão CLT: 40%)"
-                        value={String(q1AdvancePct)}
-                        onChange={(val) => setQ1AdvancePct(Number(val))}
-                        options={[
-                          {
-                            value: "40",
-                            label: "40% na 1ª quinzena / restante na 2ª",
-                          },
-                          {
-                            value: "50",
-                            label: "50% na 1ª quinzena / restante na 2ª",
-                          },
-                          {
-                            value: "30",
-                            label: "30% na 1ª quinzena / restante na 2ª",
-                          },
-                        ]}
-                      />
-                    ) : (
-                      <div className="space-y-1.5">
-                        <input
-                          type="hidden"
-                          name="q1AdvancePct"
-                          value={String(q1AdvancePct)}
-                        />
-                        <Input
-                          id="q1-advance-fixed"
-                          name="q1AdvanceFixed"
-                          label="Valor exato da 1ª quinzena (R$)"
-                          value={q1AdvanceFixedInput}
-                          onChange={(e) =>
-                            setQ1AdvanceFixedInput(e.target.value)
-                          }
-                          placeholder="Ex.: 700,00"
-                          inputMode="decimal"
-                          error={scheduleState?.fieldErrors?.q1AdvanceFixedCents}
-                        />
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                <div className="grid gap-3 sm:grid-cols-2">
                   <Input
-                    name="dayValue"
+                    name="secondDayValue"
                     type="number"
                     min={1}
                     max={31}
-                    value={dayValue}
-                    onChange={(e) => setDayValue(e.target.value)}
-                    label={
-                      ruleType === "nth_business_day"
-                        ? "Qual dia útil? (ex.: 5)"
-                        : "Dia principal (1 a 31)"
-                    }
-                    required
-                  />
-
-                  {frequency === "biweekly" ? (
-                    <Input
-                      name="secondDayValue"
-                      type="number"
-                      min={1}
-                      max={31}
-                      value={secondDayValue}
-                      onChange={(e) => setSecondDayValue(e.target.value)}
-                      label="Segundo dia (quinzenal)"
-                    />
-                  ) : frequency === "custom" ? (
-                    <Input
-                      name="customDaysRaw"
-                      value={customDaysRaw}
-                      onChange={(e) => setCustomDaysRaw(e.target.value)}
-                      label="Dias do mês (separados por vírgula)"
-                      placeholder="5, 15, 25"
-                    />
-                  ) : (
-                    <DatePicker
-                      name="effectiveFrom"
-                      value={effectiveFrom}
-                      onChange={setEffectiveFrom}
-                      label="Válido a partir de"
-                      required
-                    />
-                  )}
-                </div>
-
-                {(frequency === "biweekly" || frequency === "custom") && (
-                  <DatePicker
-                    name="effectiveFrom"
-                    value={effectiveFrom}
-                    onChange={setEffectiveFrom}
-                    label="Válido a partir de"
-                    required
+                    value={secondDayValue}
+                    onChange={(e) => setSecondDayValue(e.target.value)}
+                    label="Segundo pagamento"
                   />
                 )}
 
-                <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 text-xs">
-                  <label className="flex cursor-pointer items-center gap-2">
-                    <input
-                      type="checkbox"
-                      name="countSaturday"
-                      checked={countSaturday}
-                      onChange={(e) => setCountSaturday(e.target.checked)}
-                      className="h-4 w-4 rounded accent-[var(--accent)]"
-                    />
-                    <span>Contar sábado como dia útil</span>
-                  </label>
-                  <label className="flex cursor-pointer items-center gap-2">
-                    <input
-                      type="checkbox"
-                      name="anticipateNonBusinessDay"
-                      checked={anticipateNonBusinessDay}
-                      onChange={(e) =>
-                        setAnticipateNonBusinessDay(e.target.checked)
-                      }
-                      className="h-4 w-4 rounded accent-[var(--accent)]"
-                    />
-                    <span>Antecipar se cair em feriado ou fim de semana</span>
-                  </label>
-                  <label className="flex cursor-pointer items-center gap-2">
-                    <input
-                      type="checkbox"
-                      name="postponeIfSaturday"
-                      checked={postponeIfSaturday}
-                      onChange={(e) => setPostponeIfSaturday(e.target.checked)}
-                      className="h-4 w-4 rounded accent-[var(--accent)]"
-                    />
-                    <span>Adiar para o próximo dia útil se cair no sábado</span>
-                  </label>
-                </div>
+                {frequency === "custom" && (
+                  <Input
+                    name="customDaysRaw"
+                    value={customDaysRaw}
+                    onChange={(e) => setCustomDaysRaw(e.target.value)}
+                    label="Dias do mês"
+                    placeholder="5, 15, 25"
+                  />
+                )}
               </div>
 
-              {/* RESUMO COMPACTO AO VIVO SEMPRE VISÍVEL */}
-              <div className="rounded-xl border border-[var(--accent)]/35 bg-[var(--accent)]/10 px-3.5 py-2.5 text-xs tabular-nums">
-                <div className="flex items-baseline justify-between">
-                  <span className="font-semibold text-[var(--fg)]">
+              {/* Bloco Adiantamento na 1ª quinzena */}
+              {frequency === "biweekly" && (
+                <div className="space-y-3 rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-3.5">
+                  <input
+                    type="hidden"
+                    name="q1AdvanceMode"
+                    value={q1AdvanceMode}
+                  />
+                  <div className="space-y-2">
+                    <span className="block text-[12px] font-normal text-[var(--fg-muted)]">
+                      Adiantamento na 1ª quinzena
+                    </span>
+                    <div className="grid grid-cols-2 gap-1 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--bg)] p-1">
+                      <button
+                        type="button"
+                        onClick={() => setQ1AdvanceMode("percent")}
+                        aria-pressed={q1AdvanceMode === "percent"}
+                        className={`min-h-8 rounded-full px-3 text-[12px] font-medium transition-colors ${
+                          q1AdvanceMode === "percent"
+                            ? "bg-[var(--segment-active)] text-[#E8ECF4]"
+                            : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                        }`}
+                      >
+                        Porcentagem
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQ1AdvanceMode("fixed");
+                          if (!q1AdvanceFixedInput.trim()) {
+                            const grossCents = safeParseCents(grossInput);
+                            const currentBaseQ1 = Math.round(
+                              (grossCents * q1AdvancePct) / 100,
+                            );
+                            if (currentBaseQ1 > 0) {
+                              setQ1AdvanceFixedInput(
+                                centsToInputStr(currentBaseQ1),
+                              );
+                            }
+                          }
+                        }}
+                        aria-pressed={q1AdvanceMode === "fixed"}
+                        className={`min-h-8 rounded-full px-3 text-[12px] font-medium transition-colors ${
+                          q1AdvanceMode === "fixed"
+                            ? "bg-[var(--segment-active)] text-[#E8ECF4]"
+                            : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                        }`}
+                      >
+                        Valor exato
+                      </button>
+                    </div>
+                  </div>
+
+                  {q1AdvanceMode === "percent" ? (
+                    <CustomSelect
+                      id="q1-advance-pct"
+                      name="q1AdvancePct"
+                      label="Percentual (padrão CLT 40%)"
+                      value={String(q1AdvancePct)}
+                      onChange={(val) => setQ1AdvancePct(Number(val))}
+                      options={[
+                        {
+                          value: "40",
+                          label: "40% na 1ª quinzena / restante na 2ª",
+                        },
+                        {
+                          value: "50",
+                          label: "50% na 1ª quinzena / restante na 2ª",
+                        },
+                        {
+                          value: "30",
+                          label: "30% na 1ª quinzena / restante na 2ª",
+                        },
+                      ]}
+                    />
+                  ) : (
+                    <>
+                      <input
+                        type="hidden"
+                        name="q1AdvancePct"
+                        value={String(q1AdvancePct)}
+                      />
+                      <Input
+                        id="q1-advance-fixed"
+                        name="q1AdvanceFixed"
+                        label="Valor exato da 1ª quinzena (R$)"
+                        value={q1AdvanceFixedInput}
+                        onChange={(e) =>
+                          setQ1AdvanceFixedInput(e.target.value)
+                        }
+                        placeholder="Ex.: 700,00"
+                        inputMode="decimal"
+                        error={scheduleState?.fieldErrors?.q1AdvanceFixedCents}
+                      />
+                    </>
+                  )}
+                </div>
+              )}
+
+              {/* Válido a partir de */}
+              <DatePicker
+                name="effectiveFrom"
+                value={effectiveFrom}
+                onChange={setEffectiveFrom}
+                label="Válido a partir de"
+                required
+              />
+
+              {/* Linha Feriado e fim de semana · Ajustar > */}
+              <button
+                type="button"
+                onClick={() => setShowHolidaySubView(true)}
+                className="flex w-full items-center justify-between gap-3 rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-3.5 py-3 text-left transition-colors hover:border-[var(--border-strong)]"
+              >
+                <div className="min-w-0">
+                  <p className="text-[14px] font-normal text-[var(--fg)]">
+                    Feriado e fim de semana
+                  </p>
+                  <p className="mt-0.5 truncate text-[12px] font-normal text-[var(--fg-muted)]">
+                    {[
+                      anticipateNonBusinessDay && "Antecipa não útil",
+                      countSaturday && "Sábado útil",
+                      postponeIfSaturday && "Adia sábado",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ") || "Sem ajustes automáticos"}
+                  </p>
+                </div>
+                <span className="inline-flex shrink-0 items-center gap-1 text-[13px] font-medium text-[var(--accent)]">
+                  Ajustar
+                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                </span>
+              </button>
+            </div>
+
+            {scheduleState?.message && !scheduleState.ok && (
+              <Alert variant="error">{scheduleState.message}</Alert>
+            )}
+          </div>
+
+          {/* RODAPÉ FIXO: LÍQUIDO PREVISTO (#17303A) + BOTÕES */}
+          <div className="shrink-0 space-y-2.5 border-t-[0.5px] border-[var(--border)] bg-[var(--bg)] px-4 py-3 sm:px-5">
+            {!showHolidaySubView && (
+              <div className="rounded-[20px] border-[0.5px] border-[var(--accent)]/25 bg-[var(--active-surface)] px-3.5 py-2.5 tabular-nums">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-normal text-[var(--fg-muted)]">
                     Líquido previsto ({formatYmBr(currentMonthYm)})
                   </span>
-                  <strong className="text-sm font-extrabold text-[var(--success)]">
+                  <span className="text-[18px] font-medium leading-tight text-[var(--success)]">
                     {formatMoney(cltPreview.netMonthlyCents)}
-                  </strong>
+                  </span>
                 </div>
                 {frequency === "biweekly" &&
                   cltPreview.q1NetCents !== null &&
                   cltPreview.q2NetCents !== null && (
-                    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-[var(--fg-muted)]">
+                    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[12px] font-normal text-[var(--fg-muted)]">
                       <span className="whitespace-nowrap">
                         1ª quinzena:{" "}
-                        <strong className="text-[var(--fg)]">
+                        <span className="font-medium text-[var(--fg)]">
                           {formatMoney(cltPreview.q1NetCents)}
-                        </strong>
+                        </span>
                       </span>
                       <span className="whitespace-nowrap">
                         2ª quinzena:{" "}
-                        <strong className="text-[var(--fg)]">
+                        <span className="font-medium text-[var(--fg)]">
                           {formatMoney(cltPreview.q2NetCents)}
-                        </strong>
+                        </span>
                       </span>
                     </div>
                   )}
               </div>
+            )}
 
-              {scheduleState?.message && !scheduleState.ok && (
-                <Alert variant="error">{scheduleState.message}</Alert>
-              )}
-              </div>
-
-              {/* RODAPÉ FIXO DE NAVEGAÇÃO ENTRE ETAPAS */}
-              <div className="shrink-0 flex items-center justify-between gap-2 border-t border-[var(--border)] px-5 py-3.5 sm:px-6">
+            {showHolidaySubView ? (
+              <Button
+                type="button"
+                onClick={() => setShowHolidaySubView(false)}
+                className="h-11 w-full rounded-full bg-[var(--fab-bg)] text-[14px] font-medium text-[var(--fab-fg)] hover:brightness-110"
+              >
+                Voltar para Data
+              </Button>
+            ) : (
+              <div className="flex items-center gap-2.5">
                 {wizardStep > 1 ? (
                   <Button
                     type="button"
@@ -2202,9 +2594,8 @@ export function PaymentsManager({
                     onClick={() =>
                       setWizardStep((prev) => (prev === 3 ? 2 : 1))
                     }
-                    className="text-xs"
+                    className="h-11 w-[32%] shrink-0 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] text-[14px] font-medium text-[var(--fg)]"
                   >
-                    <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                     Voltar
                   </Button>
                 ) : (
@@ -2212,7 +2603,7 @@ export function PaymentsManager({
                     type="button"
                     variant="outline"
                     onClick={() => setShowScheduleModal(false)}
-                    className="text-xs"
+                    className="h-11 w-[32%] shrink-0 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] text-[14px] font-medium text-[var(--fg)]"
                   >
                     Cancelar
                   </Button>
@@ -2224,9 +2615,9 @@ export function PaymentsManager({
                     onClick={() =>
                       setWizardStep((prev) => (prev === 1 ? 2 : 3))
                     }
-                    className="text-xs"
+                    className="h-11 flex-1 rounded-full bg-[var(--fab-bg)] text-[14px] font-medium text-[var(--fab-fg)] hover:brightness-110"
                   >
-                    Próximo
+                    <span>Próximo</span>
                     <ChevronRight className="h-4 w-4" aria-hidden="true" />
                   </Button>
                 ) : (
@@ -2234,7 +2625,7 @@ export function PaymentsManager({
                     type="submit"
                     loading={isSavingSchedule}
                     feedbackState={scheduleSaveFeedback}
-                    className="text-xs"
+                    className="h-11 flex-1 rounded-full bg-[var(--fab-bg)] text-[14px] font-medium text-[var(--fab-fg)] hover:brightness-110"
                   >
                     {scheduleSaveFeedback === "success"
                       ? "Salvo"
@@ -2244,7 +2635,9 @@ export function PaymentsManager({
                   </Button>
                 )}
               </div>
-            </form>
+            )}
+          </div>
+        </form>
       </MotionSheet>
 
       {/* MODAL DE NOVO EVENTO (13º, FÉRIAS, RENDA EXTRA...) */}

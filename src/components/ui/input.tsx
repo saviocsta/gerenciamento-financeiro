@@ -21,10 +21,10 @@ export function Input({
   const hintId = hint ? `${inputId}-hint` : undefined;
 
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-1">
       <label
         htmlFor={inputId}
-        className="block text-sm font-medium text-[var(--fg)]"
+        className="block text-[12px] font-normal leading-4 text-[var(--fg-muted)]"
       >
         {label}
       </label>
@@ -34,17 +34,17 @@ export function Input({
         aria-invalid={Boolean(error)}
         aria-describedby={[errorId, hintId].filter(Boolean).join(" ") || undefined}
         className={cn(
-          "block min-h-11 w-full rounded-xl border bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--fg)] placeholder:text-[var(--fg-muted)]/70 transition-[border-color,box-shadow] duration-150",
-          "focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/25 focus:shadow-xs",
+          "block h-[46px] min-h-[46px] w-full rounded-[16px] border-[0.5px] bg-[var(--surface)] px-3.5 text-[14px] font-normal text-[var(--fg)] placeholder:text-[var(--fg-muted)]/65 transition-[border-color,box-shadow] duration-150",
+          "focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/20",
           error
-            ? "border-red-600 dark:border-red-400"
+            ? "border-[var(--danger)]"
             : "border-[var(--border)]",
           className,
         )}
         {...props}
       />
       {hint && !error && (
-        <p id={hintId} className="text-xs text-[var(--fg-muted)]">
+        <p id={hintId} className="text-[12px] font-normal text-[var(--fg-muted)]">
           {hint}
         </p>
       )}
@@ -52,7 +52,7 @@ export function Input({
         <p
           id={errorId}
           role="alert"
-          className="anim-shake text-xs font-medium text-[var(--danger)]"
+          className="anim-shake text-[12px] font-medium text-[var(--danger)]"
         >
           {error}
         </p>
