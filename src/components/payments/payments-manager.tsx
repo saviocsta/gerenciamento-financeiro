@@ -1677,6 +1677,11 @@ export function PaymentsManager({
 
         <form
           action={scheduleAction}
+          onSubmit={(e) => {
+            if (wizardStep !== 3 || showHolidaySubView) {
+              e.preventDefault();
+            }
+          }}
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
         >
           {/* Inputs sempre montados no form para preservar todos os valores em qualquer etapa ou subtela */}
@@ -2611,10 +2616,12 @@ export function PaymentsManager({
 
                 {wizardStep < 3 ? (
                   <Button
+                    key="wizard-next-btn"
                     type="button"
-                    onClick={() =>
-                      setWizardStep((prev) => (prev === 1 ? 2 : 3))
-                    }
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setWizardStep((prev) => (prev === 1 ? 2 : 3));
+                    }}
                     className="h-11 flex-1 rounded-full bg-[var(--fab-bg)] text-[14px] font-medium text-[var(--fab-fg)] hover:brightness-110"
                   >
                     <span>Próximo</span>
@@ -2622,6 +2629,7 @@ export function PaymentsManager({
                   </Button>
                 ) : (
                   <Button
+                    key="wizard-submit-btn"
                     type="submit"
                     loading={isSavingSchedule}
                     feedbackState={scheduleSaveFeedback}
