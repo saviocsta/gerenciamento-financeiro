@@ -521,32 +521,32 @@ export function ReportsImportExport({
 
       {/* FILTROS COMPARTILHADOS PARA GRÁFICOS E EXPORTAÇÃO */}
       {(tab === "graficos" || tab === "exportar") && (
-        <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+        <section className="rounded-[24px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-4">
           <div className="grid gap-3 sm:grid-cols-4">
-            <label className="space-y-1 text-xs font-medium text-[var(--fg-muted)]">
+            <label className="space-y-1 text-[12px] font-medium text-[var(--fg-muted)]">
               Data inicial
               <input
                 type="date"
                 value={fromDate}
                 onChange={(e) => setFromDate(e.target.value)}
-                className="block min-h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--fg)]"
+                className="block h-[46px] w-full rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-3 text-[14px] text-[var(--fg)]"
               />
             </label>
-            <label className="space-y-1 text-xs font-medium text-[var(--fg-muted)]">
+            <label className="space-y-1 text-[12px] font-medium text-[var(--fg-muted)]">
               Data final
               <input
                 type="date"
                 value={toDate}
                 onChange={(e) => setToDate(e.target.value)}
-                className="block min-h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--fg)]"
+                className="block h-[46px] w-full rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-3 text-[14px] text-[var(--fg)]"
               />
             </label>
-            <label className="space-y-1 text-xs font-medium text-[var(--fg-muted)]">
+            <label className="space-y-1 text-[12px] font-medium text-[var(--fg-muted)]">
               Categoria
               <select
                 value={categoryFilterId}
                 onChange={(e) => setCategoryFilterId(e.target.value)}
-                className="block min-h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-sm text-[var(--fg)]"
+                className="block h-[46px] w-full rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-3 text-[14px] text-[var(--fg)]"
               >
                 <option value="">Todas as categorias</option>
                 {categories.map((cat) => (
@@ -566,6 +566,7 @@ export function ReportsImportExport({
                   setToDate("");
                   setCategoryFilterId("");
                 }}
+                className="h-[46px] rounded-full border-[0.5px] border-[var(--border)] font-medium"
               >
                 Limpar filtros
               </Button>
@@ -581,19 +582,19 @@ export function ReportsImportExport({
           {/* RESUMO DO MÊS (MESMO MOTOR DETERMINÍSTICO) */}
           <section
             aria-label="Resumo do mês"
-            className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-xs sm:p-5"
+            className="rounded-[24px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-base font-bold text-[var(--fg)]">
+                <h2 className="text-[16px] font-medium text-[var(--fg)]">
                   Resumo do mês
                 </h2>
-                <p className="text-xs text-[var(--fg-muted)]">
+                <p className="text-[12px] text-[var(--fg-muted)]">
                   Entradas, saídas, sobra e comparação com{" "}
                   {formatYmFullPt(monthlySummary.previousMonth)}
                 </p>
               </div>
-              <div className="inline-flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-1">
+              <div className="inline-flex items-center gap-1 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--bg)] p-1">
                 <button
                   type="button"
                   aria-label="Mês anterior no resumo"
@@ -602,11 +603,11 @@ export function ReportsImportExport({
                     setActiveSliceIndex(null);
                     setSummaryMonth((prev) => addYearMonths(prev, -1));
                   }}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--fg)] hover:bg-[var(--surface-muted)]"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--fg)] hover:bg-[var(--surface)]"
                 >
                   <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                 </button>
-                <span className="min-w-[130px] text-center text-xs font-bold text-[var(--fg)]">
+                <span className="min-w-[130px] text-center text-[12px] font-medium text-[var(--fg)]">
                   {formatYmFullPt(summaryMonth)}
                 </span>
                 <button
@@ -617,7 +618,7 @@ export function ReportsImportExport({
                     setActiveSliceIndex(null);
                     setSummaryMonth((prev) => addYearMonths(prev, 1));
                   }}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--fg)] hover:bg-[var(--surface-muted)]"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--fg)] hover:bg-[var(--surface)]"
                 >
                   <ChevronRight className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -630,24 +631,24 @@ export function ReportsImportExport({
               distance={18}
             >
             <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3">
-                <p className="text-[11px] font-medium text-[var(--fg-muted)]">
+              <div className="rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] p-3.5">
+                <p className="text-[12px] font-normal text-[var(--fg-muted)]">
                   Entradas
                 </p>
-                <p className="mt-1 text-base font-extrabold tabular-nums text-[var(--success)]">
+                <p className="mt-1 text-[20px] font-medium tabular-nums text-[var(--success)] sm:text-[24px]">
                   <MoneyValue cents={monthlySummary.incomeCents} prefix="+" />
                 </p>
               </div>
-              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3">
-                <p className="text-[11px] font-medium text-[var(--fg-muted)]">
+              <div className="rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] p-3.5">
+                <p className="text-[12px] font-normal text-[var(--fg-muted)]">
                   Saídas
                 </p>
-                <p className="mt-1 text-base font-extrabold tabular-nums text-[var(--danger)]">
+                <p className="mt-1 text-[20px] font-medium tabular-nums text-[var(--danger)] sm:text-[24px]">
                   <MoneyValue cents={monthlySummary.expenseCents} prefix="-" />
                 </p>
                 {monthlySummary.comparison.expenseDeltaPct !== null && (
                   <p
-                    className={`mt-0.5 inline-flex items-center gap-0.5 text-[10px] font-semibold tabular-nums ${
+                    className={`mt-0.5 inline-flex items-center gap-0.5 text-[11px] font-medium tabular-nums ${
                       monthlySummary.comparison.expenseDeltaCents > 0
                         ? "text-[var(--danger)]"
                         : "text-[var(--success)]"
@@ -663,20 +664,20 @@ export function ReportsImportExport({
                   </p>
                 )}
               </div>
-              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3">
-                <p className="text-[11px] font-medium text-[var(--fg-muted)]">
+              <div className="rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] p-3.5">
+                <p className="text-[12px] font-normal text-[var(--fg-muted)]">
                   Guardado
                 </p>
-                <p className="mt-1 text-base font-extrabold tabular-nums text-[var(--accent)]">
+                <p className="mt-1 text-[20px] font-medium tabular-nums text-[var(--accent)] sm:text-[24px]">
                   <MoneyValue cents={monthlySummary.savingsCents} />
                 </p>
               </div>
-              <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3">
-                <p className="text-[11px] font-medium text-[var(--fg-muted)]">
+              <div className="rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] p-3.5">
+                <p className="text-[12px] font-normal text-[var(--fg-muted)]">
                   Sobra do mês
                 </p>
                 <p
-                  className={`mt-1 text-base font-extrabold tabular-nums ${
+                  className={`mt-1 text-[20px] font-medium tabular-nums sm:text-[24px] ${
                     monthlySummary.remainingCents < 0
                       ? "text-[var(--danger)]"
                       : "text-[var(--fg)]"
@@ -684,19 +685,19 @@ export function ReportsImportExport({
                 >
                   <MoneyValue cents={monthlySummary.remainingCents} />
                 </p>
-                <p className="mt-0.5 text-[10px] tabular-nums text-[var(--fg-muted)]">
+                <p className="mt-0.5 text-[11px] tabular-nums text-[var(--fg-muted)]">
                   Mês ant.: {formatMoney(monthlySummary.comparison.prevRemainingCents)}
                 </p>
               </div>
             </div>
 
             {/* GRÁFICO DE ROSCA CLICÁVEL COM DESTAQUE DE FATIA TOCADA */}
-            <div className="mt-5 border-t border-[var(--border)] pt-4">
+            <div className="mt-5 border-t-[0.5px] border-[var(--border)] pt-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-bold text-[var(--fg)]">
+                <h3 className="text-[15px] font-medium text-[var(--fg)]">
                   Gastos por categoria em {formatYmFullPt(summaryMonth)}
                 </h3>
-                <span className="text-[11px] text-[var(--fg-muted)]">
+                <span className="text-[12px] text-[var(--fg-muted)]">
                   {activeSliceIndex !== null && monthlySummary.topCategories[activeSliceIndex]
                     ? `Destaque: ${monthlySummary.topCategories[activeSliceIndex]!.name} · toque novamente para ver em Gastos`
                     : "Toque numa fatia para destacar e ver em Gastos"}
@@ -777,7 +778,8 @@ export function ReportsImportExport({
                           contentStyle={{
                             backgroundColor: "var(--surface)",
                             borderColor: "var(--border)",
-                            borderRadius: "12px",
+                            borderWidth: "0.5px",
+                            borderRadius: "16px",
                             fontSize: "12px",
                           }}
                         />
@@ -785,7 +787,7 @@ export function ReportsImportExport({
                     </ResponsiveContainer>
                   </div>
 
-                  <ul className="space-y-1.5 text-xs">
+                  <ul className="space-y-1.5 text-[12px]">
                     {monthlySummary.topCategories.slice(0, 7).map((item, idx) => {
                       const isActive = activeSliceIndex === idx;
                       return (
@@ -797,15 +799,15 @@ export function ReportsImportExport({
                           onClick={() =>
                             openCategoryInTransactions(item.categoryId)
                           }
-                          className={`flex w-full items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-left transition-colors ${
+                          className={`flex w-full items-center justify-between gap-2 rounded-[16px] border-[0.5px] px-3 py-2 text-left transition-colors ${
                             isActive
-                              ? "border-[var(--accent)]/60 bg-[var(--accent)]/10"
+                              ? "border-[var(--accent)]/60 bg-[var(--active-surface)]"
                               : "border-transparent hover:bg-[var(--bg)]"
                           }`}
                         >
                           <span className="flex min-w-0 items-center gap-2">
                             <span
-                              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg"
+                              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full"
                               style={{
                                 backgroundColor: `${item.color}1A`,
                                 color: item.color,
@@ -818,14 +820,14 @@ export function ReportsImportExport({
                                 className="h-3.5 w-3.5"
                               />
                             </span>
-                            <span className="truncate font-semibold text-[var(--fg)]">
+                            <span className="truncate font-medium text-[var(--fg)]">
                               {item.name}
                             </span>
                             <span className="text-[11px] tabular-nums text-[var(--fg-muted)]">
                               {item.sharePct}%
                             </span>
                           </span>
-                          <span className="shrink-0 font-bold tabular-nums text-[var(--fg)]">
+                          <span className="shrink-0 font-medium tabular-nums text-[var(--fg)]">
                             {formatMoney(item.cents)}
                           </span>
                         </button>
@@ -840,12 +842,12 @@ export function ReportsImportExport({
           </section>
 
           <div className="grid gap-6 lg:grid-cols-2">
-            <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
-              <h2 className="text-base font-bold text-[var(--fg)]">
+            <section className="rounded-[24px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-5">
+              <h2 className="text-[16px] font-medium text-[var(--fg)]">
                 Entradas vs. Saídas por mês
               </h2>
               {monthlyChartData.length === 0 ? (
-                <p className="mt-8 text-center text-sm text-[var(--fg-muted)]">
+                <p className="mt-8 text-center text-[14px] text-[var(--fg-muted)]">
                   Sem lançamentos no período selecionado.
                 </p>
               ) : (
@@ -867,7 +869,8 @@ export function ReportsImportExport({
                         contentStyle={{
                           backgroundColor: "var(--surface)",
                           borderColor: "var(--border)",
-                          borderRadius: "12px",
+                          borderWidth: "0.5px",
+                          borderRadius: "16px",
                           fontSize: "12px",
                         }}
                       />
@@ -875,7 +878,7 @@ export function ReportsImportExport({
                       <Bar
                         dataKey="entradas"
                         name="Entradas"
-                        fill="#10B981"
+                        fill="#4ADE9A"
                         radius={[6, 6, 0, 0]}
                         isAnimationActive={!reducedMotion}
                         animationDuration={550}
@@ -884,7 +887,7 @@ export function ReportsImportExport({
                       <Bar
                         dataKey="saidas"
                         name="Saídas"
-                        fill="#EF4444"
+                        fill="#F0716B"
                         radius={[6, 6, 0, 0]}
                         isAnimationActive={!reducedMotion}
                         animationDuration={550}
@@ -893,7 +896,7 @@ export function ReportsImportExport({
                       <Bar
                         dataKey="guardado"
                         name="Guardado"
-                        fill="#0F766E"
+                        fill="#3FB6A0"
                         radius={[6, 6, 0, 0]}
                         isAnimationActive={!reducedMotion}
                         animationDuration={550}
@@ -905,46 +908,46 @@ export function ReportsImportExport({
               )}
             </section>
 
-            <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
-              <h2 className="text-base font-bold text-[var(--fg)]">
+            <section className="rounded-[24px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-5">
+              <h2 className="text-[16px] font-medium text-[var(--fg)]">
                 Totais no filtro personalizado
               </h2>
               <div className="mt-4 grid grid-cols-2 gap-3">
-                <article className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5">
-                  <p className="text-xs font-medium text-[var(--fg-muted)]">
+                <article className="rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] p-3.5">
+                  <p className="text-[12px] font-normal text-[var(--fg-muted)]">
                     Entradas manuais
                   </p>
-                  <p className="mt-1 text-base font-bold tabular-nums text-[var(--success)]">
+                  <p className="mt-1 text-[20px] font-medium tabular-nums text-[var(--success)]">
                     {formatMoney(totals.income)}
                   </p>
                 </article>
-                <article className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5">
-                  <p className="text-xs font-medium text-[var(--fg-muted)]">
+                <article className="rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] p-3.5">
+                  <p className="text-[12px] font-normal text-[var(--fg-muted)]">
                     Saídas no filtro
                   </p>
-                  <p className="mt-1 text-base font-bold tabular-nums text-[var(--danger)]">
+                  <p className="mt-1 text-[20px] font-medium tabular-nums text-[var(--danger)]">
                     {formatMoney(totals.expense)}
                   </p>
                 </article>
-                <article className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5">
-                  <p className="text-xs font-medium text-[var(--fg-muted)]">
+                <article className="rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] p-3.5">
+                  <p className="text-[12px] font-normal text-[var(--fg-muted)]">
                     Guardado
                   </p>
-                  <p className="mt-1 text-base font-bold tabular-nums text-[var(--accent)]">
+                  <p className="mt-1 text-[20px] font-medium tabular-nums text-[var(--accent)]">
                     {formatMoney(totals.savings)}
                   </p>
                 </article>
-                <article className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5">
-                  <p className="text-xs font-medium text-[var(--fg-muted)]">
+                <article className="rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] p-3.5">
+                  <p className="text-[12px] font-normal text-[var(--fg-muted)]">
                     Lançamentos
                   </p>
-                  <p className="mt-1 text-base font-bold tabular-nums text-[var(--fg)]">
+                  <p className="mt-1 text-[20px] font-medium tabular-nums text-[var(--fg)]">
                     {filteredTransactions.length}
                   </p>
                 </article>
               </div>
               {categoryBreakdown.length > 0 && (
-                <ul className="mt-4 space-y-1.5 border-t border-[var(--border)] pt-3 text-xs">
+                <ul className="mt-4 space-y-1.5 border-t-[0.5px] border-[var(--border)] pt-3 text-[12px]">
                   {categoryBreakdown.slice(0, 5).map((item) => (
                     <li
                       key={item.id}
@@ -959,7 +962,7 @@ export function ReportsImportExport({
                           {item.name}
                         </span>
                       </span>
-                      <span className="shrink-0 font-semibold tabular-nums text-[var(--fg)]">
+                      <span className="shrink-0 font-medium tabular-nums text-[var(--fg)]">
                         {formatMoney(item.cents)}
                       </span>
                     </li>
@@ -973,11 +976,11 @@ export function ReportsImportExport({
 
       {/* TAB 2: EXPORTAR */}
       {tab === "exportar" && (
-        <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6">
-          <h2 className="text-base font-bold text-[var(--fg)]">
+        <section className="rounded-[24px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
+          <h2 className="text-[16px] font-medium text-[var(--fg)]">
             Baixar lançamentos de &ldquo;{plan.name}&rdquo;
           </h2>
-          <p className="mt-1 text-sm text-[var(--fg-muted)]">
+          <p className="mt-1 text-[14px] text-[var(--fg-muted)]">
             {filteredTransactions.length} lançamento
             {filteredTransactions.length === 1 ? "" : "s"} correspondem aos
             filtros selecionados acima. Todas as planilhas são protegidas contra
@@ -988,18 +991,18 @@ export function ReportsImportExport({
             <StaggerCard index={0} onceKey="report-export:xlsx">
             <a
               href={buildExportUrl("xlsx")}
-              className="flex h-full flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-4 transition-colors hover:border-[var(--accent)]"
+              className="flex h-full flex-col justify-between rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] p-4 transition-colors hover:border-[var(--accent)] hover:bg-[var(--active-surface)]/40"
             >
               <div>
                 <FileSpreadsheet className="h-6 w-6 text-[var(--accent)]" />
-                <h3 className="mt-3 text-sm font-bold text-[var(--fg)]">
+                <h3 className="mt-3 text-[15px] font-medium text-[var(--fg)]">
                   Planilha Excel (.xlsx)
                 </h3>
-                <p className="mt-1 text-xs text-[var(--fg-muted)]">
+                <p className="mt-1 text-[12px] text-[var(--fg-muted)]">
                   Inclui aba Resumo e aba Lançamentos formatados em R$.
                 </p>
               </div>
-              <span className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent)]">
+              <span className="mt-4 inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--accent)]">
                 <Download className="h-3.5 w-3.5" />
                 Baixar XLSX
               </span>
@@ -1009,18 +1012,18 @@ export function ReportsImportExport({
             <StaggerCard index={1} onceKey="report-export:csv">
             <a
               href={buildExportUrl("csv")}
-              className="flex h-full flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-4 transition-colors hover:border-[var(--accent)]"
+              className="flex h-full flex-col justify-between rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] p-4 transition-colors hover:border-[var(--accent)] hover:bg-[var(--active-surface)]/40"
             >
               <div>
                 <FileSpreadsheet className="h-6 w-6 text-[var(--accent)]" />
-                <h3 className="mt-3 text-sm font-bold text-[var(--fg)]">
+                <h3 className="mt-3 text-[15px] font-medium text-[var(--fg)]">
                   Planilha CSV (.csv)
                 </h3>
-                <p className="mt-1 text-xs text-[var(--fg-muted)]">
+                <p className="mt-1 text-[12px] text-[var(--fg-muted)]">
                   Separado por ponto e vírgula com UTF-8 BOM para Excel pt-BR.
                 </p>
               </div>
-              <span className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent)]">
+              <span className="mt-4 inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--accent)]">
                 <Download className="h-3.5 w-3.5" />
                 Baixar CSV
               </span>
@@ -1030,18 +1033,18 @@ export function ReportsImportExport({
             <StaggerCard index={2} onceKey="report-export:pdf">
             <a
               href={buildExportUrl("pdf")}
-              className="flex h-full flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-4 transition-colors hover:border-[var(--accent)]"
+              className="flex h-full flex-col justify-between rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] p-4 transition-colors hover:border-[var(--accent)] hover:bg-[var(--active-surface)]/40"
             >
               <div>
                 <FileText className="h-6 w-6 text-[var(--accent)]" />
-                <h3 className="mt-3 text-sm font-bold text-[var(--fg)]">
+                <h3 className="mt-3 text-[15px] font-medium text-[var(--fg)]">
                   Relatório PDF (.pdf)
                 </h3>
-                <p className="mt-1 text-xs text-[var(--fg-muted)]">
+                <p className="mt-1 text-[12px] text-[var(--fg-muted)]">
                   Documento pronto para imprimir ou compartilhar com resumo.
                 </p>
               </div>
-              <span className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent)]">
+              <span className="mt-4 inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--accent)]">
                 <Download className="h-3.5 w-3.5" />
                 Baixar PDF
               </span>
@@ -1051,18 +1054,18 @@ export function ReportsImportExport({
             <StaggerCard index={3} onceKey="report-export:json">
             <a
               href={buildExportUrl("json")}
-              className="flex h-full flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-4 transition-colors hover:border-[var(--accent)]"
+              className="flex h-full flex-col justify-between rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] p-4 transition-colors hover:border-[var(--accent)] hover:bg-[var(--active-surface)]/40"
             >
               <div>
                 <FileText className="h-6 w-6 text-[var(--accent)]" />
-                <h3 className="mt-3 text-sm font-bold text-[var(--fg)]">
+                <h3 className="mt-3 text-[15px] font-medium text-[var(--fg)]">
                   Backup JSON (.json)
                 </h3>
-                <p className="mt-1 text-xs text-[var(--fg-muted)]">
+                <p className="mt-1 text-[12px] text-[var(--fg-muted)]">
                   Estrutura completa em centavos, pronta para reimportação.
                 </p>
               </div>
-              <span className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent)]">
+              <span className="mt-4 inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--accent)]">
                 <Download className="h-3.5 w-3.5" />
                 Baixar JSON
               </span>
@@ -1075,13 +1078,15 @@ export function ReportsImportExport({
       {/* TAB 3: IMPORTAR */}
       {tab === "importar" && (
         <div className="space-y-6">
-          <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6">
-            <h2 className="text-base font-bold text-[var(--fg)]">
+          <section className="rounded-[24px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
+            <h2 className="text-[16px] font-medium text-[var(--fg)]">
               Importar planilha, extrato bancário ou backup
             </h2>
-            <p className="mt-1 text-sm text-[var(--fg-muted)]">
-              Aceita <strong>.xlsx</strong>, <strong>.csv</strong>,{" "}
-              <strong>.ofx</strong> e <strong>.json</strong> (máx. 5 MB).
+            <p className="mt-1 text-[14px] text-[var(--fg-muted)]">
+              Aceita <strong className="font-medium text-[var(--fg)]">.xlsx</strong>,{" "}
+              <strong className="font-medium text-[var(--fg)]">.csv</strong>,{" "}
+              <strong className="font-medium text-[var(--fg)]">.ofx</strong> e{" "}
+              <strong className="font-medium text-[var(--fg)]">.json</strong> (máx. 5 MB).
               Detecta automaticamente listas simples ou planilhas com meses em
               colunas, ignora linhas de total e identifica duplicados antes de
               salvar.
@@ -1096,9 +1101,13 @@ export function ReportsImportExport({
                 name="file"
                 accept=".xlsx,.csv,.ofx,.qfx,.json"
                 required
-                className="block w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-2.5 text-sm text-[var(--fg)] file:mr-3 file:rounded-lg file:border-0 file:bg-[var(--accent)] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[var(--accent-fg)]"
+                className="block h-[46px] w-full rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-[14px] text-[var(--fg)] file:mr-3 file:rounded-full file:border-0 file:bg-[var(--fab-bg)] file:px-3 file:py-1 file:text-[12px] file:font-medium file:text-[var(--fab-fg)]"
               />
-              <Button type="submit" loading={isParsing}>
+              <Button
+                type="submit"
+                loading={isParsing}
+                className="h-[46px] shrink-0 rounded-full bg-[var(--fab-bg)] px-5 font-medium text-[var(--fab-fg)]"
+              >
                 <Upload className="h-4 w-4" aria-hidden="true" />
                 Analisar arquivo
               </Button>
@@ -1107,16 +1116,19 @@ export function ReportsImportExport({
 
           {/* PRÉVIA EDITÁVEL E MAPEAMENTO */}
           {preview && (
-            <section className="space-y-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6">
+            <section className="space-y-4 rounded-[24px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <h3 className="text-base font-bold text-[var(--fg)]">
+                  <h3 className="text-[16px] font-medium text-[var(--fg)]">
                     Prévia editável — {preview.fileName}
                   </h3>
-                  <p className="text-xs text-[var(--fg-muted)]">
-                    Formato: <strong>{preview.format.toUpperCase()}</strong> ·
-                    Layout detectado:{" "}
-                    <strong>
+                  <p className="text-[12px] text-[var(--fg-muted)]">
+                    Formato:{" "}
+                    <strong className="font-medium text-[var(--fg)]">
+                      {preview.format.toUpperCase()}
+                    </strong>{" "}
+                    · Layout detectado:{" "}
+                    <strong className="font-medium text-[var(--fg)]">
                       {layoutOverride === "monthly_matrix"
                         ? "Meses em colunas"
                         : "Lista de lançamentos"}
@@ -1134,6 +1146,7 @@ export function ReportsImportExport({
                       setPreview(null);
                       setEditableRows([]);
                     }}
+                    className="rounded-full border-[0.5px] border-[var(--border)] font-medium"
                   >
                     Cancelar
                   </Button>
@@ -1142,6 +1155,7 @@ export function ReportsImportExport({
                     loading={isCommitting}
                     disabled={selectedCount === 0}
                     onClick={handleCommitImport}
+                    className="rounded-full bg-[var(--fab-bg)] font-medium text-[var(--fab-fg)]"
                   >
                     <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                     Confirmar importação ({selectedCount})
@@ -1176,12 +1190,12 @@ export function ReportsImportExport({
 
               {/* REMAPEAMENTO DE COLUNAS PARA CSV / XLSX */}
               {preview.headers.length > 0 && (
-                <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4">
+                <div className="rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-xs font-bold uppercase tracking-wider text-[var(--fg-muted)]">
+                    <p className="text-[12px] font-medium uppercase tracking-wider text-[var(--fg-muted)]">
                       Mapeamento de colunas
                     </p>
-                    <div className="flex items-center gap-2 text-xs">
+                    <div className="flex items-center gap-2 text-[12px]">
                       <span className="text-[var(--fg-muted)]">Layout:</span>
                       <select
                         value={layoutOverride}
@@ -1190,7 +1204,7 @@ export function ReportsImportExport({
                           setLayoutOverride(next);
                           recomputePreviewFromGrid(next, mapping);
                         }}
-                        className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs text-[var(--fg)]"
+                        className="rounded-[12px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[12px] text-[var(--fg)]"
                       >
                         <option value="list">Lista (1 lançamento por linha)</option>
                         <option value="monthly_matrix">
@@ -1214,7 +1228,7 @@ export function ReportsImportExport({
                       ).map(({ key, label }) => (
                         <label
                           key={key}
-                          className="space-y-1 text-[11px] font-medium text-[var(--fg-muted)]"
+                          className="space-y-1 text-[12px] font-medium text-[var(--fg-muted)]"
                         >
                           {label}
                           <select
@@ -1230,7 +1244,7 @@ export function ReportsImportExport({
                                 nextMapping,
                               );
                             }}
-                            className="block w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-xs text-[var(--fg)]"
+                            className="block w-full rounded-[12px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[12px] text-[var(--fg)]"
                           >
                             <option value={-1}>— Não usar —</option>
                             {preview.headers.map((h, idx) => (
@@ -1247,26 +1261,26 @@ export function ReportsImportExport({
               )}
 
               {/* TABELA EDITÁVEL DA PRÉVIA */}
-              <div className="overflow-x-auto rounded-xl border border-[var(--border)]">
-                <table className="min-w-full divide-y divide-[var(--border)] text-left text-xs">
+              <div className="overflow-x-auto rounded-[20px] border-[0.5px] border-[var(--border)]">
+                <table className="min-w-full divide-y divide-[var(--border)]/60 text-left text-[12px]">
                   <thead className="bg-[var(--bg)] text-[var(--fg-muted)]">
                     <tr>
-                      <th className="px-3 py-2.5">Usar</th>
-                      <th className="px-3 py-2.5">Data</th>
-                      <th className="px-3 py-2.5">Descrição</th>
-                      <th className="px-3 py-2.5">Tipo</th>
-                      <th className="px-3 py-2.5">Valor (R$)</th>
-                      <th className="px-3 py-2.5">Categoria</th>
-                      <th className="px-3 py-2.5">Status</th>
+                      <th className="px-3 py-2.5 font-medium">Usar</th>
+                      <th className="px-3 py-2.5 font-medium">Data</th>
+                      <th className="px-3 py-2.5 font-medium">Descrição</th>
+                      <th className="px-3 py-2.5 font-medium">Tipo</th>
+                      <th className="px-3 py-2.5 font-medium">Valor (R$)</th>
+                      <th className="px-3 py-2.5 font-medium">Categoria</th>
+                      <th className="px-3 py-2.5 font-medium">Status</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[var(--border)] bg-[var(--surface)]">
+                  <tbody className="divide-y divide-[var(--border)]/60 bg-[var(--surface)]">
                     {editableRows.slice(0, 200).map((row) => (
                       <tr
                         key={row.tempId}
                         className={
                           row.isDuplicate
-                            ? "bg-amber-500/10"
+                            ? "bg-[var(--warning)]/10"
                             : !row.include
                               ? "opacity-55"
                               : ""
@@ -1294,7 +1308,7 @@ export function ReportsImportExport({
                                 date: e.target.value,
                               })
                             }
-                            className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-xs text-[var(--fg)]"
+                            className="rounded-[12px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-[12px] text-[var(--fg)]"
                           />
                         </td>
                         <td className="px-3 py-2">
@@ -1306,10 +1320,10 @@ export function ReportsImportExport({
                                 description: e.target.value,
                               })
                             }
-                            className="w-48 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-xs text-[var(--fg)]"
+                            className="w-48 rounded-[12px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-[12px] text-[var(--fg)]"
                           />
                           {row.isDuplicate && (
-                            <span className="mt-1 block text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                            <span className="mt-1 block text-[11px] font-medium text-[var(--warning)]">
                               {row.duplicateReason === "database"
                                 ? "Duplicado já existente no planejamento"
                                 : "Duplicado dentro do arquivo"}
@@ -1324,7 +1338,7 @@ export function ReportsImportExport({
                                 type: e.target.value as ImportTxType,
                               })
                             }
-                            className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-xs text-[var(--fg)]"
+                            className="rounded-[12px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-[12px] text-[var(--fg)]"
                           >
                             <option value="expense">Saída</option>
                             <option value="income">Entrada</option>
@@ -1340,7 +1354,7 @@ export function ReportsImportExport({
                                 amountInput: e.target.value,
                               })
                             }
-                            className="w-24 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-right text-xs tabular-nums text-[var(--fg)]"
+                            className="w-24 rounded-[12px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-right text-[12px] tabular-nums text-[var(--fg)]"
                           />
                         </td>
                         <td className="px-3 py-2">
@@ -1351,7 +1365,7 @@ export function ReportsImportExport({
                                 categoryId: e.target.value,
                               })
                             }
-                            className="w-36 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-xs text-[var(--fg)]"
+                            className="w-36 rounded-[12px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-[12px] text-[var(--fg)]"
                           >
                             <option value="">Sem categoria</option>
                             {categories.map((c) => (
@@ -1369,7 +1383,7 @@ export function ReportsImportExport({
                                 status: e.target.value as ImportTxStatus,
                               })
                             }
-                            className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-xs text-[var(--fg)]"
+                            className="rounded-[12px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-[12px] text-[var(--fg)]"
                           >
                             <option value="paid">Pago</option>
                             <option value="pending">Pendente</option>
@@ -1380,7 +1394,7 @@ export function ReportsImportExport({
                   </tbody>
                 </table>
                 {editableRows.length > 200 && (
-                  <p className="border-t border-[var(--border)] bg-[var(--bg)] px-4 py-2 text-xs text-[var(--fg-muted)]">
+                  <p className="border-t-[0.5px] border-[var(--border)] bg-[var(--bg)] px-4 py-2 text-[12px] text-[var(--fg-muted)]">
                     Exibindo as primeiras 200 linhas para edição rápida. Todas as{" "}
                     {selectedCount} linhas selecionadas serão importadas.
                   </p>
@@ -1390,29 +1404,29 @@ export function ReportsImportExport({
           )}
 
           {/* HISTÓRICO DE IMPORTAÇÕES COM BOTÃO DESFAZER */}
-          <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6">
-            <h3 className="text-base font-bold text-[var(--fg)]">
+          <section className="rounded-[24px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
+            <h3 className="text-[16px] font-medium text-[var(--fg)]">
               Histórico de importações
             </h3>
             {importBatches.length === 0 ? (
-              <p className="mt-2 text-sm text-[var(--fg-muted)]">
+              <p className="mt-2 text-[14px] text-[var(--fg-muted)]">
                 Nenhuma importação realizada neste planejamento ainda.
               </p>
             ) : (
-              <ul className="mt-4 divide-y divide-[var(--border)]">
+              <ul className="mt-4 divide-y divide-[var(--border)]/60">
                 {importBatches.map((batch) => (
                   <li
                     key={batch.id}
                     className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between"
                   >
                     <div>
-                      <p className="text-sm font-semibold text-[var(--fg)]">
+                      <p className="text-[14px] font-medium text-[var(--fg)]">
                         {batch.file_name}{" "}
-                        <span className="ml-1 rounded-md bg-[var(--surface-muted)] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[var(--fg-muted)]">
+                        <span className="ml-1 rounded-full bg-[var(--active-surface)] px-2 py-0.5 text-[10px] font-medium uppercase text-[var(--accent)]">
                           {batch.format}
                         </span>
                       </p>
-                      <p className="text-xs text-[var(--fg-muted)]">
+                      <p className="text-[12px] text-[var(--fg-muted)]">
                         {batch.imported_count} importado
                         {batch.imported_count === 1 ? "" : "s"} ·{" "}
                         {batch.duplicate_count} duplicado
@@ -1428,12 +1442,13 @@ export function ReportsImportExport({
                         variant="outline"
                         loading={isUndoing}
                         onClick={() => handleUndoBatch(batch.id)}
+                        className="rounded-full border-[0.5px] border-[var(--border)] font-medium"
                       >
                         <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                         Desfazer importação
                       </Button>
                     ) : (
-                      <span className="inline-flex items-center rounded-lg bg-[var(--surface-muted)] px-2.5 py-1 text-xs font-semibold text-[var(--fg-muted)]">
+                      <span className="inline-flex items-center rounded-full border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-3 py-1 text-[12px] font-medium text-[var(--fg-muted)]">
                         Importação desfeita
                       </span>
                     )}

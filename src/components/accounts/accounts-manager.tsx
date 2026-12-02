@@ -212,20 +212,20 @@ export function AccountsManager({
       />
 
       {/* Resumo consolidado das contas */}
-      <div className="card-surface p-4 sm:p-5">
+      <div className="rounded-[24px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <p className="text-xs font-medium text-[var(--fg-muted)]">
+            <p className="text-[12px] font-normal text-[var(--fg-muted)]">
               Total nas contas ({overview.summaries.length})
             </p>
-            <p className="mt-1 text-2xl font-bold tracking-tight">
+            <p className="mt-1 text-[28px] font-medium leading-tight tracking-tight tabular-nums text-[var(--fg)]">
               <MoneyValue
                 cents={overview.totalCurrentBalanceCents}
               />
             </p>
             {overview.totalProjectedBalanceCents !==
               overview.totalCurrentBalanceCents && (
-              <p className="mt-0.5 text-xs text-[var(--fg-muted)]">
+              <p className="mt-1 text-[12px] font-normal text-[var(--fg-muted)]">
                 Projetado com pendentes:{" "}
                 <span className="font-medium text-[var(--fg)]">
                   <MoneyValue
@@ -241,7 +241,7 @@ export function AccountsManager({
               <button
                 type="button"
                 onClick={() => setShowTransferModal(true)}
-                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 text-xs font-semibold hover:bg-[var(--surface-muted)]"
+                className="inline-flex h-10 items-center gap-1.5 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-4 text-[13px] font-medium text-[var(--fg)] transition-colors hover:border-[var(--border-strong)]"
               >
                 <ArrowLeftRight className="h-3.5 w-3.5" />
                 Transferir
@@ -250,7 +250,7 @@ export function AccountsManager({
             <button
               type="button"
               onClick={openCreateAccount}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3.5 text-xs font-semibold text-[var(--accent-fg)] hover:opacity-95"
+              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[var(--fab-bg)] px-4 text-[13px] font-medium text-[var(--fab-fg)] transition-opacity hover:brightness-110"
             >
               <Plus className="h-4 w-4" />
               Nova conta
@@ -269,7 +269,7 @@ export function AccountsManager({
             <button
               type="button"
               onClick={openCreateAccount}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 text-sm font-semibold text-[var(--accent-fg)]"
+              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[var(--fab-bg)] px-4 text-[14px] font-medium text-[var(--fab-fg)]"
             >
               <Plus className="h-4 w-4" />
               Cadastrar primeira conta
@@ -285,31 +285,30 @@ export function AccountsManager({
                 key={summary.account.id}
                 index={accIdx}
                 onceKey={`acc-card:${summary.account.id}`}
-                className="card-surface flex flex-col justify-between gap-3 p-4"
+                className="flex flex-col justify-between gap-3 rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-4"
               >
                 <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex min-w-0 items-center gap-3">
                     <span
-                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-xs font-bold text-white shadow-xs"
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] text-[13px] font-medium text-white"
                       style={{ backgroundColor: summary.account.color }}
                     >
                       {getEntityInitials(summary.account.name)}
                     </span>
                     <div className="min-w-0">
-                      <h3 className="truncate text-sm font-semibold">
+                      <h3 className="truncate text-[14px] font-medium text-[var(--fg)]">
                         {summary.account.name}
                       </h3>
-                      <p className="text-[11px] text-[var(--fg-muted)]">
-                        Saldo válido desde{" "}
-                        {formatIsoDateBr(summary.account.balanceDate)}
+                      <p className="text-[12px] font-normal text-[var(--fg-muted)]">
+                        Desde {formatIsoDateBr(summary.account.balanceDate)}
                       </p>
                     </div>
                   </div>
-                  <div className="text-right shrink-0">
+                  <div className="shrink-0 text-right tabular-nums">
                     <p
-                      className={`text-base font-bold ${
+                      className={`text-[16px] font-medium ${
                         summary.currentBalanceCents < 0
-                          ? "text-rose-500"
+                          ? "text-[var(--danger)]"
                           : "text-[var(--fg)]"
                       }`}
                     >
@@ -318,7 +317,7 @@ export function AccountsManager({
                       />
                     </p>
                     {summary.pendingNetCents !== 0 && (
-                      <p className="text-[11px] text-[var(--fg-muted)]">
+                      <p className="text-[12px] font-normal text-[var(--fg-muted)]">
                         Previsto:{" "}
                         <MoneyValue
                           cents={summary.projectedBalanceCents}
@@ -328,16 +327,16 @@ export function AccountsManager({
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--border)]/60 pt-2.5">
+                <div className="flex flex-wrap items-center gap-1.5 border-t-[0.5px] border-[var(--border)] pt-2.5">
                   <button
                     type="button"
                     onClick={() => {
                       setLastAdjustingSummary(summary);
                       setAdjustingSummary(summary);
                     }}
-                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 text-xs font-medium hover:bg-[var(--surface-muted)]"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-3 text-[12px] font-medium text-[var(--fg)] transition-colors hover:border-[var(--border-strong)]"
                   >
-                    <Scale className="h-3.5 w-3.5" />
+                    <Scale className="h-3.5 w-3.5 text-[var(--fg-muted)]" />
                     Ajustar saldo
                   </button>
                   {unlinkedTransactions.length > 0 && (
@@ -348,9 +347,9 @@ export function AccountsManager({
                         setLinkingAccount(rawAcc);
                         setSelectedLegacyIds([]);
                       }}
-                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 text-xs font-medium hover:bg-[var(--surface-muted)]"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-3 text-[12px] font-medium text-[var(--fg)] transition-colors hover:border-[var(--border-strong)]"
                     >
-                      <Link2 className="h-3.5 w-3.5" />
+                      <Link2 className="h-3.5 w-3.5 text-[var(--fg-muted)]" />
                       Vincular antigos
                     </button>
                   )}
@@ -358,7 +357,7 @@ export function AccountsManager({
                     <button
                       type="button"
                       onClick={() => openEditAccount(rawAcc)}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
                       aria-label={`Editar conta ${summary.account.name}`}
                     >
                       <Pencil className="h-3.5 w-3.5" />
@@ -367,7 +366,7 @@ export function AccountsManager({
                       type="button"
                       disabled={isPending}
                       onClick={() => handleDeleteAccount(rawAcc)}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--fg-muted)] hover:bg-rose-500/10 hover:text-rose-500"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--fg-muted)] hover:bg-[var(--danger)]/10 hover:text-[var(--danger)]"
                       aria-label={`Remover conta ${summary.account.name}`}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -386,132 +385,133 @@ export function AccountsManager({
         onClose={() => setShowAccountModal(false)}
         ariaLabel={editingAccount ? "Editar conta" : "Nova conta"}
         maxWidthClass="max-w-md"
+        panelClassName="!bg-[var(--bg)] !border-[0.5px] !border-[var(--border)] !backdrop-blur-none"
       >
-        <div className="shrink-0 flex items-center justify-between gap-2 border-b border-[var(--border)] px-5 pb-3.5 pt-4">
-          <h2 className="text-base font-bold">
+        <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2.5 pt-1 sm:px-5 sm:pt-2">
+          <h2 className="text-[16px] font-medium text-[var(--fg)]">
             {editingAccount ? "Editar conta" : "Nova conta"}
           </h2>
           <button
             type="button"
             aria-label="Fechar"
             onClick={() => setShowAccountModal(false)}
-            className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] text-[var(--fg-muted)] hover:text-[var(--fg)]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-            <form
-              action={saveFormAction}
-              className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        <form
+          action={saveFormAction}
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        >
+          <div className="panel-scroll-body space-y-3.5 px-4 pb-4 pt-1 sm:px-5">
+            <input type="hidden" name="planId" value={planId} />
+            {editingAccount && (
+              <input
+                type="hidden"
+                name="accountId"
+                value={editingAccount.id}
+              />
+            )}
+            <input type="hidden" name="color" value={selectedColor} />
+
+            <div className="space-y-1">
+              <label className="block text-[12px] font-normal text-[var(--fg-muted)]">
+                Nome da conta
+              </label>
+              <input
+                name="name"
+                required
+                maxLength={60}
+                defaultValue={editingAccount?.name ?? ""}
+                placeholder="Ex.: Nubank, Itaú, Carteira"
+                className="h-[46px] w-full rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-3.5 text-[14px] font-normal text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-[12px] font-normal text-[var(--fg-muted)]">
+                Cor da conta
+              </label>
+              <div className="flex flex-wrap gap-2.5">
+                {ACCOUNT_COLORS.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => setSelectedColor(c)}
+                    className={`h-8 w-8 rounded-full transition-transform ${
+                      selectedColor === c
+                        ? "scale-105 ring-2 ring-white ring-offset-2 ring-offset-[var(--bg)]"
+                        : "ring-1 ring-white/15"
+                    }`}
+                    style={{ backgroundColor: c }}
+                    aria-label={`Cor ${c}`}
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="space-y-1">
+                <label className="block text-[12px] font-normal text-[var(--fg-muted)]">
+                  Saldo atual (R$)
+                </label>
+                <input
+                  name="initialBalance"
+                  inputMode="decimal"
+                  defaultValue={
+                    editingAccount
+                      ? centsToInput(
+                          editingAccount.initial_balance_cents,
+                        )
+                      : "0,00"
+                  }
+                  placeholder="0,00"
+                  className="h-[46px] w-full rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-3.5 text-[14px] font-normal tabular-nums text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-[12px] font-normal text-[var(--fg-muted)]">
+                  Válido a partir de
+                </label>
+                <input
+                  type="date"
+                  name="balanceDate"
+                  required
+                  defaultValue={editingAccount?.balance_date ?? todayIso}
+                  className="h-[46px] w-full rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-3.5 text-[14px] font-normal text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <p className="text-[12px] font-normal text-[var(--fg-muted)]">
+              Lançamentos anteriores à data informada não serão somados de
+              novo ao saldo desta conta.
+            </p>
+
+            {saveState && !saveState.ok && saveState.message && (
+              <p className="text-[12px] font-medium text-[var(--danger)]">{saveState.message}</p>
+            )}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2.5 border-t-[0.5px] border-[var(--border)] bg-[var(--bg)] px-4 py-3 sm:px-5">
+            <button
+              type="button"
+              onClick={() => setShowAccountModal(false)}
+              className="h-11 w-[32%] shrink-0 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] text-[14px] font-medium text-[var(--fg)]"
             >
-              <div className="panel-scroll-body space-y-3.5 px-5 py-4">
-                <input type="hidden" name="planId" value={planId} />
-                {editingAccount && (
-                  <input
-                    type="hidden"
-                    name="accountId"
-                    value={editingAccount.id}
-                  />
-                )}
-                <input type="hidden" name="color" value={selectedColor} />
-
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[var(--fg-muted)]">
-                    Nome da conta
-                  </label>
-                  <input
-                    name="name"
-                    required
-                    maxLength={60}
-                    defaultValue={editingAccount?.name ?? ""}
-                    placeholder="Ex.: Nubank, Itaú, Carteira"
-                    className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium text-[var(--fg-muted)]">
-                    Cor da conta
-                  </label>
-                  <div className="flex flex-wrap gap-2">
-                    {ACCOUNT_COLORS.map((c) => (
-                      <button
-                        key={c}
-                        type="button"
-                        onClick={() => setSelectedColor(c)}
-                        className={`h-7 w-7 rounded-full border-2 ring-1 ring-white/30 transition ${
-                          selectedColor === c
-                            ? "scale-110 border-[var(--fg)]"
-                            : "border-transparent"
-                        }`}
-                        style={{ backgroundColor: c }}
-                        aria-label={`Cor ${c}`}
-                      />
-                    ))}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-[var(--fg-muted)]">
-                      Saldo atual (R$)
-                    </label>
-                    <input
-                      name="initialBalance"
-                      inputMode="decimal"
-                      defaultValue={
-                        editingAccount
-                          ? centsToInput(
-                              editingAccount.initial_balance_cents,
-                            )
-                          : "0,00"
-                      }
-                      placeholder="0,00"
-                      className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-[var(--fg-muted)]">
-                      Válido a partir de
-                    </label>
-                    <input
-                      type="date"
-                      name="balanceDate"
-                      required
-                      defaultValue={editingAccount?.balance_date ?? todayIso}
-                      className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm"
-                    />
-                  </div>
-                </div>
-
-                <p className="text-[11px] text-[var(--fg-muted)]">
-                  Lançamentos anteriores à data informada não serão somados de
-                  novo ao saldo desta conta.
-                </p>
-
-                {saveState && !saveState.ok && saveState.message && (
-                  <p className="text-xs text-rose-500">{saveState.message}</p>
-                )}
-              </div>
-
-              <div className="shrink-0 flex justify-end gap-2 border-t border-[var(--border)] px-5 py-3.5">
-                <button
-                  type="button"
-                  onClick={() => setShowAccountModal(false)}
-                  className="h-10 rounded-xl border border-[var(--border)] px-4 text-xs font-semibold"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={savePending}
-                  className="h-10 rounded-xl bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-fg)] disabled:opacity-60"
-                >
-                  {savePending ? "Salvando..." : "Salvar conta"}
-                </button>
-              </div>
-            </form>
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={savePending}
+              className="h-11 flex-1 rounded-full bg-[var(--fab-bg)] text-[14px] font-medium text-[var(--fab-fg)] transition-opacity hover:brightness-110 disabled:opacity-60"
+            >
+              {savePending ? "Salvando..." : "Salvar conta"}
+            </button>
+          </div>
+        </form>
       </MotionSheet>
 
       {/* Modal Ajustar Saldo */}
@@ -524,107 +524,108 @@ export function AccountsManager({
             : "Ajustar saldo"
         }
         maxWidthClass="max-w-md"
+        panelClassName="!bg-[var(--bg)] !border-[0.5px] !border-[var(--border)] !backdrop-blur-none"
       >
         {(adjustingSummary ?? lastAdjustingSummary) && (() => {
           const activeAdjust = (adjustingSummary ?? lastAdjustingSummary)!;
           return (
             <>
-            <div className="shrink-0 flex items-center justify-between gap-2 border-b border-[var(--border)] px-5 pb-3.5 pt-4">
-              <h2 className="text-base font-bold">
-                Ajustar saldo · {activeAdjust.account.name}
-              </h2>
-              <button
-                type="button"
-                aria-label="Fechar"
-                onClick={() => setAdjustingSummary(null)}
-                className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form
-              action={adjustFormAction}
-              className="flex min-h-0 flex-1 flex-col overflow-hidden"
-            >
-              <div className="panel-scroll-body space-y-3 px-5 py-4">
-                <p className="text-xs text-[var(--fg-muted)]">
-                  Saldo atual registrado:{" "}
-                  <strong className="text-[var(--fg)]">
-                    {formatMoney(activeAdjust.currentBalanceCents)}
-                  </strong>
-                  . Informe o valor real que está na conta agora e registraremos o
-                  ajuste da diferença.
-                </p>
-
-                <input type="hidden" name="planId" value={planId} />
-                <input
-                  type="hidden"
-                  name="accountId"
-                  value={activeAdjust.account.id}
-                />
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-[var(--fg-muted)]">
-                      Novo saldo (R$)
-                    </label>
-                    <input
-                      name="desiredBalance"
-                      required
-                      inputMode="decimal"
-                      defaultValue={centsToInput(
-                        activeAdjust.currentBalanceCents,
-                      )}
-                      className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-[var(--fg-muted)]">
-                      Data do ajuste
-                    </label>
-                    <input
-                      type="date"
-                      name="date"
-                      required
-                      defaultValue={todayIso}
-                      className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[var(--fg-muted)]">
-                    Observação (opcional)
-                  </label>
-                  <input
-                    name="notes"
-                    maxLength={300}
-                    placeholder="Ex.: Conferência do extrato"
-                    className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm"
-                  />
-                </div>
-
-                {adjustState && !adjustState.ok && adjustState.message && (
-                  <p className="anim-shake text-xs text-rose-500">{adjustState.message}</p>
-                )}
-              </div>
-
-              <div className="shrink-0 flex justify-end gap-2 border-t border-[var(--border)] px-5 py-3.5">
+              <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2.5 pt-1 sm:px-5 sm:pt-2">
+                <h2 className="truncate text-[16px] font-medium text-[var(--fg)]">
+                  Ajustar saldo · {activeAdjust.account.name}
+                </h2>
                 <button
                   type="button"
+                  aria-label="Fechar"
                   onClick={() => setAdjustingSummary(null)}
-                  className="h-10 rounded-xl border border-[var(--border)] px-4 text-xs font-semibold"
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] text-[var(--fg-muted)] hover:text-[var(--fg)]"
                 >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={adjustPending}
-                  className="h-10 rounded-xl bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-fg)] disabled:opacity-60"
-                >
-                  {adjustPending ? "Ajustando..." : "Confirmar ajuste"}
+                  <X className="h-4 w-4" />
                 </button>
               </div>
-            </form>
+
+              <form
+                action={adjustFormAction}
+                className="flex min-h-0 flex-1 flex-col overflow-hidden"
+              >
+                <div className="panel-scroll-body space-y-3.5 px-4 pb-4 pt-1 sm:px-5">
+                  <p className="text-[12px] font-normal text-[var(--fg-muted)]">
+                    Saldo atual registrado:{" "}
+                    <span className="font-medium text-[var(--fg)]">
+                      {formatMoney(activeAdjust.currentBalanceCents)}
+                    </span>
+                    . Informe o valor real que está na conta agora e registraremos o
+                    ajuste da diferença.
+                  </p>
+
+                  <input type="hidden" name="planId" value={planId} />
+                  <input
+                    type="hidden"
+                    name="accountId"
+                    value={activeAdjust.account.id}
+                  />
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="space-y-1">
+                      <label className="block text-[12px] font-normal text-[var(--fg-muted)]">
+                        Novo saldo (R$)
+                      </label>
+                      <input
+                        name="desiredBalance"
+                        required
+                        inputMode="decimal"
+                        defaultValue={centsToInput(
+                          activeAdjust.currentBalanceCents,
+                        )}
+                        className="h-[46px] w-full rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-3.5 text-[14px] font-normal tabular-nums text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[12px] font-normal text-[var(--fg-muted)]">
+                        Data do ajuste
+                      </label>
+                      <input
+                        type="date"
+                        name="date"
+                        required
+                        defaultValue={todayIso}
+                        className="h-[46px] w-full rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-3.5 text-[14px] font-normal text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-[12px] font-normal text-[var(--fg-muted)]">
+                      Observação (opcional)
+                    </label>
+                    <input
+                      name="notes"
+                      maxLength={300}
+                      placeholder="Ex.: Conferência do extrato"
+                      className="h-[46px] w-full rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-3.5 text-[14px] font-normal text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none"
+                    />
+                  </div>
+
+                  {adjustState && !adjustState.ok && adjustState.message && (
+                    <p className="anim-shake text-[12px] font-medium text-[var(--danger)]">{adjustState.message}</p>
+                  )}
+                </div>
+
+                <div className="flex shrink-0 items-center gap-2.5 border-t-[0.5px] border-[var(--border)] bg-[var(--bg)] px-4 py-3 sm:px-5">
+                  <button
+                    type="button"
+                    onClick={() => setAdjustingSummary(null)}
+                    className="h-11 w-[32%] shrink-0 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] text-[14px] font-medium text-[var(--fg)]"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={adjustPending}
+                    className="h-11 flex-1 rounded-full bg-[var(--fab-bg)] text-[14px] font-medium text-[var(--fab-fg)] transition-opacity hover:brightness-110 disabled:opacity-60"
+                  >
+                    {adjustPending ? "Ajustando..." : "Confirmar ajuste"}
+                  </button>
+                </div>
+              </form>
             </>
           );
         })()}
@@ -636,129 +637,130 @@ export function AccountsManager({
         onClose={() => setShowTransferModal(false)}
         ariaLabel="Transferir entre contas"
         maxWidthClass="max-w-md"
+        panelClassName="!bg-[var(--bg)] !border-[0.5px] !border-[var(--border)] !backdrop-blur-none"
       >
-        <div className="shrink-0 flex items-center justify-between gap-2 border-b border-[var(--border)] px-5 pb-3.5 pt-4">
-          <h2 className="text-base font-bold">Transferir entre contas</h2>
+        <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2.5 pt-1 sm:px-5 sm:pt-2">
+          <h2 className="text-[16px] font-medium text-[var(--fg)]">Transferir entre contas</h2>
           <button
             type="button"
             aria-label="Fechar"
             onClick={() => setShowTransferModal(false)}
-            className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] text-[var(--fg-muted)] hover:text-[var(--fg)]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-            <form
-              action={transferFormAction}
-              className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        <form
+          action={transferFormAction}
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        >
+          <div className="panel-scroll-body space-y-3.5 px-4 pb-4 pt-1 sm:px-5">
+            <p className="text-[12px] font-normal text-[var(--fg-muted)]">
+              A transferência atualiza o saldo das duas contas sem contar como
+              gasto nem como entrada nos seus relatórios.
+            </p>
+
+            <input type="hidden" name="planId" value={planId} />
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="space-y-1">
+                <label className="block text-[12px] font-normal text-[var(--fg-muted)]">
+                  De (origem)
+                </label>
+                <select
+                  name="fromAccountId"
+                  required
+                  defaultValue={accounts[0]?.id ?? ""}
+                  className="h-[46px] w-full rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-3 text-[14px] font-normal text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none"
+                >
+                  {accounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="block text-[12px] font-normal text-[var(--fg-muted)]">
+                  Para (destino)
+                </label>
+                <select
+                  name="toAccountId"
+                  required
+                  defaultValue={accounts[1]?.id ?? accounts[0]?.id ?? ""}
+                  className="h-[46px] w-full rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-3 text-[14px] font-normal text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none"
+                >
+                  {accounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="space-y-1">
+                <label className="block text-[12px] font-normal text-[var(--fg-muted)]">
+                  Valor (R$)
+                </label>
+                <input
+                  name="amount"
+                  required
+                  inputMode="decimal"
+                  placeholder="0,00"
+                  className="h-[46px] w-full rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-3.5 text-[14px] font-normal tabular-nums text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-[12px] font-normal text-[var(--fg-muted)]">
+                  Data
+                </label>
+                <input
+                  type="date"
+                  name="date"
+                  required
+                  defaultValue={todayIso}
+                  className="h-[46px] w-full rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-3.5 text-[14px] font-normal text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-[12px] font-normal text-[var(--fg-muted)]">
+                Observação (opcional)
+              </label>
+              <input
+                name="notes"
+                maxLength={300}
+                placeholder="Ex.: Reserva mensal"
+                className="h-[46px] w-full rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-3.5 text-[14px] font-normal text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none"
+              />
+            </div>
+
+            {transferState && !transferState.ok && transferState.message && (
+              <p className="text-[12px] font-medium text-[var(--danger)]">{transferState.message}</p>
+            )}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2.5 border-t-[0.5px] border-[var(--border)] bg-[var(--bg)] px-4 py-3 sm:px-5">
+            <button
+              type="button"
+              onClick={() => setShowTransferModal(false)}
+              className="h-11 w-[32%] shrink-0 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] text-[14px] font-medium text-[var(--fg)]"
             >
-              <div className="panel-scroll-body space-y-3 px-5 py-4">
-                <p className="text-xs text-[var(--fg-muted)]">
-                  A transferência atualiza o saldo das duas contas sem contar como
-                  gasto nem como entrada nos seus relatórios.
-                </p>
-
-                <input type="hidden" name="planId" value={planId} />
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-[var(--fg-muted)]">
-                      De (origem)
-                    </label>
-                    <select
-                      name="fromAccountId"
-                      required
-                      defaultValue={accounts[0]?.id ?? ""}
-                      className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2.5 text-sm"
-                    >
-                      {accounts.map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-[var(--fg-muted)]">
-                      Para (destino)
-                    </label>
-                    <select
-                      name="toAccountId"
-                      required
-                      defaultValue={accounts[1]?.id ?? accounts[0]?.id ?? ""}
-                      className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2.5 text-sm"
-                    >
-                      {accounts.map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-[var(--fg-muted)]">
-                      Valor (R$)
-                    </label>
-                    <input
-                      name="amount"
-                      required
-                      inputMode="decimal"
-                      placeholder="0,00"
-                      className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-[var(--fg-muted)]">
-                      Data
-                    </label>
-                    <input
-                      type="date"
-                      name="date"
-                      required
-                      defaultValue={todayIso}
-                      className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[var(--fg-muted)]">
-                    Observação (opcional)
-                  </label>
-                  <input
-                    name="notes"
-                    maxLength={300}
-                    placeholder="Ex.: Reserva mensal"
-                    className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm"
-                  />
-                </div>
-
-                {transferState && !transferState.ok && transferState.message && (
-                  <p className="text-xs text-rose-500">{transferState.message}</p>
-                )}
-              </div>
-
-              <div className="shrink-0 flex justify-end gap-2 border-t border-[var(--border)] px-5 py-3.5">
-                <button
-                  type="button"
-                  onClick={() => setShowTransferModal(false)}
-                  className="h-10 rounded-xl border border-[var(--border)] px-4 text-xs font-semibold"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={transferPending}
-                  className="h-10 rounded-xl bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-fg)] disabled:opacity-60"
-                >
-                  {transferPending ? "Transferindo..." : "Transferir"}
-                </button>
-              </div>
-            </form>
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={transferPending}
+              className="h-11 flex-1 rounded-full bg-[var(--fab-bg)] text-[14px] font-medium text-[var(--fab-fg)] transition-opacity hover:brightness-110 disabled:opacity-60"
+            >
+              {transferPending ? "Transferindo..." : "Transferir"}
+            </button>
+          </div>
+        </form>
       </MotionSheet>
 
       {/* Modal Vincular Lançamentos Antigos à Conta */}
@@ -771,85 +773,83 @@ export function AccountsManager({
             : "Vincular lançamentos"
         }
         maxWidthClass="max-w-lg"
+        panelClassName="!bg-[var(--bg)] !border-[0.5px] !border-[var(--border)] !backdrop-blur-none"
       >
         {(linkingAccount ?? lastLinkingAccount) && (() => {
           const activeLink = (linkingAccount ?? lastLinkingAccount)!;
           return (
             <>
-            <div className="shrink-0 border-b border-[var(--border)] px-5 pb-3 pt-4">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-base font-bold">
-                  Vincular lançamentos · {activeLink.name}
-                </h2>
-                <button
-                  type="button"
-                  aria-label="Fechar"
-                  onClick={() => setLinkingAccount(null)}
-                  className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-              <p className="mt-1 text-xs text-[var(--fg-muted)]">
-                Opcional: escolha lançamentos sem conta para organizar seu
-                histórico. Lançamentos anteriores a{" "}
-                {formatIsoDateBr(activeLink.balance_date)} não alteram o saldo
-                inicial.
-              </p>
-            </div>
-
-            <div className="panel-scroll-body space-y-1.5 px-5 py-3">
-              {unlinkedTransactions.map((tx) => {
-                const checked = selectedLegacyIds.includes(tx.id);
-                return (
-                  <label
-                    key={tx.id}
-                    className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-[var(--border)]/70 px-3 py-2 text-xs hover:bg-[var(--surface-muted)]/60"
+              <div className="shrink-0 px-4 pb-2.5 pt-1 sm:px-5 sm:pt-2">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="truncate text-[16px] font-medium text-[var(--fg)]">
+                    Vincular lançamentos · {activeLink.name}
+                  </h2>
+                  <button
+                    type="button"
+                    aria-label="Fechar"
+                    onClick={() => setLinkingAccount(null)}
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] text-[var(--fg-muted)] hover:text-[var(--fg)]"
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            setSelectedLegacyIds((prev) => [...prev, tx.id]);
-                          } else {
-                            setSelectedLegacyIds((prev) =>
-                              prev.filter((id) => id !== tx.id),
-                            );
-                          }
-                        }}
-                      />
-                      <div className="min-w-0">
-                        <p className="truncate font-medium">{tx.description}</p>
-                        <p className="text-[11px] text-[var(--fg-muted)]">
-                          {formatIsoDateBr(tx.date)}
-                        </p>
-                      </div>
-                    </div>
-                    <span
-                      className={`shrink-0 font-semibold ${
-                        tx.type === "income"
-                          ? "text-emerald-600 dark:text-emerald-400"
-                          : "text-[var(--fg)]"
-                      }`}
-                    >
-                      {formatMoney(tx.amount_cents)}
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <p className="mt-1 text-[12px] font-normal text-[var(--fg-muted)]">
+                  Opcional: escolha lançamentos sem conta para organizar seu
+                  histórico. Lançamentos anteriores a{" "}
+                  {formatIsoDateBr(activeLink.balance_date)} não alteram o saldo
+                  inicial.
+                </p>
+              </div>
 
-            <div className="shrink-0 flex items-center justify-between gap-2 border-t border-[var(--border)] px-5 py-3.5">
-              <span className="text-xs text-[var(--fg-muted)]">
-                {selectedLegacyIds.length} selecionado(s)
-              </span>
-              <div className="flex gap-2">
+              <div className="panel-scroll-body space-y-1.5 px-4 py-3 sm:px-5">
+                {unlinkedTransactions.map((tx) => {
+                  const checked = selectedLegacyIds.includes(tx.id);
+                  return (
+                    <label
+                      key={tx.id}
+                      className="flex cursor-pointer items-center justify-between gap-2 rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-[13px] hover:border-[var(--border-strong)]"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setSelectedLegacyIds((prev) => [...prev, tx.id]);
+                            } else {
+                              setSelectedLegacyIds((prev) =>
+                                prev.filter((id) => id !== tx.id),
+                              );
+                            }
+                          }}
+                          className="h-4 w-4 rounded accent-[var(--accent)]"
+                        />
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-[var(--fg)]">{tx.description}</p>
+                          <p className="text-[12px] font-normal text-[var(--fg-muted)]">
+                            {formatIsoDateBr(tx.date)}
+                          </p>
+                        </div>
+                      </div>
+                      <span
+                        className={`shrink-0 font-medium tabular-nums ${
+                          tx.type === "income"
+                            ? "text-[var(--success)]"
+                            : "text-[var(--fg)]"
+                        }`}
+                      >
+                        {formatMoney(tx.amount_cents)}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+
+              <div className="flex shrink-0 items-center gap-2.5 border-t-[0.5px] border-[var(--border)] bg-[var(--bg)] px-4 py-3 sm:px-5">
                 <button
                   type="button"
                   onClick={() => setLinkingAccount(null)}
-                  className="h-9 rounded-xl border border-[var(--border)] px-3.5 text-xs font-semibold"
+                  className="h-11 w-[32%] shrink-0 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] text-[14px] font-medium text-[var(--fg)]"
                 >
                   Cancelar
                 </button>
@@ -857,12 +857,11 @@ export function AccountsManager({
                   type="button"
                   disabled={isPending || selectedLegacyIds.length === 0}
                   onClick={handleConfirmLinkLegacy}
-                  className="h-9 rounded-xl bg-[var(--accent)] px-3.5 text-xs font-semibold text-[var(--accent-fg)] disabled:opacity-50"
+                  className="h-11 flex-1 rounded-full bg-[var(--fab-bg)] text-[14px] font-medium text-[var(--fab-fg)] transition-opacity hover:brightness-110 disabled:opacity-50"
                 >
-                  Vincular selecionados
+                  Vincular ({selectedLegacyIds.length})
                 </button>
               </div>
-            </div>
             </>
           );
         })()}

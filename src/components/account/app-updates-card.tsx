@@ -175,19 +175,19 @@ export function AppUpdatesCard() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)]/15 px-2.5 py-0.5 text-xs font-bold text-[var(--accent)]">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--active-surface)] px-3 py-1 text-[12px] font-medium text-[var(--accent)]">
               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
               Versão Web v{CURRENT_APP_VERSION}
             </span>
             {nativeInfo?.isAndroidApp && (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface-muted)] px-2.5 py-0.5 text-xs font-semibold text-[var(--fg)]">
+              <span className="inline-flex items-center gap-1.5 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-3 py-1 text-[12px] font-medium text-[var(--fg)]">
                 <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
                 App Android v{nativeInfo.version}
                 {nativeInfo.build > 0 ? ` (build ${nativeInfo.build})` : ""}
               </span>
             )}
           </div>
-          <p className="text-xs text-[var(--fg-muted)]">
+          <p className="text-[12px] font-normal text-[var(--fg-muted)]">
             Verifique se há uma nova versão do aplicativo Android para baixar e
             instalar por cima sem perder seus dados.
           </p>
@@ -198,7 +198,7 @@ export function AppUpdatesCard() {
             type="button"
             onClick={() => void handleCheckForUpdates()}
             loading={checkState.status === "checking"}
-            className="min-h-10 text-xs"
+            className="min-h-10 rounded-full bg-[var(--fab-bg)] px-4 text-xs font-medium text-[var(--fab-fg)] hover:opacity-95"
           >
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
             Procurar por atualizações
@@ -209,7 +209,7 @@ export function AppUpdatesCard() {
             onClick={() =>
               window.dispatchEvent(new CustomEvent(OPEN_WHATS_NEW_EVENT))
             }
-            className="min-h-10 text-xs"
+            className="min-h-10 rounded-full border-[0.5px] border-[var(--border)] px-4 text-xs font-medium"
           >
             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
             O que mudou
@@ -218,18 +218,18 @@ export function AppUpdatesCard() {
       </div>
 
       {checkState.status === "update_available" && (
-        <div className="rounded-xl border border-[var(--accent)]/50 bg-[var(--accent)]/10 p-4">
+        <div className="rounded-[20px] border-[0.5px] border-[var(--accent)]/50 bg-[var(--active-surface)] p-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div className="space-y-1.5">
-              <p className="text-xs font-bold uppercase tracking-wider text-[var(--accent)]">
+              <p className="text-[12px] font-medium uppercase tracking-wider text-[var(--accent)]">
                 Nova versão do app disponível
               </p>
-              <p className="text-sm font-bold text-[var(--fg)]">
+              <p className="text-[14px] font-medium text-[var(--fg)]">
                 Meu Bolso Android v{checkState.remote.versionName} (build{" "}
                 {checkState.remote.versionCode})
               </p>
               {checkState.remote.notes.length > 0 && (
-                <ul className="space-y-1 pt-1 text-xs text-[var(--fg)]">
+                <ul className="space-y-1 pt-1 text-[12px] font-normal text-[var(--fg)]">
                   {checkState.remote.notes.map((note, idx) => (
                     <li key={idx} className="flex items-start gap-1.5">
                       <CheckCircle2
@@ -247,7 +247,7 @@ export function AppUpdatesCard() {
               onClick={() =>
                 void openApkDownload(checkState.remote.downloadUrl)
               }
-              className="shrink-0 text-xs"
+              className="shrink-0 rounded-full bg-[var(--fab-bg)] px-4 text-xs font-medium text-[var(--fab-fg)] hover:opacity-95"
             >
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
               Baixar e instalar atualização
@@ -268,7 +268,7 @@ export function AppUpdatesCard() {
                   checkState.remote?.downloadUrl ?? ANDROID_APK_DOWNLOAD_URL,
                 )
               }
-              className="min-h-9 text-xs"
+              className="min-h-9 rounded-full border-[0.5px] border-[var(--border)] px-4 text-xs font-medium"
             >
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
               {nativeInfo?.isAndroidApp
@@ -284,25 +284,25 @@ export function AppUpdatesCard() {
       )}
 
       {/* HISTÓRICO RECENTE DE NOVIDADES */}
-      <div className="border-t border-[var(--border)] pt-4">
-        <p className="text-xs font-bold uppercase tracking-wider text-[var(--fg-muted)]">
+      <div className="border-t-[0.5px] border-[var(--border)] pt-4">
+        <p className="text-[12px] font-medium uppercase tracking-wider text-[var(--fg-muted)]">
           Histórico de atualizações
         </p>
         <div className="mt-3 space-y-3">
           {APP_CHANGELOG.map((release) => (
             <div
               key={release.version}
-              className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5"
+              className="rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] p-4"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-bold text-[var(--fg)]">
+                <span className="text-[14px] font-medium text-[var(--fg)]">
                   v{release.version} — {release.title}
                 </span>
-                <span className="text-[11px] text-[var(--fg-muted)] tabular-nums">
+                <span className="text-[12px] font-normal text-[var(--fg-muted)] tabular-nums">
                   {formatIsoDateBr(release.date)}
                 </span>
               </div>
-              <ul className="mt-2 space-y-1 text-xs text-[var(--fg-muted)]">
+              <ul className="mt-2 space-y-1 text-[12px] font-normal text-[var(--fg-muted)]">
                 {release.highlights.map((item, idx) => (
                   <li key={idx} className="flex items-start gap-1.5">
                     <CheckCircle2

@@ -19,7 +19,7 @@ export function PageHeader({
         actions ? "flex" : "hidden lg:flex"
       }`}
     >
-      <h1 className="sr-only text-2xl font-bold tracking-tight text-[var(--fg)] lg:not-sr-only">
+      <h1 className="sr-only text-[16px] font-medium text-[var(--fg)] lg:not-sr-only">
         {title}
       </h1>
       {actions && (

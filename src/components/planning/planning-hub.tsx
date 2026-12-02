@@ -512,7 +512,11 @@ export function PlanningHub({
                 type="button"
                 variant={hasSimulation ? "primary" : "outline"}
                 onClick={() => setShowSimulator(true)}
-                className="min-h-9 shrink-0 px-3 text-xs"
+                className={`min-h-9 shrink-0 rounded-full px-3.5 text-[12px] font-medium ${
+                  hasSimulation
+                    ? "bg-[var(--fab-bg)] text-[var(--fab-fg)]"
+                    : "border-[0.5px] border-[var(--border)]"
+                }`}
               >
                 <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                 {hasSimulation ? "Simulação" : "Simular"}
@@ -588,7 +592,7 @@ export function PlanningHub({
           {firstNeg && lastNeg && (
             <div
               role="alert"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-[var(--fg)]"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-[20px] border-[0.5px] border-[var(--danger)]/40 bg-[var(--danger)]/10 px-4 py-3 text-[12px] text-[var(--fg)]"
             >
               <div className="flex items-start gap-2">
                 <AlertTriangle
@@ -598,21 +602,21 @@ export function PlanningHub({
                 <p className="leading-relaxed">
                   {baselineForecast.negativeMonths.length === 1 ? (
                     <>
-                      <strong>
+                      <strong className="font-medium">
                         Negativo em {formatYmShortPt(firstNeg.month)}:
                       </strong>{" "}
-                      <span className="font-bold tabular-nums text-[var(--danger)]">
+                      <span className="font-medium tabular-nums text-[var(--danger)]">
                         {formatMoney(firstNeg.closingBalanceCents)}
                       </span>
                     </>
                   ) : (
                     <>
-                      <strong>
+                      <strong className="font-medium">
                         Negativo de {formatYmShortPt(firstNeg.month)} a{" "}
                         {formatYmShortPt(lastNeg.month)}.
                       </strong>{" "}
                       Primeiro:{" "}
-                      <span className="font-bold tabular-nums text-[var(--danger)]">
+                      <span className="font-medium tabular-nums text-[var(--danger)]">
                         {formatMoney(firstNeg.closingBalanceCents)}
                       </span>
                     </>
@@ -622,7 +626,7 @@ export function PlanningHub({
               <button
                 type="button"
                 onClick={() => setShowSimulator(true)}
-                className="rounded-lg border border-rose-500/40 bg-[var(--surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--fg)] hover:border-[var(--accent)]"
+                className="rounded-full border-[0.5px] border-[var(--danger)]/40 bg-[var(--surface)] px-3 py-1.5 text-[12px] font-medium text-[var(--fg)] hover:border-[var(--accent)]"
               >
                 Simular ajuste
               </button>
@@ -631,10 +635,10 @@ export function PlanningHub({
 
           {/* BANNER COMPACTO SE HOUVER SIMULAÇÃO ATIVA */}
           {simulatedForecast && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-4 py-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[20px] border-[0.5px] border-[var(--accent)]/40 bg-[var(--active-surface)] px-4 py-2.5 text-[12px]">
               <p className="tabular-nums text-[var(--fg)]">
-                <strong>Simulação ativa:</strong> impacto{" "}
-                <strong className="text-[var(--accent)]">
+                <strong className="font-medium">Simulação ativa:</strong> impacto{" "}
+                <strong className="font-medium text-[var(--accent)]">
                   {formatMoney(
                     simulatedForecast.finalBalanceCents -
                       baselineForecast.finalBalanceCents,
@@ -642,16 +646,16 @@ export function PlanningHub({
                   )}
                 </strong>{" "}
                 · meses negativos:{" "}
-                <strong>
+                <strong className="font-medium">
                   {baselineForecast.negativeMonths.length} →{" "}
                   {simulatedForecast.negativeMonths.length}
                 </strong>
               </p>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-3">
                 <button
                   type="button"
                   onClick={() => setShowSimulator(true)}
-                  className="font-semibold text-[var(--accent)] hover:underline"
+                  className="font-medium text-[var(--accent)] hover:underline"
                 >
                   Editar
                 </button>
@@ -663,7 +667,7 @@ export function PlanningHub({
                     setSimOneTimeAmount("");
                     setSimInstAmount("");
                   }}
-                  className="font-semibold text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                  className="font-medium text-[var(--fg-muted)] hover:text-[var(--fg)]"
                 >
                   Limpar
                 </button>
@@ -672,16 +676,16 @@ export function PlanningHub({
           )}
 
           {/* GRÁFICO DE EVOLUÇÃO DO SALDO (RÓTULOS COMPACTOS SEM CORTE) */}
-          <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-xs sm:p-5">
+          <section className="rounded-[24px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5">
             <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="text-sm font-bold text-[var(--fg)] sm:text-base">
+              <h2 className="text-[15px] font-medium text-[var(--fg)] sm:text-[16px]">
                 Saldo projetado ({formatYmShortPt(baselineForecast.startMonth)} a{" "}
                 {formatYmShortPt(baselineForecast.endMonth)})
               </h2>
-              <p className="text-xs text-[var(--fg-muted)]">
+              <p className="text-[12px] text-[var(--fg-muted)]">
                 Final:{" "}
                 <strong
-                  className={`tabular-nums ${
+                  className={`font-medium tabular-nums ${
                     baselineForecast.finalBalanceCents < 0
                       ? "text-[var(--danger)]"
                       : "text-[var(--success)]"
@@ -723,17 +727,18 @@ export function PlanningHub({
                     contentStyle={{
                       backgroundColor: "var(--surface)",
                       borderColor: "var(--border)",
-                      borderRadius: "12px",
+                      borderWidth: "0.5px",
+                      borderRadius: "16px",
                       fontSize: "12px",
                     }}
                   />
-                  <ReferenceLine y={0} stroke="#dc2626" strokeDasharray="4 4" />
+                  <ReferenceLine y={0} stroke="var(--danger)" strokeDasharray="4 4" />
                   <Area
                     type="monotone"
                     dataKey="baseReais"
                     name="Saldo previsto"
-                    stroke="#0f766e"
-                    fill="#0f766e"
+                    stroke="var(--accent)"
+                    fill="var(--accent)"
                     fillOpacity={0.18}
                     strokeWidth={2}
                     isAnimationActive={!reducedMotion}
@@ -761,19 +766,19 @@ export function PlanningHub({
           </section>
 
           {/* LISTA COMPACTA MÊS A MÊS (TOCAR ABRE OS DETALHES) */}
-          <section className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
-            <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--bg)] px-4 py-2.5 text-xs font-semibold text-[var(--fg-muted)]">
+          <section className="overflow-hidden rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--surface)]">
+            <div className="flex items-center justify-between border-b-[0.5px] border-[var(--border)] bg-[var(--bg)] px-4 py-2.5 text-[12px] font-medium text-[var(--fg-muted)]">
               <span>Mês</span>
               <span>Saldo final (toque para detalhes)</span>
             </div>
-            <ul className="divide-y divide-[var(--border)] tabular-nums">
+            <ul className="divide-y divide-[var(--border)]/60 tabular-nums">
               {baselineForecast.months.map((m, idx) => {
                 const isOpen = Boolean(expandedForecastMonths[m.month]);
                 const simMonth = simulatedForecast?.months[idx];
                 return (
                   <li
                     key={m.month}
-                    className={m.isNegative ? "bg-rose-500/5" : ""}
+                    className={m.isNegative ? "bg-[var(--danger)]/5" : ""}
                   >
                     <button
                       type="button"
@@ -787,11 +792,11 @@ export function PlanningHub({
                       className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--bg)]/60"
                     >
                       <div className="flex items-center gap-2">
-                        <span className="text-sm font-bold text-[var(--fg)]">
+                        <span className="text-[14px] font-medium text-[var(--fg)]">
                           {formatYmShortPt(m.month)}
                         </span>
                         {m.isNegative && (
-                          <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-[10px] font-semibold text-[var(--danger)]">
+                          <span className="rounded-full bg-[var(--danger)]/15 px-2 py-0.5 text-[11px] font-medium text-[var(--danger)]">
                             Negativo
                           </span>
                         )}
@@ -800,7 +805,7 @@ export function PlanningHub({
                       <div className="flex items-center gap-2">
                         <div className="text-right">
                           <span
-                            className={`block text-sm font-extrabold ${
+                            className={`block text-[14px] font-medium ${
                               m.isNegative
                                 ? "text-[var(--danger)]"
                                 : "text-[var(--fg)]"
@@ -809,7 +814,7 @@ export function PlanningHub({
                             {formatMoney(m.closingBalanceCents)}
                           </span>
                           {simMonth && (
-                            <span className="block text-[11px] font-semibold text-[var(--accent)]">
+                            <span className="block text-[12px] font-medium text-[var(--accent)]">
                               Sim: {formatMoney(simMonth.closingBalanceCents)}
                             </span>
                           )}
@@ -824,36 +829,36 @@ export function PlanningHub({
                     </button>
 
                     <CollapsibleSection open={isOpen}>
-                      <div className="grid grid-cols-2 gap-2.5 border-t border-[var(--border)] bg-[var(--bg)]/50 px-4 py-3 text-xs sm:grid-cols-4">
+                      <div className="grid grid-cols-2 gap-2.5 border-t-[0.5px] border-[var(--border)] bg-[var(--bg)]/50 px-4 py-3 text-[12px] sm:grid-cols-4">
                         <div>
-                          <span className="block text-[11px] text-[var(--fg-muted)]">
+                          <span className="block text-[12px] text-[var(--fg-muted)]">
                             Saldo inicial
                           </span>
-                          <span className="font-semibold text-[var(--fg)]">
+                          <span className="font-medium text-[var(--fg)]">
                             {formatMoney(m.openingBalanceCents)}
                           </span>
                         </div>
                         <div>
-                          <span className="block text-[11px] text-[var(--fg-muted)]">
+                          <span className="block text-[12px] text-[var(--fg-muted)]">
                             Entradas
                           </span>
-                          <span className="font-semibold text-[var(--success)]">
+                          <span className="font-medium text-[var(--success)]">
                             {formatMoney(m.totalInflowsCents, { prefix: "+" })}
                           </span>
                         </div>
                         <div>
-                          <span className="block text-[11px] text-[var(--fg-muted)]">
+                          <span className="block text-[12px] text-[var(--fg-muted)]">
                             Saídas
                           </span>
-                          <span className="font-semibold text-[var(--danger)]">
+                          <span className="font-medium text-[var(--danger)]">
                             {formatMoney(m.totalExpensesCents, { prefix: "-" })}
                           </span>
                         </div>
                         <div>
-                          <span className="block text-[11px] text-[var(--fg-muted)]">
+                          <span className="block text-[12px] text-[var(--fg-muted)]">
                             Guardado
                           </span>
-                          <span className="font-semibold text-[var(--accent)]">
+                          <span className="font-medium text-[var(--accent)]">
                             {formatMoney(m.totalSavingsCents)}
                           </span>
                         </div>
@@ -871,8 +876,9 @@ export function PlanningHub({
             onClose={() => setShowSimulator(false)}
             ariaLabelledBy="sim-modal-title"
             maxWidthClass="max-w-lg"
+            panelClassName="!bg-[var(--bg)] !border-[0.5px] !border-[var(--border)] !backdrop-blur-none"
           >
-            <div className="shrink-0 border-b border-[var(--border)] px-5 pb-3.5 pt-3 sm:px-6 sm:pt-5">
+            <div className="shrink-0 border-b-[0.5px] border-[var(--border)] px-5 pb-3.5 pt-4 sm:px-6">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Sparkles
@@ -881,7 +887,7 @@ export function PlanningHub({
                   />
                   <h2
                     id="sim-modal-title"
-                    className="text-base font-bold text-[var(--fg)]"
+                    className="text-[16px] font-medium text-[var(--fg)]"
                   >
                     Simulador &ldquo;e se?&rdquo;
                   </h2>
@@ -890,12 +896,12 @@ export function PlanningHub({
                   type="button"
                   aria-label="Fechar simulador"
                   onClick={() => setShowSimulator(false)}
-                  className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] text-[var(--fg-muted)] transition-colors hover:text-[var(--fg)]"
                 >
-                  <X className="h-5 w-5" aria-hidden="true" />
+                  <X className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
-              <p className="mt-1 text-xs text-[var(--fg-muted)]">
+              <p className="mt-1 text-[12px] text-[var(--fg-muted)]">
                 Teste ajustes sem alterar seus dados reais.
               </p>
             </div>
@@ -955,7 +961,7 @@ export function PlanningHub({
                   </div>
                 </div>
 
-                <div className="shrink-0 flex items-center gap-2 border-t border-[var(--border)] px-5 py-3.5 sm:px-6">
+                <div className="shrink-0 flex items-center gap-2 border-t-[0.5px] border-[var(--border)] px-5 py-3.5 sm:px-6">
                   <Button
                     type="button"
                     variant="outline"
@@ -966,14 +972,14 @@ export function PlanningHub({
                       setSimOneTimeAmount("");
                       setSimInstAmount("");
                     }}
-                    className="flex-1 text-xs"
+                    className="w-[32%] rounded-full border-[0.5px] border-[var(--border)] text-[13px] font-medium"
                   >
                     Limpar
                   </Button>
                   <Button
                     type="button"
                     onClick={() => setShowSimulator(false)}
-                    className="flex-1 text-xs"
+                    className="flex-1 rounded-full bg-[var(--fab-bg)] text-[13px] font-medium text-[var(--fab-fg)]"
                   >
                     Aplicar no gráfico
                   </Button>
@@ -985,7 +991,7 @@ export function PlanningHub({
       {/* ABA 2: CALENDÁRIO */}
       {tab === "calendar" && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+          <div className="flex items-center justify-between rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-4">
             <Button
               type="button"
               variant="outline"
@@ -994,11 +1000,11 @@ export function PlanningHub({
                 setViewMonthDir(-1);
                 setViewMonth(addYearMonths(viewMonth, -1));
               }}
-              className="min-h-9 px-3"
+              className="h-9 w-9 rounded-full border-[0.5px] border-[var(--border)] p-0"
             >
               <ChevronLeft className="h-4 w-4" />
             </Button>
-            <h2 className="text-base font-bold tabular-nums text-[var(--fg)]">
+            <h2 className="text-[16px] font-medium tabular-nums text-[var(--fg)]">
               {formatYmShortPt(viewMonth)}
             </h2>
             <Button
@@ -1009,7 +1015,7 @@ export function PlanningHub({
                 setViewMonthDir(1);
                 setViewMonth(addYearMonths(viewMonth, 1));
               }}
-              className="min-h-9 px-3"
+              className="h-9 w-9 rounded-full border-[0.5px] border-[var(--border)] p-0"
             >
               <ChevronRight className="h-4 w-4" />
             </Button>
@@ -1021,11 +1027,11 @@ export function PlanningHub({
             distance={18}
             className="space-y-4"
           >
-          <div className="grid grid-cols-7 gap-1.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 text-center text-xs">
+          <div className="grid grid-cols-7 gap-1.5 rounded-[24px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-3 text-center text-[12px]">
             {["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].map((d) => (
               <div
                 key={d}
-                className="py-1 font-semibold text-[var(--fg-muted)]"
+                className="py-1 font-medium text-[var(--fg-muted)]"
               >
                 {d}
               </div>
@@ -1053,23 +1059,23 @@ export function PlanningHub({
                   key={iso}
                   type="button"
                   onClick={() => setSelectedDay(iso)}
-                  className={`flex min-h-16 flex-col items-start justify-between rounded-xl border p-1.5 text-left transition-colors ${
+                  className={`flex min-h-16 flex-col items-start justify-between rounded-[14px] border-[0.5px] p-1.5 text-left transition-colors ${
                     isSelected
-                      ? "border-[var(--accent)] bg-[var(--accent)]/10"
+                      ? "border-[var(--accent)] bg-[var(--active-surface)]"
                       : "border-[var(--border)] bg-[var(--bg)] hover:border-[var(--accent)]/50"
                   }`}
                 >
-                  <span className="text-[11px] font-bold tabular-nums text-[var(--fg)]">
+                  <span className="text-[12px] font-medium tabular-nums text-[var(--fg)]">
                     {Number(iso.slice(8, 10))}
                   </span>
                   <div className="w-full space-y-0.5 text-[10px] tabular-nums">
                     {dayIn > 0 && (
-                      <p className="truncate font-semibold text-[var(--success)]">
+                      <p className="truncate font-medium text-[var(--success)]">
                         {formatMoney(dayIn, { prefix: "+" })}
                       </p>
                     )}
                     {dayOut > 0 && (
-                      <p className="truncate font-semibold text-[var(--danger)]">
+                      <p className="truncate font-medium text-[var(--danger)]">
                         {formatMoney(dayOut, { prefix: "-" })}
                       </p>
                     )}
@@ -1079,29 +1085,29 @@ export function PlanningHub({
             })}
           </div>
 
-          <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
-            <h3 className="text-sm font-bold text-[var(--fg)]">
+          <section className="rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-4">
+            <h3 className="text-[15px] font-medium text-[var(--fg)]">
               Lançamentos em {formatIsoDateBr(selectedDay)}
             </h3>
             {(txByDay.get(selectedDay) ?? []).length === 0 ? (
-              <p className="mt-2 text-xs text-[var(--fg-muted)]">
+              <p className="mt-2 text-[12px] text-[var(--fg-muted)]">
                 Nenhum lançamento neste dia.
               </p>
             ) : (
-              <ul className="mt-2 divide-y divide-[var(--border)] text-xs">
+              <ul className="mt-2 divide-y divide-[var(--border)]/60 text-[14px]">
                 {(txByDay.get(selectedDay) ?? []).map((tx) => (
                   <li
                     key={tx.id}
-                    className="flex items-center justify-between py-2"
+                    className="flex items-center justify-between py-2.5"
                   >
-                    <span className="font-semibold text-[var(--fg)]">
+                    <span className="font-medium text-[var(--fg)]">
                       {tx.description}
                       {tx.installment_total
                         ? ` (${tx.installment_number}/${tx.installment_total})`
                         : ""}
                     </span>
                     <span
-                      className={`font-bold tabular-nums ${
+                      className={`font-medium tabular-nums ${
                         tx.type === "income"
                           ? "text-[var(--success)]"
                           : "text-[var(--danger)]"
@@ -1123,8 +1129,8 @@ export function PlanningHub({
       {/* ABA 3: TABELA EDITÁVEL */}
       {tab === "table" && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
-            <h2 className="text-sm font-bold text-[var(--fg)]">
+          <div className="flex items-center justify-between rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-4">
+            <h2 className="text-[15px] font-medium text-[var(--fg)]">
               Edição rápida em planilha ({formatYmShortPt(viewMonth)})
             </h2>
             <MonthPicker
@@ -1151,25 +1157,25 @@ export function PlanningHub({
           >
 
           {monthTransactions.length === 0 ? (
-            <p className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-8 text-center text-sm text-[var(--fg-muted)]">
+            <p className="rounded-[24px] border-[0.5px] border-dashed border-[var(--border)] bg-[var(--surface)] p-8 text-center text-[14px] text-[var(--fg-muted)]">
               Nenhum lançamento em {formatYmShortPt(viewMonth)} para editar na
               tabela.
             </p>
           ) : (
-            <div className="overflow-x-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
-              <table className="w-full min-w-[780px] text-left text-xs">
-                <thead className="border-b border-[var(--border)] bg-[var(--bg)] text-[var(--fg-muted)]">
+            <div className="overflow-x-auto rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--surface)]">
+              <table className="w-full min-w-[780px] text-left text-[12px]">
+                <thead className="border-b-[0.5px] border-[var(--border)] bg-[var(--bg)] text-[var(--fg-muted)]">
                   <tr>
-                    <th className="px-3 py-2.5">Data</th>
-                    <th className="px-3 py-2.5">Descrição</th>
-                    <th className="px-3 py-2.5">Categoria</th>
-                    <th className="px-3 py-2.5">Valor (R$)</th>
-                    <th className="px-3 py-2.5">Status</th>
-                    <th className="px-3 py-2.5">Obrig.</th>
-                    <th className="px-3 py-2.5">Salvar</th>
+                    <th className="px-3 py-2.5 font-medium">Data</th>
+                    <th className="px-3 py-2.5 font-medium">Descrição</th>
+                    <th className="px-3 py-2.5 font-medium">Categoria</th>
+                    <th className="px-3 py-2.5 font-medium">Valor (R$)</th>
+                    <th className="px-3 py-2.5 font-medium">Status</th>
+                    <th className="px-3 py-2.5 font-medium">Obrig.</th>
+                    <th className="px-3 py-2.5 font-medium">Salvar</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--border)]">
+                <tbody className="divide-y divide-[var(--border)]/60">
                   {monthTransactions.map((tx) => {
                     const draft = getRowDraft(tx);
                     return (
@@ -1182,7 +1188,7 @@ export function PlanningHub({
                             onChange={(e) =>
                               updateRowDraft(tx, { date: e.target.value })
                             }
-                            className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5 text-xs text-[var(--fg)]"
+                            className="rounded-[12px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[12px] text-[var(--fg)]"
                           />
                         </td>
                         <td className="px-2 py-2">
@@ -1195,7 +1201,7 @@ export function PlanningHub({
                                 description: e.target.value,
                               })
                             }
-                            className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5 text-xs text-[var(--fg)]"
+                            className="w-full rounded-[12px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[12px] text-[var(--fg)]"
                           />
                         </td>
                         <td className="px-2 py-2">
@@ -1205,7 +1211,7 @@ export function PlanningHub({
                             onChange={(e) =>
                               updateRowDraft(tx, { categoryId: e.target.value })
                             }
-                            className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5 text-xs text-[var(--fg)]"
+                            className="rounded-[12px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[12px] text-[var(--fg)]"
                           >
                             <option value="">Sem categoria</option>
                             {categories.map((c) => (
@@ -1223,7 +1229,7 @@ export function PlanningHub({
                             onChange={(e) =>
                               updateRowDraft(tx, { amount: e.target.value })
                             }
-                            className="w-28 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5 text-xs font-mono text-[var(--fg)]"
+                            className="w-28 rounded-[12px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 font-mono text-[12px] text-[var(--fg)]"
                           />
                         </td>
                         <td className="px-2 py-2">
@@ -1235,7 +1241,7 @@ export function PlanningHub({
                                 status: e.target.value as "paid" | "pending",
                               })
                             }
-                            className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1.5 text-xs text-[var(--fg)]"
+                            className="rounded-[12px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 text-[12px] text-[var(--fg)]"
                           >
                             <option value="pending">Pendente</option>
                             <option value="paid">Pago</option>
@@ -1260,7 +1266,7 @@ export function PlanningHub({
                             variant="secondary"
                             disabled={isMutating}
                             onClick={() => handleSaveInlineRow(tx)}
-                            className="min-h-8 px-2.5 py-1 text-xs"
+                            className="min-h-8 rounded-full px-3 py-1 text-[12px] font-medium"
                           >
                             <Check className="h-3.5 w-3.5" aria-hidden="true" />
                             Salvar
@@ -1281,14 +1287,14 @@ export function PlanningHub({
       {tab === "goals" && (
         <div className="grid gap-6 lg:grid-cols-2">
           {/* NOVO PARCELAMENTO ATÉ 420x */}
-          <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xs">
+          <section className="rounded-[24px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
             <div className="flex items-center gap-2">
               <Layers className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-              <h2 className="text-base font-bold text-[var(--fg)]">
+              <h2 className="text-[16px] font-medium text-[var(--fg)]">
                 Novo parcelamento (2 até 420 parcelas)
               </h2>
             </div>
-            <p className="mt-1 text-xs text-[var(--fg-muted)]">
+            <p className="mt-1 text-[12px] text-[var(--fg-muted)]">
               Suporta compras no cartão, carnês e financiamentos longos (até 35
               anos) com divisão exata em centavos.
             </p>
@@ -1373,7 +1379,7 @@ export function PlanningHub({
                 />
               )}
 
-              <div className="flex flex-wrap gap-4 text-xs">
+              <div className="flex flex-wrap gap-4 text-[12px]">
                 <label className="flex cursor-pointer items-center gap-2">
                   <input
                     type="checkbox"
@@ -1393,7 +1399,12 @@ export function PlanningHub({
                 </label>
               </div>
 
-              <Button type="submit" fullWidth loading={isSavingInstallment}>
+              <Button
+                type="submit"
+                fullWidth
+                loading={isSavingInstallment}
+                className="rounded-full bg-[var(--fab-bg)] font-medium text-[var(--fab-fg)]"
+              >
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 Gerar parcelas
               </Button>
@@ -1401,10 +1412,10 @@ export function PlanningHub({
           </section>
 
           {/* METAS FINANCEIRAS */}
-          <section className="space-y-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xs">
+          <section className="space-y-4 rounded-[24px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
             <div className="flex items-center gap-2">
               <Target className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-              <h2 className="text-base font-bold text-[var(--fg)]">
+              <h2 className="text-[16px] font-medium text-[var(--fg)]">
                 Metas financeiras ({goals.length})
               </h2>
             </div>
@@ -1440,13 +1451,18 @@ export function PlanningHub({
                 label="Data alvo (opcional)"
                 placeholder="Selecionar data alvo..."
               />
-              <Button type="submit" fullWidth loading={isSavingGoal}>
+              <Button
+                type="submit"
+                fullWidth
+                loading={isSavingGoal}
+                className="rounded-full bg-[var(--fab-bg)] font-medium text-[var(--fab-fg)]"
+              >
                 Criar meta
               </Button>
             </form>
 
             {goals.length > 0 && (
-              <ul className="space-y-3 border-t border-[var(--border)] pt-4">
+              <ul className="space-y-3 border-t-[0.5px] border-[var(--border)] pt-4">
                 {goals.map((goal, goalIdx) => {
                   const prog = calculateGoalProgress({
                     targetCents: goal.target_cents,
@@ -1461,20 +1477,20 @@ export function PlanningHub({
                       <StaggerCard
                         index={goalIdx}
                         onceKey={`plan-goal:${goal.id}`}
-                        className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4"
+                        className="rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] p-4"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div>
-                            <h3 className="text-sm font-bold text-[var(--fg)]">
+                            <h3 className="text-[15px] font-medium text-[var(--fg)]">
                               {goal.name}
                             </h3>
-                            <p className="text-xs tabular-nums text-[var(--fg-muted)]">
+                            <p className="text-[12px] tabular-nums text-[var(--fg-muted)]">
                               {formatMoney(goal.current_cents)} de{" "}
                               {formatMoney(goal.target_cents)} (
                               {prog.progressPct}%)
                             </p>
                             {prog.estimatedCompletionMonth && (
-                              <p className="text-[11px] text-[var(--accent)]">
+                              <p className="text-[12px] text-[var(--accent)]">
                                 Previsão de conclusão:{" "}
                                 {formatYmShortPt(prog.estimatedCompletionMonth)}
                               </p>
@@ -1498,7 +1514,7 @@ export function PlanningHub({
                                 }
                               })
                             }
-                            className="text-[var(--danger)] hover:opacity-80"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--danger)] transition-colors hover:bg-[var(--danger)]/10"
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
@@ -1523,7 +1539,7 @@ export function PlanningHub({
                                 [goal.id]: e.target.value,
                               }))
                             }
-                            className="min-h-8 flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs text-[var(--fg)]"
+                            className="h-[46px] flex-1 rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-3 text-[14px] text-[var(--fg)]"
                           />
                           <Button
                             type="button"
@@ -1550,7 +1566,7 @@ export function PlanningHub({
                                 }
                               })
                             }
-                            className="min-h-8 px-3 py-1 text-xs"
+                            className="h-[46px] rounded-full px-4 text-[12px] font-medium"
                           >
                             + Aporte
                           </Button>

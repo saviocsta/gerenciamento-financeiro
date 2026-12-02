@@ -18,18 +18,18 @@ export function AuthShell({ title, subtitle, children, footer }: AuthShellProps)
       <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center">
         <div
           style={{ ["--i" as string]: 0 }}
-          className="anim-rise rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-sm sm:p-8"
+          className="anim-rise rounded-[24px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-6 sm:p-8"
         >
           <div className="mb-6 space-y-1.5">
-            <h1 className="text-2xl font-bold tracking-tight text-[var(--fg)]">
+            <h1 className="text-[22px] font-medium tracking-tight text-[var(--fg)]">
               {title}
             </h1>
-            <p className="text-sm text-[var(--fg-muted)]">{subtitle}</p>
+            <p className="text-[14px] font-normal text-[var(--fg-muted)]">{subtitle}</p>
           </div>
           {children}
         </div>
         {footer && (
-          <div className="mt-6 text-center text-sm text-[var(--fg-muted)]">
+          <div className="mt-6 text-center text-[14px] font-normal text-[var(--fg-muted)]">
             {footer}
           </div>
         )}

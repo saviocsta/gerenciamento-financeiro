@@ -70,7 +70,7 @@ export function KeyboardShortcutsEditor({
         {customizable.map((def) => (
           <label
             key={def.id}
-            className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-xs"
+            className="flex items-center justify-between gap-3 rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-[12px]"
           >
             <span className="font-medium text-[var(--fg)]">{def.label}</span>
             <input
@@ -84,7 +84,7 @@ export function KeyboardShortcutsEditor({
                 }))
               }
               aria-label={`Tecla para ${def.label}`}
-              className="h-8 w-10 rounded-lg border border-[var(--border)] bg-[var(--surface)] text-center font-mono text-xs font-bold uppercase text-[var(--fg)]"
+              className="h-9 w-10 rounded-[12px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] text-center font-mono text-[12px] font-medium uppercase text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/25"
             />
           </label>
         ))}
@@ -95,6 +95,7 @@ export function KeyboardShortcutsEditor({
           <Button
             type="button"
             variant="outline"
+            className="rounded-full border-[0.5px] border-[var(--border)] font-medium"
             onClick={() =>
               window.dispatchEvent(new CustomEvent("meubolso:open-shortcuts"))
             }
@@ -105,6 +106,7 @@ export function KeyboardShortcutsEditor({
           <Button
             type="button"
             variant="outline"
+            className="rounded-full border-[0.5px] border-[var(--border)] font-medium"
             onClick={() =>
               window.dispatchEvent(new CustomEvent("meubolso:open-tutorial"))
             }
@@ -118,13 +120,18 @@ export function KeyboardShortcutsEditor({
           <Button
             type="button"
             variant="outline"
+            className="rounded-full border-[0.5px] border-[var(--border)] font-medium"
             loading={isPending}
             onClick={handleReset}
           >
             <RotateCcw className="h-4 w-4" aria-hidden="true" />
             Restaurar padrão
           </Button>
-          <Button type="submit" loading={isPending}>
+          <Button
+            type="submit"
+            loading={isPending}
+            className="rounded-full bg-[var(--fab-bg)] px-5 font-medium text-[var(--fab-fg)] hover:opacity-95"
+          >
             Salvar atalhos
           </Button>
         </div>

@@ -62,7 +62,7 @@ export function HolidaysSettingsCard({
 
   return (
     <div className="space-y-4">
-      <p className="text-xs text-[var(--fg-muted)]">
+      <p className="text-[12px] font-normal text-[var(--fg-muted)]">
         Cadastre feriados municipais ou estaduais para o cálculo automático de
         dias úteis do seu salário. Os feriados nacionais de {currentYear} já são
         considerados automaticamente.
@@ -101,7 +101,7 @@ export function HolidaysSettingsCard({
               { value: "custom", label: "Personalizado" },
             ]}
           />
-          <label className="flex cursor-pointer items-center gap-2 text-xs text-[var(--fg)]">
+          <label className="flex cursor-pointer items-center gap-2 text-[12px] font-normal text-[var(--fg)]">
             <input
               type="checkbox"
               name="isRecurringAnnual"
@@ -110,21 +110,25 @@ export function HolidaysSettingsCard({
             />
             Repete todo ano
           </label>
-          <Button type="submit" loading={isSavingHoliday} className="text-xs">
+          <Button
+            type="submit"
+            loading={isSavingHoliday}
+            className="rounded-full bg-[var(--fab-bg)] px-4 text-xs font-medium text-[var(--fab-fg)] hover:opacity-95"
+          >
             Adicionar feriado
           </Button>
         </div>
       </form>
 
       {holidays.length > 0 && (
-        <ul className="space-y-2 border-t border-[var(--border)] pt-3">
+        <ul className="space-y-2 border-t-[0.5px] border-[var(--border)] pt-3">
           {holidays.map((h) => (
             <li
               key={h.id}
-              className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-xs"
+              className="flex items-center justify-between rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-[12px]"
             >
-              <span>
-                <strong className="tabular-nums text-[var(--fg)]">
+              <span className="font-normal text-[var(--fg)]">
+                <strong className="font-medium tabular-nums text-[var(--fg)]">
                   {formatIsoDateBr(h.date)}
                 </strong>{" "}
                 — {h.name}{" "}
@@ -137,7 +141,7 @@ export function HolidaysSettingsCard({
                 disabled={isMutating}
                 aria-label={`Remover feriado ${h.name}`}
                 onClick={() => handleDelete(h.id)}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[var(--danger)] hover:bg-[var(--surface-muted)]"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--danger)] transition-colors hover:bg-[var(--surface-muted)]"
               >
                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -146,11 +150,11 @@ export function HolidaysSettingsCard({
         </ul>
       )}
 
-      <div className="border-t border-[var(--border)] pt-3">
+      <div className="border-t-[0.5px] border-[var(--border)] pt-3">
         <button
           type="button"
           onClick={() => setShowNational((prev) => !prev)}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent)] hover:underline"
+          className="inline-flex items-center gap-1.5 rounded-full text-[12px] font-medium text-[var(--accent)] hover:underline"
         >
           <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
           {showNational
@@ -159,16 +163,16 @@ export function HolidaysSettingsCard({
         </button>
 
         {showNational && (
-          <ul className="mt-2.5 grid gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 text-xs sm:grid-cols-2">
+          <ul className="mt-2.5 grid gap-1.5 rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] p-3.5 text-[12px] sm:grid-cols-2">
             {nationalHolidays.map((h) => (
               <li
                 key={`${h.date}-${h.name}`}
                 className="flex items-center gap-2"
               >
-                <span className="font-mono font-semibold text-[var(--accent)]">
+                <span className="font-mono font-medium text-[var(--accent)]">
                   {formatIsoDateBr(h.date).slice(0, 5)}
                 </span>
-                <span className="truncate text-[var(--fg)]">{h.name}</span>
+                <span className="truncate font-normal text-[var(--fg)]">{h.name}</span>
               </li>
             ))}
           </ul>

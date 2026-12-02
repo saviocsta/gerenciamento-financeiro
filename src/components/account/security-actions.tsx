@@ -68,11 +68,11 @@ export function SecurityActions() {
       <DevicePreferencesCard />
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
-          <h3 className="text-sm font-bold text-[var(--fg)]">
+        <div className="rounded-[24px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-5">
+          <h3 className="text-[15px] font-medium text-[var(--fg)]">
             Sessões e dispositivos
           </h3>
-          <p className="mt-1 text-xs leading-relaxed text-[var(--fg-muted)]">
+          <p className="mt-1 text-[12px] font-normal leading-relaxed text-[var(--fg-muted)]">
             Encerre apenas este dispositivo ou desconecte imediatamente todos os
             aparelhos onde sua conta está aberta.
           </p>
@@ -82,6 +82,7 @@ export function SecurityActions() {
               variant="outline"
               fullWidth
               loading={isSigningOutLocal}
+              className="rounded-full border-[0.5px] border-[var(--border)] font-medium"
               onClick={() =>
                 startSignOutLocal(async () => {
                   clearAllClientCache();
@@ -99,6 +100,7 @@ export function SecurityActions() {
               variant="secondary"
               fullWidth
               loading={isSigningOutAll}
+              className="rounded-full font-medium"
               onClick={() =>
                 startSignOutAll(async () => {
                   clearAllClientCache();
@@ -114,32 +116,32 @@ export function SecurityActions() {
           </div>
         </div>
 
-        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
-          <h3 className="text-sm font-bold text-[var(--fg)]">
+        <div className="rounded-[24px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-5">
+          <h3 className="text-[15px] font-medium text-[var(--fg)]">
             Portabilidade dos seus dados (LGPD)
           </h3>
-          <p className="mt-1 text-xs leading-relaxed text-[var(--fg-muted)]">
+          <p className="mt-1 text-[12px] font-normal leading-relaxed text-[var(--fg-muted)]">
             Baixe uma cópia completa dos seus dados armazenados no Meu Bolso em
             formato JSON estruturado.
           </p>
           <div className="mt-4">
             <a
               href="/api/account/export"
-              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 text-sm font-semibold text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-4 py-2.5 text-[14px] font-medium text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
             >
               <Download className="h-4 w-4" aria-hidden="true" />
               Exportar dados em JSON
             </a>
-            <div className="mt-3 flex flex-wrap gap-3 text-xs">
+            <div className="mt-3 flex flex-wrap gap-3 text-[12px]">
               <Link
                 href="/privacidade"
-                className="font-semibold text-[var(--accent)] hover:underline"
+                className="font-medium text-[var(--accent)] hover:underline"
               >
                 Política de Privacidade
               </Link>
               <Link
                 href="/termos"
-                className="font-semibold text-[var(--accent)] hover:underline"
+                className="font-medium text-[var(--accent)] hover:underline"
               >
                 Termos de Uso
               </Link>
@@ -148,13 +150,13 @@ export function SecurityActions() {
         </div>
       </div>
 
-      <div className="rounded-2xl border border-red-300 bg-red-50/50 p-5 dark:border-red-900/60 dark:bg-red-950/20">
+      <div className="rounded-[24px] border-[0.5px] border-[var(--danger)]/40 bg-[var(--danger)]/10 p-5">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1">
-            <h3 className="text-sm font-bold text-red-900 dark:text-red-200">
+            <h3 className="text-[15px] font-medium text-[var(--danger)]">
               Excluir conta permanentemente
             </h3>
-            <p className="text-xs leading-relaxed text-red-800/90 dark:text-red-300/90">
+            <p className="text-[12px] font-normal leading-relaxed text-[var(--fg-muted)]">
               Esta ação encerra todas as sessões e apaga definitivamente seu
               perfil e todos os dados vinculados. Não pode ser desfeita.
             </p>
@@ -163,6 +165,7 @@ export function SecurityActions() {
             <Button
               type="button"
               variant="danger"
+              className="rounded-full font-medium"
               onClick={() => setShowDeleteForm(true)}
             >
               <Trash2 className="h-4 w-4" aria-hidden="true" />
@@ -172,7 +175,7 @@ export function SecurityActions() {
         </div>
 
         {showDeleteForm && (
-          <form onSubmit={handleDeleteAccount} className="mt-5 space-y-4 border-t border-red-300/70 pt-4 dark:border-red-900/50">
+          <form onSubmit={handleDeleteAccount} className="mt-5 space-y-4 border-t-[0.5px] border-[var(--danger)]/30 pt-4">
             {deleteError && <Alert variant="error">{deleteError}</Alert>}
 
             <Input
@@ -189,6 +192,7 @@ export function SecurityActions() {
               <Button
                 type="button"
                 variant="outline"
+                className="rounded-full border-[0.5px] border-[var(--border)] font-medium"
                 onClick={() => {
                   setShowDeleteForm(false);
                   setConfirmationText("");
@@ -200,6 +204,7 @@ export function SecurityActions() {
               <Button
                 type="submit"
                 variant="danger"
+                className="rounded-full font-medium"
                 loading={isDeleting}
                 disabled={confirmationText.trim() !== "EXCLUIR MINHA CONTA"}
               >

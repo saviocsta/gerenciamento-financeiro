@@ -315,6 +315,7 @@ export function CardDetailModal({
         onClose={onClose}
         ariaLabel={`Detalhes do cartão ${card.name}`}
         maxWidthClass="max-w-xl"
+        panelClassName="!bg-[var(--bg)] !border-[0.5px] !border-[var(--border)] !backdrop-blur-none"
       >
         {/* Header colorido fixo */}
         <div
@@ -326,18 +327,18 @@ export function CardDetailModal({
         >
           <div className="flex min-w-0 items-center gap-3">
             <span
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-xs font-bold"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] text-[13px] font-medium"
               style={{ backgroundColor: headerPalette.chipBg }}
             >
               {getEntityInitials(card.name)}
             </span>
             <div className="min-w-0">
-              <h2 className="truncate text-base font-bold">{card.name}</h2>
+              <h2 className="truncate text-[16px] font-medium">{card.name}</h2>
               <p
-                className="text-xs"
+                className="text-[12px] font-normal"
                 style={{ color: headerPalette.mutedTextColor }}
               >
-                Fecha dia {card.closing_day} · Vence dia {card.due_day}
+                Fecha dia {card.closing_day} · vence dia {card.due_day}
                 {card.last4 ? ` · Final ${card.last4}` : ""}
               </p>
             </div>
@@ -345,28 +346,28 @@ export function CardDetailModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 transition hover:opacity-80"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full transition hover:opacity-85"
             style={{ backgroundColor: headerPalette.chipBg }}
             aria-label="Fechar detalhes do cartão"
           >
-            <X className="h-5 w-5" />
+            <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* Corpo com rolagem interna travada (não rola o fundo) */}
-        <div className="panel-scroll-body space-y-4 p-5 pb-6 text-[var(--fg)]">
+        <div className="panel-scroll-body space-y-4 p-4 pb-6 text-[var(--fg)] sm:p-5">
           {/* Alertas de 80% / 100% */}
           {summary.effectiveAlertLevel !== "none" && (
             <div
-              className={`flex items-start gap-2 rounded-xl border px-3 py-2.5 text-xs ${
+              className={`flex items-start gap-2 rounded-[16px] border-[0.5px] px-3.5 py-2.5 text-[12px] ${
                 summary.effectiveAlertLevel === "exceeded_100"
-                  ? "border-rose-500/40 bg-rose-500/12 text-rose-700 dark:text-rose-300"
-                  : "border-amber-500/40 bg-amber-500/12 text-amber-800 dark:text-amber-300"
+                  ? "border-[var(--danger)]/40 bg-[var(--danger)]/12 text-[var(--danger)]"
+                  : "border-[var(--warning)]/40 bg-[var(--warning)]/12 text-[var(--warning)]"
               }`}
             >
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               <div>
-                <p className="font-semibold">
+                <p className="font-medium">
                   {summary.effectiveAlertLevel === "exceeded_100"
                     ? "Limite ou teto pessoal atingido (100%+)"
                     : "Atenção: uso acima de 80%"}
@@ -382,31 +383,31 @@ export function CardDetailModal({
           )}
 
           {/* Seletor de mês (definido pela data de vencimento) + Status */}
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg)]/80 px-3 py-2">
+          <div className="flex items-center justify-between gap-2 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-2 py-1.5">
             <button
               type="button"
               onClick={() => {
                 setMonthDir(-1);
                 setStatementMonth((m) => addYearMonths(m, -1));
               }}
-              className="rounded-lg p-1.5 text-[var(--fg)] hover:bg-[var(--surface-muted)]"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
               aria-label="Fatura anterior"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
             <div className="text-center">
               <div className="flex items-center justify-center gap-2">
-                <span className="text-sm font-bold text-[var(--fg)]">
+                <span className="text-[14px] font-medium text-[var(--fg)]">
                   Fatura de {formatStatementMonthPt(statementMonth)}
                 </span>
                 <span
-                  className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${badge.className}`}
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${badge.className}`}
                 >
                   {badge.label}
                 </span>
               </div>
-              <p className="text-[11px] text-[var(--fg-muted)]">
-                Fecha em {formatIsoDateBr(summary.closingDateIso)} · Vence em{" "}
+              <p className="text-[11px] font-normal text-[var(--fg-muted)]">
+                Fecha em {formatIsoDateBr(summary.closingDateIso)} · vence em{" "}
                 {formatIsoDateBr(summary.dueDateIso)}
               </p>
             </div>
@@ -416,7 +417,7 @@ export function CardDetailModal({
                 setMonthDir(1);
                 setStatementMonth((m) => addYearMonths(m, 1));
               }}
-              className="rounded-lg p-1.5 text-[var(--fg)] hover:bg-[var(--surface-muted)]"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
               aria-label="Próxima fatura"
             >
               <ChevronRight className="h-4 w-4" />
@@ -424,42 +425,42 @@ export function CardDetailModal({
           </div>
 
           {/* Barra de limite usado e disponível */}
-          <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)]/70 p-3">
-            <div className="mb-1.5 flex items-center justify-between text-[11px] text-[var(--fg-muted)] tabular-nums">
+          <div className="rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-3.5">
+            <div className="mb-1.5 flex items-center justify-between text-[12px] text-[var(--fg-muted)] tabular-nums">
               <span>
                 Usado:{" "}
-                <strong className="text-[var(--fg)]">
+                <span className="font-medium text-[var(--fg)]">
                   <MoneyValue cents={summary.usedLimitCents} />
-                </strong>{" "}
+                </span>{" "}
                 ({summary.limitUsagePct}%)
               </span>
               <span>
                 Livre:{" "}
-                <strong className="text-[var(--fg)]">
+                <span className="font-medium text-[var(--fg)]">
                   <MoneyValue cents={summary.availableLimitCents} />
-                </strong>
+                </span>
               </span>
             </div>
             <AnimatedProgressBar
               percent={progressPct}
               ariaLabel="Uso do limite total do cartão"
-              trackClassName="h-2.5"
+              trackClassName="h-1.5"
               fillClassName="bg-transparent"
               fillStyle={{
                 backgroundColor:
                   summary.limitAlertLevel === "exceeded_100"
-                    ? "#E11D48"
+                    ? "var(--danger)"
                     : summary.limitAlertLevel === "warning_80"
-                      ? "#D97706"
+                      ? "var(--warning)"
                       : card.color,
               }}
             />
             {summary.personalLimitCents !== null && (
-              <p className="mt-1.5 text-[11px] text-[var(--fg-muted)]">
+              <p className="mt-1.5 text-[12px] text-[var(--fg-muted)]">
                 Teto pessoal mensal:{" "}
-                <strong className="text-[var(--fg)]">
+                <span className="font-medium text-[var(--fg)]">
                   <MoneyValue cents={summary.personalLimitCents} />
-                </strong>{" "}
+                </span>{" "}
                 ({summary.personalLimitUsagePct}%)
               </p>
             )}
@@ -473,25 +474,25 @@ export function CardDetailModal({
           >
           {/* Métricas de fatura e limite */}
           <div className="grid grid-cols-2 gap-2.5">
-            <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)]/75 p-3">
-              <p className="text-[11px] text-[var(--fg-muted)]">
+            <div className="rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-3.5">
+              <p className="text-[12px] font-normal text-[var(--fg-muted)]">
                 Fatura de {formatStatementMonthPt(statementMonth)}
               </p>
-              <p className="mt-0.5 text-lg font-bold text-[var(--fg)] tabular-nums">
+              <p className="mt-0.5 text-[22px] font-medium text-[var(--fg)] tabular-nums">
                 <MoneyValue cents={summary.statementTotalCents} />
               </p>
               {summary.statementPaidCents > 0 && (
-                <p className="text-[11px] text-[var(--success)]">
+                <p className="text-[12px] text-[var(--success)]">
                   Pago: <MoneyValue cents={summary.statementPaidCents} />
                 </p>
               )}
             </div>
-            <div className="rounded-xl border border-[var(--border)] bg-[var(--bg)]/75 p-3">
-              <p className="text-[11px] text-[var(--fg-muted)]">
+            <div className="rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-3.5">
+              <p className="text-[12px] font-normal text-[var(--fg-muted)]">
                 Limite disponível
               </p>
               <p
-                className={`mt-0.5 text-lg font-bold tabular-nums ${
+                className={`mt-0.5 text-[22px] font-medium tabular-nums ${
                   summary.availableLimitCents < 0
                     ? "text-[var(--danger)]"
                     : "text-[var(--success)]"
@@ -499,7 +500,7 @@ export function CardDetailModal({
               >
                 <MoneyValue cents={summary.availableLimitCents} />
               </p>
-              <p className="text-[11px] text-[var(--fg-muted)]">
+              <p className="text-[12px] text-[var(--fg-muted)]">
                 de <MoneyValue cents={card.limit_cents} />
               </p>
             </div>
@@ -512,7 +513,7 @@ export function CardDetailModal({
                 <button
                   type="button"
                   onClick={openPayPanel}
-                  className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3.5 text-xs font-semibold text-[var(--accent-fg)]"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[var(--fab-bg)] px-4 text-[13px] font-medium text-[var(--fab-fg)] transition-opacity hover:brightness-110"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   Marcar como paga

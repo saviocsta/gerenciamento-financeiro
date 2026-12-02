@@ -92,7 +92,7 @@ export function ProfileForm({
         <div className="space-y-1.5">
           <label
             htmlFor="theme"
-            className="block text-sm font-medium text-[var(--fg)]"
+            className="block text-[12px] font-medium text-[var(--fg-muted)]"
           >
             Tema da interface
           </label>
@@ -100,7 +100,7 @@ export function ProfileForm({
             id="theme"
             name="theme"
             defaultValue={profile?.theme ?? "system"}
-            className="block min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/25"
+            className="block h-[46px] w-full rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-3.5 text-[14px] font-normal text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/25"
           >
             <option value="system">Automático (sistema)</option>
             <option value="light">Claro</option>
@@ -111,7 +111,7 @@ export function ProfileForm({
         <div className="space-y-1.5">
           <label
             htmlFor="accentColor"
-            className="block text-sm font-medium text-[var(--fg)]"
+            className="block text-[12px] font-medium text-[var(--fg-muted)]"
           >
             Cor de destaque
           </label>
@@ -142,27 +142,27 @@ export function ProfileForm({
               value={accentColor}
               onChange={(event) => setAccentColor(event.target.value)}
               aria-label="Código hexadecimal da cor de destaque"
-              className="min-h-9 w-24 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-mono text-[var(--fg)]"
+              className="h-[46px] w-28 rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-3 text-[12px] font-mono font-normal text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/25"
             />
           </div>
           {state?.fieldErrors?.accentColor && (
-            <p role="alert" className="text-xs font-medium text-[var(--danger)]">
+            <p role="alert" className="text-[12px] font-medium text-[var(--danger)]">
               {state.fieldErrors.accentColor}
             </p>
           )}
         </div>
       </div>
 
-      <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4">
+      <div className="space-y-3 rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] p-4">
         {reducedMotion && <input type="hidden" name="reducedMotion" value="on" />}
         {shortcutsEnabled && (
           <input type="hidden" name="keyboardShortcutsEnabled" value="on" />
         )}
 
         <div className="flex items-start justify-between gap-3">
-          <div className="text-sm">
+          <div className="text-[14px]">
             <p className="font-medium text-[var(--fg)]">Reduzir animações</p>
-            <p className="text-xs text-[var(--fg-muted)]">
+            <p className="text-[12px] font-normal text-[var(--fg-muted)]">
               Minimiza transições visuais na interface além da preferência do
               sistema operacional.
             </p>
@@ -174,12 +174,12 @@ export function ProfileForm({
           />
         </div>
 
-        <div className="flex items-start justify-between gap-3 border-t border-[var(--border)]/70 pt-3">
-          <div className="text-sm">
+        <div className="flex items-start justify-between gap-3 border-t-[0.5px] border-[var(--border)] pt-3">
+          <div className="text-[14px]">
             <p className="font-medium text-[var(--fg)]">
               Atalhos de teclado ativados
             </p>
-            <p className="text-xs text-[var(--fg-muted)]">
+            <p className="text-[12px] font-normal text-[var(--fg-muted)]">
               Permite navegar e criar lançamentos rapidamente pelo teclado.
             </p>
           </div>
@@ -196,6 +196,7 @@ export function ProfileForm({
           type="submit"
           loading={isPending}
           feedbackState={saveFeedback}
+          className="rounded-full bg-[var(--fab-bg)] px-5 font-medium text-[var(--fab-fg)] hover:opacity-95"
         >
           {saveFeedback === "success" ? "Alterações salvas" : "Salvar alterações"}
         </Button>

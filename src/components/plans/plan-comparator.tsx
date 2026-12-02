@@ -109,21 +109,21 @@ export function PlanComparator({
 
   if (plans.length < 2) {
     return (
-      <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-8 text-center">
+      <div className="rounded-[24px] border-[0.5px] border-dashed border-[var(--border)] bg-[var(--surface)] p-8 text-center">
         <Scale
           className="mx-auto h-8 w-8 text-[var(--accent)]"
           aria-hidden="true"
         />
-        <h2 className="mt-3 text-base font-bold text-[var(--fg)]">
+        <h2 className="mt-3 text-[16px] font-medium text-[var(--fg)]">
           Crie pelo menos 2 planejamentos para comparar
         </h2>
-        <p className="mt-1 text-sm text-[var(--fg-muted)]">
+        <p className="mt-1 text-[14px] font-normal text-[var(--fg-muted)]">
           Você pode criar um novo planejamento do zero ou duplicar um existente
           para simular cenários independentes lado a lado.
         </p>
         <Link
           href="/planejamentos?novo=1"
-          className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-2.5 text-sm font-semibold text-[var(--accent-fg)] shadow-sm hover:opacity-95"
+          className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--fab-bg)] px-5 py-2.5 text-[14px] font-medium text-[var(--fab-fg)] transition-opacity hover:opacity-95"
         >
           Criar planejamento
           <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -137,11 +137,11 @@ export function PlanComparator({
       {notice && <Alert variant="success">{notice}</Alert>}
 
       {/* Seletores A e B */}
-      <div className="grid items-end gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:grid-cols-[1fr_auto_1fr] sm:p-5">
+      <div className="grid items-end gap-3 rounded-[24px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-4 sm:grid-cols-[1fr_auto_1fr] sm:p-5">
         <div className="space-y-1.5">
           <label
             htmlFor="compare-plan-a"
-            className="block text-xs font-semibold uppercase tracking-wider text-[var(--fg-muted)]"
+            className="block text-[12px] font-medium uppercase tracking-wider text-[var(--fg-muted)]"
           >
             Planejamento A
           </label>
@@ -149,7 +149,7 @@ export function PlanComparator({
             id="compare-plan-a"
             value={planAId}
             onChange={(event) => handleChangeA(event.target.value)}
-            className="block min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-sm font-semibold text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/25"
+            className="block h-[46px] w-full rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-3.5 text-[14px] font-medium text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/25"
           >
             {plans.map((plan) => (
               <option key={plan.id} value={plan.id}>
@@ -165,7 +165,7 @@ export function PlanComparator({
           variant="outline"
           onClick={handleSwap}
           aria-label="Inverter planejamento A e B"
-          className="w-full sm:w-auto"
+          className="h-[46px] w-full rounded-full border-[0.5px] border-[var(--border)] font-medium sm:w-auto"
         >
           <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
           <span className="sm:hidden">Inverter</span>
@@ -174,7 +174,7 @@ export function PlanComparator({
         <div className="space-y-1.5">
           <label
             htmlFor="compare-plan-b"
-            className="block text-xs font-semibold uppercase tracking-wider text-[var(--fg-muted)]"
+            className="block text-[12px] font-medium uppercase tracking-wider text-[var(--fg-muted)]"
           >
             Planejamento B
           </label>
@@ -182,7 +182,7 @@ export function PlanComparator({
             id="compare-plan-b"
             value={planBId}
             onChange={(event) => handleChangeB(event.target.value)}
-            className="block min-h-11 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-sm font-semibold text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/25"
+            className="block h-[46px] w-full rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-3.5 text-[14px] font-medium text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/25"
           >
             {plans.map((plan) => (
               <option key={plan.id} value={plan.id}>
@@ -198,17 +198,17 @@ export function PlanComparator({
       {comparison && (
         <section
           aria-label="Resumo comparativo"
-          className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xs"
+          className="rounded-[24px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-5"
         >
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
+              <p className="text-[12px] font-medium uppercase tracking-wider text-[var(--accent)]">
                 Diferença de saldo inicial (A − B)
               </p>
-              <p className="mt-1 text-2xl font-extrabold tabular-nums text-[var(--fg)]">
+              <p className="mt-1 text-[26px] font-medium leading-tight tabular-nums text-[var(--fg)]">
                 {formatMoney(comparison.initialBalanceDiffCents, { signed: true })}
               </p>
-              <p className="mt-1 text-xs text-[var(--fg-muted)]">
+              <p className="mt-1 text-[12px] font-normal text-[var(--fg-muted)]">
                 {comparison.higherInitialBalance === "equal"
                   ? "Os dois planejamentos começam exatamente com o mesmo saldo inicial."
                   : comparison.higherInitialBalance === "A"
@@ -216,8 +216,8 @@ export function PlanComparator({
                     : `"${comparison.planB.name}" começa ${formatMoney(comparison.absoluteDiffCents)} acima de "${comparison.planA.name}".`}
               </p>
             </div>
-            <div className="rounded-xl bg-[var(--bg)] px-4 py-3 text-xs text-[var(--fg-muted)]">
-              <div className="flex items-center gap-1.5 font-semibold text-[var(--fg)]">
+            <div className="rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-4 py-3 text-[12px] font-normal text-[var(--fg-muted)]">
+              <div className="flex items-center gap-1.5 font-medium text-[var(--fg)]">
                 <Calendar className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
                 Intervalo entre datas base
               </div>
@@ -242,18 +242,18 @@ export function PlanComparator({
             return (
               <article
                 key={plan.id}
-                className="flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-xs"
+                className="flex flex-col justify-between rounded-[24px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-5"
               >
                 <div>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
+                    <span className="text-[12px] font-medium uppercase tracking-wider text-[var(--fg-muted)]">
                       {label}
                     </span>
                     <span
-                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[12px] font-medium ${
                         plan.is_archived
-                          ? "bg-[var(--surface-muted)] text-[var(--fg-muted)]"
-                          : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                          ? "bg-[var(--bg)] text-[var(--fg-muted)]"
+                          : "bg-[var(--active-surface)] text-[var(--success)]"
                       }`}
                     >
                       {plan.is_archived ? "Arquivado" : "Ativo"}
@@ -263,20 +263,20 @@ export function PlanComparator({
                   <div className="mt-3 flex items-center gap-3">
                     <PlanBadge icon={plan.icon} color={plan.color} size="lg" />
                     <div className="min-w-0">
-                      <h2 className="truncate text-lg font-bold text-[var(--fg)]">
+                      <h2 className="truncate text-[16px] font-medium text-[var(--fg)]">
                         {plan.name}
                       </h2>
-                      <p className="line-clamp-2 text-xs text-[var(--fg-muted)]">
+                      <p className="line-clamp-2 text-[12px] font-normal text-[var(--fg-muted)]">
                         {plan.description || "Sem descrição"}
                       </p>
                     </div>
                   </div>
 
-                  <dl className="mt-5 divide-y divide-[var(--border)] text-sm">
+                  <dl className="mt-5 divide-y divide-[var(--border)] text-[14px]">
                     <div className="flex items-center justify-between py-2.5">
-                      <dt className="text-[var(--fg-muted)]">Saldo inicial</dt>
+                      <dt className="font-normal text-[var(--fg-muted)]">Saldo inicial</dt>
                       <dd
-                        className={`font-bold tabular-nums ${
+                        className={`font-medium tabular-nums ${
                           plan.initial_balance_cents < 0
                             ? "text-[var(--danger)]"
                             : "text-[var(--fg)]"
@@ -286,20 +286,20 @@ export function PlanComparator({
                       </dd>
                     </div>
                     <div className="flex items-center justify-between py-2.5">
-                      <dt className="text-[var(--fg-muted)]">Data do saldo inicial</dt>
-                      <dd className="font-semibold tabular-nums text-[var(--fg)]">
+                      <dt className="font-normal text-[var(--fg-muted)]">Data do saldo inicial</dt>
+                      <dd className="font-medium tabular-nums text-[var(--fg)]">
                         {formatIsoDateBr(plan.initial_balance_date)}
                       </dd>
                     </div>
                     <div className="flex items-center justify-between py-2.5">
-                      <dt className="text-[var(--fg-muted)]">Criado em</dt>
-                      <dd className="text-xs tabular-nums text-[var(--fg-muted)]">
+                      <dt className="font-normal text-[var(--fg-muted)]">Criado em</dt>
+                      <dd className="text-[12px] font-normal tabular-nums text-[var(--fg-muted)]">
                         {formatDateTimeSaoPaulo(plan.created_at)}
                       </dd>
                     </div>
                     <div className="flex items-center justify-between py-2.5">
-                      <dt className="text-[var(--fg-muted)]">Isolamento</dt>
-                      <dd className="inline-flex items-center gap-1 text-xs font-medium text-[var(--accent)]">
+                      <dt className="font-normal text-[var(--fg-muted)]">Isolamento</dt>
+                      <dd className="inline-flex items-center gap-1 text-[12px] font-medium text-[var(--accent)]">
                         <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                         100% independente
                       </dd>
@@ -307,16 +307,16 @@ export function PlanComparator({
                   </dl>
                 </div>
 
-                <div className="mt-5 border-t border-[var(--border)] pt-4">
+                <div className="mt-5 border-t-[0.5px] border-[var(--border)] pt-4">
                   {isCurrent ? (
-                    <span className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-[var(--surface-muted)] text-xs font-semibold text-[var(--accent)]">
+                    <span className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-full bg-[var(--active-surface)] text-[12px] font-medium text-[var(--accent)]">
                       <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                       Planejamento selecionado no momento
                     </span>
                   ) : plan.is_archived ? (
                     <Link
                       href="/planejamentos"
-                      className="inline-flex min-h-10 w-full items-center justify-center rounded-xl border border-[var(--border)] text-xs font-semibold text-[var(--fg)] hover:bg-[var(--surface-muted)]"
+                      className="inline-flex min-h-10 w-full items-center justify-center rounded-full border-[0.5px] border-[var(--border)] text-[12px] font-medium text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
                     >
                       Restaurar em Planejamentos
                     </Link>
@@ -327,6 +327,7 @@ export function PlanComparator({
                       fullWidth
                       disabled={isPending}
                       onClick={() => handleActivate(plan)}
+                      className="rounded-full bg-[var(--fab-bg)] font-medium text-[var(--fab-fg)] hover:opacity-95"
                     >
                       Ativar este planejamento
                     </Button>

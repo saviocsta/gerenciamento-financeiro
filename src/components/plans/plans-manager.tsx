@@ -10,6 +10,7 @@ import {
   Pencil,
   Plus,
   Trash2,
+  X,
 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useState, useTransition } from "react";
@@ -117,24 +118,24 @@ export function PlansManager({
             {totalPlans >= 2 && (
               <Link
                 href="/planejamentos/comparar"
-              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-semibold text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
+                className="inline-flex min-h-10 items-center gap-2 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-[14px] font-medium text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
+              >
+                <Columns2 className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+                Comparar dois
+              </Link>
+            )}
+            <Button
+              type="button"
+              className="min-h-10 rounded-full bg-[var(--fab-bg)] px-4 text-xs font-medium text-[var(--fab-fg)] hover:opacity-95"
+              onClick={() => {
+                setEditingPlan(null);
+                setModalMode("create");
+              }}
             >
-              <Columns2 className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-              Comparar dois
-            </Link>
-          )}
-          <Button
-            type="button"
-            className="min-h-10 px-3.5 text-xs"
-            onClick={() => {
-              setEditingPlan(null);
-              setModalMode("create");
-            }}
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            Novo planejamento
-          </Button>
-        </div>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Novo planejamento
+            </Button>
+          </div>
         }
       />
 
@@ -163,16 +164,16 @@ export function PlansManager({
       <DirectionalSlide slideKey={tab} direction={tabDir}>
       {/* Lista / Estado vazio */}
       {visiblePlans.length === 0 ? (
-        <div className="anim-rise flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] px-6 py-12 text-center">
-          <div className="anim-float inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--surface-muted)] text-[var(--accent)]">
+        <div className="anim-rise flex flex-col items-center justify-center rounded-[24px] border-[0.5px] border-dashed border-[var(--border)] bg-[var(--surface)] px-6 py-12 text-center">
+          <div className="anim-float inline-flex h-12 w-12 items-center justify-center rounded-[20px] bg-[var(--active-surface)] text-[var(--accent)]">
             <FolderPlus className="h-6 w-6" aria-hidden="true" />
           </div>
-          <h2 className="mt-4 text-base font-bold text-[var(--fg)]">
+          <h2 className="mt-4 text-[16px] font-medium text-[var(--fg)]">
             {tab === "active"
               ? "Você ainda não tem planejamentos ativos"
               : "Nenhum planejamento arquivado"}
           </h2>
-          <p className="mt-1 max-w-md text-sm text-[var(--fg-muted)]">
+          <p className="mt-1 max-w-md text-[14px] font-normal text-[var(--fg-muted)]">
             {tab === "active"
               ? "Crie seu primeiro planejamento (por exemplo: Pessoal, Casa ou Viagem) definindo cor, ícone e saldo inicial."
               : "Quando você arquivar um planejamento antigo, ele ficará guardado aqui com segurança e poderá ser restaurado quando quiser."}
@@ -180,7 +181,7 @@ export function PlansManager({
           {tab === "active" && (
             <Button
               type="button"
-              className="mt-5"
+              className="mt-5 rounded-full bg-[var(--fab-bg)] px-5 font-medium text-[var(--fab-fg)] hover:opacity-95"
               onClick={() => {
                 setEditingPlan(null);
                 setModalMode("create");
@@ -202,9 +203,9 @@ export function PlansManager({
                 key={plan.id}
                 index={planIdx}
                 onceKey={`plan-card:${plan.id}`}
-                className={`flex flex-col justify-between rounded-2xl border bg-[var(--surface)] p-5 shadow-xs transition-colors ${
+                className={`flex flex-col justify-between rounded-[24px] border-[0.5px] bg-[var(--surface)] p-5 transition-colors ${
                   isCurrent
-                    ? "border-[var(--accent)] ring-1 ring-[var(--accent)]/30"
+                    ? "border-[var(--accent)] bg-[var(--surface)]"
                     : "border-[var(--border)]"
                 }`}
               >
@@ -218,35 +219,35 @@ export function PlansManager({
                       />
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <h2 className="truncate text-base font-bold text-[var(--fg)]">
+                          <h2 className="truncate text-[16px] font-medium text-[var(--fg)]">
                             {plan.name}
                           </h2>
                           {isCurrent && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)]/15 px-2 py-0.5 text-[11px] font-semibold text-[var(--accent)]">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--active-surface)] px-2.5 py-0.5 text-[12px] font-medium text-[var(--accent)]">
                               <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
                               Ativo
                             </span>
                           )}
                           {plan.is_archived && (
-                            <span className="inline-flex items-center rounded-full bg-[var(--surface-muted)] px-2 py-0.5 text-[11px] font-semibold text-[var(--fg-muted)]">
+                            <span className="inline-flex items-center rounded-full bg-[var(--bg)] px-2.5 py-0.5 text-[12px] font-medium text-[var(--fg-muted)]">
                               Arquivado
                             </span>
                           )}
                         </div>
-                        <p className="mt-0.5 line-clamp-2 text-xs text-[var(--fg-muted)]">
+                        <p className="mt-0.5 line-clamp-2 text-[12px] font-normal text-[var(--fg-muted)]">
                           {plan.description || "Sem descrição cadastrada"}
                         </p>
                       </div>
                     </div>
                   </div>
 
-                  <div className="mt-4 grid grid-cols-2 gap-3 rounded-xl bg-[var(--bg)] p-3.5">
+                  <div className="mt-4 grid grid-cols-2 gap-3 rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] p-3.5">
                     <div>
-                      <p className="text-[11px] font-medium text-[var(--fg-muted)]">
+                      <p className="text-[12px] font-normal text-[var(--fg-muted)]">
                         Saldo inicial
                       </p>
                       <p
-                        className={`mt-0.5 text-base font-bold tabular-nums ${
+                        className={`mt-0.5 text-[16px] font-medium tabular-nums ${
                           balancePositive
                             ? "text-[var(--fg)]"
                             : "text-[var(--danger)]"
@@ -256,24 +257,24 @@ export function PlansManager({
                       </p>
                     </div>
                     <div>
-                      <p className="text-[11px] font-medium text-[var(--fg-muted)]">
+                      <p className="text-[12px] font-normal text-[var(--fg-muted)]">
                         Data base
                       </p>
-                      <p className="mt-0.5 text-sm font-semibold tabular-nums text-[var(--fg)]">
+                      <p className="mt-0.5 text-[14px] font-medium tabular-nums text-[var(--fg)]">
                         {formatIsoDateBr(plan.initial_balance_date)}
                       </p>
                     </div>
                   </div>
                 </div>
 
-                <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-4">
+                <div className="mt-4 flex flex-wrap items-center gap-2 border-t-[0.5px] border-[var(--border)] pt-4">
                   {!plan.is_archived && !isCurrent && (
                     <Button
                       type="button"
                       variant="primary"
                       disabled={isMutating}
                       onClick={() => runAction(() => setActivePlanAction(plan.id))}
-                      className="min-h-9 px-3 py-1.5 text-xs"
+                      className="min-h-9 rounded-full bg-[var(--fab-bg)] px-3.5 py-1.5 text-xs font-medium text-[var(--fab-fg)] hover:opacity-95"
                     >
                       Usar agora
                     </Button>
@@ -287,7 +288,7 @@ export function PlansManager({
                       setEditingPlan(plan);
                       setModalMode("edit");
                     }}
-                    className="min-h-9 px-3 py-1.5 text-xs"
+                    className="min-h-9 rounded-full border-[0.5px] border-[var(--border)] px-3.5 py-1.5 text-xs font-medium"
                   >
                     <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                     Editar
@@ -298,7 +299,7 @@ export function PlansManager({
                     variant="outline"
                     disabled={isMutating}
                     onClick={() => runAction(() => duplicatePlanAction(plan.id))}
-                    className="min-h-9 px-3 py-1.5 text-xs"
+                    className="min-h-9 rounded-full border-[0.5px] border-[var(--border)] px-3.5 py-1.5 text-xs font-medium"
                   >
                     <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                     Duplicar
@@ -313,7 +314,7 @@ export function PlansManager({
                         toggleArchivePlanAction(plan.id, !plan.is_archived),
                       )
                     }
-                    className="min-h-9 px-3 py-1.5 text-xs"
+                    className="min-h-9 rounded-full px-3.5 py-1.5 text-xs font-medium"
                   >
                     {plan.is_archived ? (
                       <>
@@ -337,7 +338,7 @@ export function PlansManager({
                       setDeletingPlan(plan);
                       setDeleteConfirmName("");
                     }}
-                    className="ml-auto min-h-9 px-2.5 py-1.5 text-xs text-[var(--danger)] hover:text-[var(--danger)]"
+                    className="ml-auto min-h-9 rounded-full px-3 py-1.5 text-xs font-medium text-[var(--danger)] hover:text-[var(--danger)]"
                     aria-label={`Excluir planejamento ${plan.name}`}
                   >
                     <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -375,19 +376,30 @@ export function PlansManager({
         ariaLabelledBy="delete-plan-title"
         align="center"
         maxWidthClass="max-w-md"
-        panelClassName="border-red-300 dark:border-red-900/60"
+        panelClassName="!bg-[var(--bg)] !border-[0.5px] !border-[var(--border)] !backdrop-blur-none"
       >
         {(deletingPlan ?? lastDeletingPlan) && (() => {
           const activeDel = (deletingPlan ?? lastDeletingPlan)!;
           return (
             <>
-              <div className="shrink-0 border-b border-[var(--border)] px-6 pb-3.5 pt-5">
+              <div className="shrink-0 flex items-center justify-between gap-3 border-b-[0.5px] border-[var(--border)] px-6 pb-3.5 pt-5">
                 <h2
                   id="delete-plan-title"
-                  className="text-lg font-bold text-[var(--fg)]"
+                  className="text-[16px] font-medium text-[var(--fg)]"
                 >
                   Excluir planejamento permanentemente
                 </h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeletingPlan(null);
+                    setDeleteConfirmName("");
+                  }}
+                  aria-label="Fechar janela"
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] text-[var(--fg-muted)] transition-colors hover:text-[var(--fg)]"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
               </div>
 
               <form
@@ -395,13 +407,13 @@ export function PlansManager({
                 className="flex min-h-0 flex-1 flex-col overflow-hidden"
               >
                 <div className="panel-scroll-body space-y-4 px-6 py-4">
-                  <p className="text-sm text-[var(--fg-muted)]">
+                  <p className="text-[14px] font-normal text-[var(--fg-muted)]">
                     Esta ação apaga definitivamente{" "}
-                    <strong className="text-[var(--fg)]">
+                    <strong className="font-medium text-[var(--fg)]">
                       {activeDel.name}
                     </strong>{" "}
                     e não poderá ser desfeita. Se quiser apenas escondê-lo, use{" "}
-                    <strong>Arquivar</strong>.
+                    <strong className="font-medium text-[var(--fg)]">Arquivar</strong>.
                   </p>
 
                   <Input
@@ -415,10 +427,11 @@ export function PlansManager({
                   />
                 </div>
 
-                <div className="shrink-0 flex flex-col-reverse gap-2 border-t border-[var(--border)] px-6 py-3.5 sm:flex-row sm:justify-end">
+                <div className="shrink-0 flex items-center gap-2.5 border-t-[0.5px] border-[var(--border)] px-6 py-3.5">
                   <Button
                     type="button"
                     variant="outline"
+                    className="w-[32%] rounded-full border-[0.5px] border-[var(--border)] font-medium"
                     onClick={() => {
                       setDeletingPlan(null);
                       setDeleteConfirmName("");
@@ -429,6 +442,7 @@ export function PlansManager({
                   <Button
                     type="submit"
                     variant="danger"
+                    className="flex-1 rounded-full font-medium"
                     loading={isMutating}
                     disabled={
                       deleteConfirmName.trim() !== activeDel.name.trim()

@@ -126,11 +126,11 @@ export function DevicePreferencesCard() {
       />
 
       {/* Lembretes de contas e faturas (#14) */}
-      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
+      <div className="rounded-[24px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2">
             <Bell className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-            <h3 className="text-sm font-bold text-[var(--fg)]">
+            <h3 className="text-[15px] font-medium text-[var(--fg)]">
               Lembretes de contas e faturas
             </h3>
           </div>
@@ -141,7 +141,7 @@ export function DevicePreferencesCard() {
           />
         </div>
 
-        <p className="mt-1.5 text-xs leading-relaxed text-[var(--fg-muted)]">
+        <p className="mt-1.5 text-[12px] font-normal leading-relaxed text-[var(--fg-muted)]">
           Receba aviso antes do vencimento de contas e faturas. O lembrete é
           cancelado automaticamente ao marcar como paga.
         </p>
@@ -149,7 +149,7 @@ export function DevicePreferencesCard() {
         <CollapsibleSection open={prefs.enabled}>
           <div className="mt-4 grid grid-cols-2 gap-2.5">
             <div>
-              <label className="mb-1 block text-[11px] font-medium text-[var(--fg-muted)]">
+              <label className="mb-1 block text-[12px] font-normal text-[var(--fg-muted)]">
                 Antecedência
               </label>
               <select
@@ -159,7 +159,7 @@ export function DevicePreferencesCard() {
                     leadDays: Number(e.target.value),
                   })
                 }
-                className="h-9 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-2.5 text-xs text-[var(--fg)]"
+                className="h-[46px] w-full rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-3 text-[14px] font-normal text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/25"
               >
                 {LEAD_DAY_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -169,7 +169,7 @@ export function DevicePreferencesCard() {
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-[11px] font-medium text-[var(--fg-muted)]">
+              <label className="mb-1 block text-[12px] font-normal text-[var(--fg-muted)]">
                 Horário
               </label>
               <input
@@ -178,7 +178,7 @@ export function DevicePreferencesCard() {
                 onChange={(e) =>
                   handleUpdateReminderField({ timeHHMM: e.target.value })
                 }
-                className="h-9 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-2.5 text-xs text-[var(--fg)]"
+                className="h-[46px] w-full rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-3 text-[14px] font-normal text-[var(--fg)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/25"
               />
             </div>
           </div>
@@ -186,14 +186,14 @@ export function DevicePreferencesCard() {
       </div>
 
       {/* Biometria ao abrir o app (#11) */}
-      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
+      <div className="rounded-[24px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2">
             <Fingerprint
               className="h-4 w-4 text-[var(--accent)]"
               aria-hidden="true"
             />
-            <h3 className="text-sm font-bold text-[var(--fg)]">
+            <h3 className="text-[15px] font-medium text-[var(--fg)]">
               Biometria ao abrir o app
             </h3>
           </div>
@@ -206,7 +206,7 @@ export function DevicePreferencesCard() {
           )}
         </div>
 
-        <p className="mt-1.5 text-xs leading-relaxed text-[var(--fg-muted)]">
+        <p className="mt-1.5 text-[12px] font-normal leading-relaxed text-[var(--fg-muted)]">
           {isAndroid
             ? biometricNeedsApkUpdate
               ? "Atualize para o APK mais recente do Meu Bolso para ativar o bloqueio por digital ou bloqueio de tela."

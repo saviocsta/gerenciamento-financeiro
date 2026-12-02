@@ -61,7 +61,7 @@ function formatInlineBold(text: string) {
   return parts.map((part, idx) => {
     if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
       return (
-        <strong key={idx} className="font-bold text-[var(--fg)]">
+        <strong key={idx} className="font-medium text-[var(--fg)]">
           {part.slice(2, -2)}
         </strong>
       );
@@ -86,13 +86,13 @@ function renderMarkdownBlocks(rawText: string) {
           const rest = lines.slice(1).filter((l) => l.trim().length > 0);
           return (
             <div key={bIdx} className="space-y-1.5">
-              <p className="text-sm font-bold text-[var(--fg)]">
+              <p className="text-[15px] font-medium text-[var(--fg)]">
                 {formatInlineBold(firstLine.slice(4))}
               </p>
               {rest.map((line, lIdx) => (
                 <p
                   key={lIdx}
-                  className="text-xs leading-relaxed text-[var(--fg)]/90 sm:text-sm"
+                  className="text-[14px] leading-relaxed text-[var(--fg)]/90"
                 >
                   {formatInlineBold(line)}
                 </p>
@@ -116,10 +116,10 @@ function renderMarkdownBlocks(rawText: string) {
                 return (
                   <li
                     key={lIdx}
-                    className="flex items-start gap-2 text-xs leading-relaxed sm:text-sm"
+                    className="flex items-start gap-2 text-[14px] leading-relaxed"
                   >
                     <span
-                      className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent)]"
+                      className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent)]"
                       aria-hidden="true"
                     />
                     <span className="min-w-0 flex-1 tabular-nums">
@@ -145,10 +145,10 @@ function renderMarkdownBlocks(rawText: string) {
                 return (
                   <p
                     key={lIdx}
-                    className="flex items-start gap-2 text-xs leading-relaxed sm:text-sm"
+                    className="flex items-start gap-2 text-[14px] leading-relaxed"
                   >
                     <span
-                      className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent)]"
+                      className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent)]"
                       aria-hidden="true"
                     />
                     <span className="min-w-0 flex-1 tabular-nums">
@@ -160,7 +160,7 @@ function renderMarkdownBlocks(rawText: string) {
               return (
                 <p
                   key={lIdx}
-                  className="text-xs leading-relaxed tabular-nums sm:text-sm"
+                  className="text-[14px] leading-relaxed tabular-nums"
                 >
                   {formatInlineBold(trimmed)}
                 </p>
@@ -194,12 +194,12 @@ function FormattedChatContent({
     <div className="space-y-2.5">
       {renderMarkdownBlocks(summaryPart)}
       {detailsPart && (
-        <div className="border-t border-[var(--border)]/70 pt-2">
+        <div className="border-t-[0.5px] border-[var(--border)]/70 pt-2">
           <button
             type="button"
             aria-expanded={showDetails}
             onClick={() => setShowDetails((prev) => !prev)}
-            className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent)] hover:underline"
+            className="inline-flex items-center gap-1 text-[12px] font-medium text-[var(--accent)] hover:underline"
           >
             <span>{showDetails ? "Ocultar detalhes" : "Ver detalhes"}</span>
             <ChevronDown
@@ -210,7 +210,7 @@ function FormattedChatContent({
             />
           </button>
           <CollapsibleSection open={showDetails}>
-            <div className="mt-2.5 rounded-xl bg-[var(--surface)]/70 p-3">
+            <div className="mt-2.5 rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--bg)]/60 p-3">
               {renderMarkdownBlocks(detailsPart)}
             </div>
           </CollapsibleSection>
@@ -367,12 +367,12 @@ export function AiHub({
         title="Assistente IA"
         actions={
           <div className="flex items-center gap-1.5">
-            <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--fg-muted)]">
+            <span className="inline-flex items-center gap-1.5 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[12px] font-medium text-[var(--fg-muted)]">
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
                   activeMode === "local_deterministic"
-                    ? "bg-amber-400"
-                    : "bg-emerald-400"
+                    ? "bg-[var(--warning)]"
+                    : "bg-[var(--success)]"
                 }`}
                 aria-hidden="true"
               />
@@ -383,7 +383,7 @@ export function AiHub({
               onClick={() => setShowInfoModal(true)}
               aria-label="Informações de segurança e uso da IA"
               title="Segurança e uso da IA"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--fg-muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--fg)]"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] text-[var(--fg-muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--fg)]"
             >
               <Info className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -395,7 +395,7 @@ export function AiHub({
                 onClick={handleClearChat}
                 aria-label="Limpar conversa"
                 title="Limpar conversa"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] text-[var(--fg-muted)] transition-colors hover:border-[var(--danger)] hover:text-[var(--danger)]"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] text-[var(--fg-muted)] transition-colors hover:border-[var(--danger)] hover:text-[var(--danger)]"
               >
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -414,7 +414,7 @@ export function AiHub({
       {digest.savingsSuggestions.length > 0 && (
         <section className="space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--fg-muted)]">
+            <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--fg-muted)]">
               <Lightbulb
                 className="h-3.5 w-3.5 text-[var(--accent)]"
                 aria-hidden="true"
@@ -425,7 +425,7 @@ export function AiHub({
               <button
                 type="button"
                 onClick={() => setShowAllSuggestions((prev) => !prev)}
-                className="text-xs font-semibold text-[var(--accent)] hover:underline"
+                className="text-[12px] font-medium text-[var(--accent)] hover:underline"
               >
                 {showAllSuggestions
                   ? "Mostrar menos"
@@ -438,17 +438,17 @@ export function AiHub({
             {visibleSuggestions.map((item) => (
               <article
                 key={item.id}
-                className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3.5"
+                className="rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-4"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <h2 className="text-xs font-bold text-[var(--fg)] sm:text-sm">
+                  <h2 className="text-[14px] font-medium text-[var(--fg)]">
                     {item.title}
                   </h2>
-                  <span className="shrink-0 rounded-lg bg-[var(--accent)]/15 px-2 py-0.5 text-[11px] font-bold tabular-nums text-[var(--accent)]">
+                  <span className="shrink-0 rounded-full bg-[var(--active-surface)] px-2.5 py-0.5 text-[12px] font-medium tabular-nums text-[var(--accent)]">
                     {formatMoney(item.monthlySavingsCents, { prefix: "+" })}/mês
                   </span>
                 </div>
-                <p className="mt-1 text-xs leading-relaxed text-[var(--fg-muted)]">
+                <p className="mt-1 text-[12px] leading-relaxed text-[var(--fg-muted)]">
                   {item.rationale}
                 </p>
               </article>
@@ -460,15 +460,15 @@ export function AiHub({
       {/* CHAT EM TELA CHEIA (SEM ROLAGEM DENTRO DE ROLAGEM) */}
       <section className="flex flex-1 flex-col space-y-3">
         {messages.length === 0 && !isSending ? (
-          <div className="anim-rise rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-5 py-8 text-center">
+          <div className="anim-rise rounded-[24px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-5 py-8 text-center">
             <Sparkles
               className="anim-float mx-auto h-7 w-7 text-[var(--accent)]"
               aria-hidden="true"
             />
-            <p className="mt-2.5 text-sm font-bold text-[var(--fg)]">
+            <p className="mt-2.5 text-[16px] font-medium text-[var(--fg)]">
               Pergunte sobre &ldquo;{plan.name}&rdquo;
             </p>
-            <p className="mx-auto mt-1 max-w-sm text-xs text-[var(--fg-muted)]">
+            <p className="mx-auto mt-1 max-w-sm text-[12px] text-[var(--fg-muted)]">
               Tire dúvidas sobre saldo, previsão mês a mês ou peça para ajustar
               um limite de categoria.
             </p>
@@ -480,7 +480,7 @@ export function AiHub({
                   type="button"
                   disabled={isSending}
                   onClick={() => void sendPrompt(prompt)}
-                  className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-xs font-medium text-[var(--fg)] transition-colors hover:border-[var(--accent)]"
+                  className="rounded-full border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--fg)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--active-surface)]"
                 >
                   {prompt}
                 </button>
@@ -513,10 +513,10 @@ export function AiHub({
                   }`}
                 >
                   <div
-                    className={`max-w-[92%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+                    className={`max-w-[92%] rounded-[20px] px-4 py-3 text-[14px] leading-relaxed ${
                       msg.role === "user"
-                        ? "bg-[var(--accent)] text-[var(--accent-fg)]"
-                        : "border border-[var(--border)] bg-[var(--surface)] text-[var(--fg)]"
+                        ? "bg-[var(--fab-bg)] text-[var(--fab-fg)]"
+                        : "border-[0.5px] border-[var(--border)] bg-[var(--surface)] text-[var(--fg)]"
                     }`}
                   >
                     <FormattedChatContent
@@ -525,8 +525,8 @@ export function AiHub({
                     />
 
                     {proposed && (
-                      <div className="mt-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 text-xs">
-                        <p className="font-bold text-[var(--fg)]">
+                      <div className="mt-3 rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] p-3 text-[12px]">
+                        <p className="font-medium text-[var(--fg)]">
                           Ação proposta (requer sua confirmação):
                         </p>
                         <p className="mt-1 text-[var(--fg-muted)]">
@@ -538,6 +538,7 @@ export function AiHub({
                               type="button"
                               loading={isActionPending}
                               onClick={() => handleConfirmAction(msg.id)}
+                              className="rounded-full bg-[var(--fab-bg)] font-medium text-[var(--fab-fg)]"
                             >
                               <Check className="h-3.5 w-3.5" aria-hidden="true" />
                               Confirmar
@@ -547,6 +548,7 @@ export function AiHub({
                               variant="outline"
                               loading={isActionPending}
                               onClick={() => handleRejectAction(msg.id)}
+                              className="rounded-full border-[0.5px] border-[var(--border)] font-medium"
                             >
                               <X className="h-3.5 w-3.5" aria-hidden="true" />
                               Recusar
@@ -554,12 +556,12 @@ export function AiHub({
                           </div>
                         )}
                         {msg.action_status === "confirmed" && (
-                          <p className="mt-2 font-semibold text-[var(--success)]">
+                          <p className="mt-2 font-medium text-[var(--success)]">
                             ✓ Alteração confirmada e aplicada.
                           </p>
                         )}
                         {msg.action_status === "rejected" && (
-                          <p className="mt-2 font-semibold text-[var(--fg-muted)]">
+                          <p className="mt-2 font-medium text-[var(--fg-muted)]">
                             Proposta recusada.
                           </p>
                         )}
@@ -579,7 +581,7 @@ export function AiHub({
                 transition={{ duration: DURATION.base, ease: EASE_ENTER }}
                 className="flex items-start"
               >
-                <div className="inline-flex items-center gap-2.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-xs text-[var(--fg-muted)]">
+                <div className="inline-flex items-center gap-2.5 rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-[12px] text-[var(--fg-muted)]">
                   <Sparkles
                     className="h-3.5 w-3.5 text-[var(--accent)]"
                     aria-hidden="true"
@@ -605,7 +607,7 @@ export function AiHub({
             e.preventDefault();
             void sendPrompt(input);
           }}
-          className="sticky bottom-20 z-20 flex gap-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)]/95 p-2 shadow-lg backdrop-blur-md lg:bottom-4"
+          className="sticky bottom-20 z-20 flex items-center gap-2 rounded-[24px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-2 lg:bottom-4"
         >
           <input
             type="text"
@@ -613,13 +615,13 @@ export function AiHub({
             onChange={(e) => setInput(e.target.value)}
             placeholder="Pergunte sobre seu saldo, mês ou economia..."
             maxLength={1000}
-            className="min-h-10 flex-1 rounded-xl bg-[var(--bg)] px-3 text-sm text-[var(--fg)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/30"
+            className="h-[46px] flex-1 rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-3.5 text-[14px] text-[var(--fg)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/30"
           />
           <Button
             type="submit"
             loading={isSending}
             disabled={!input.trim()}
-            className="min-h-10 px-3.5"
+            className="h-[46px] rounded-full bg-[var(--fab-bg)] px-4 text-[var(--fab-fg)]"
             aria-label="Enviar mensagem"
           >
             <Send className="h-4 w-4" aria-hidden="true" />
@@ -633,8 +635,9 @@ export function AiHub({
         onClose={() => setShowInfoModal(false)}
         ariaLabelledBy="ai-info-title"
         maxWidthClass="max-w-md"
+        panelClassName="!bg-[var(--bg)] !border-[0.5px] !border-[var(--border)] !backdrop-blur-none"
       >
-        <div className="shrink-0 flex items-start justify-between gap-2 border-b border-[var(--border)] px-5 pb-3.5 pt-4">
+        <div className="shrink-0 flex items-center justify-between gap-2 border-b-[0.5px] border-[var(--border)] px-5 pb-3.5 pt-4">
           <div className="flex items-center gap-2">
             <ShieldAlert
               className="h-5 w-5 text-[var(--accent)]"
@@ -642,7 +645,7 @@ export function AiHub({
             />
             <h2
               id="ai-info-title"
-              className="text-base font-bold text-[var(--fg)]"
+              className="text-[16px] font-medium text-[var(--fg)]"
             >
               Transparência e segurança
             </h2>
@@ -651,25 +654,25 @@ export function AiHub({
             type="button"
             aria-label="Fechar"
             onClick={() => setShowInfoModal(false)}
-            className="rounded-lg p-1 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] text-[var(--fg-muted)] transition-colors hover:text-[var(--fg)]"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="panel-scroll-body space-y-2.5 px-5 py-4 text-xs leading-relaxed text-[var(--fg-muted)]">
+        <div className="panel-scroll-body space-y-2.5 px-5 py-4 text-[12px] leading-relaxed text-[var(--fg-muted)]">
           <p>
             Este assistente analisa apenas o planejamento{" "}
-            <strong className="text-[var(--fg)]">{plan.name}</strong>. Todos
+            <strong className="font-medium text-[var(--fg)]">{plan.name}</strong>. Todos
             os números vêm do motor financeiro determinístico em centavos.
           </p>
           <p>
             Não faz recomendações de investimentos e nunca altera seus dados
             sem a sua confirmação explícita.
           </p>
-          <div className="flex items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs">
+          <div className="flex items-center justify-between rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-[12px]">
             <span>Uso mensal</span>
-            <strong className="tabular-nums text-[var(--fg)]">
+            <strong className="font-medium tabular-nums text-[var(--fg)]">
               {usage.used}/{usage.limit}
             </strong>
           </div>
@@ -678,19 +681,19 @@ export function AiHub({
             <Link
               href="/conta#categorizacao"
               onClick={() => setShowInfoModal(false)}
-              className="font-semibold text-[var(--accent)] underline"
+              className="font-medium text-[var(--accent)] underline"
             >
               Abrir em Configurações
             </Link>
           </p>
         </div>
 
-        <div className="shrink-0 border-t border-[var(--border)] px-5 py-3.5">
+        <div className="shrink-0 border-t-[0.5px] border-[var(--border)] px-5 py-3.5">
           <Button
             type="button"
             fullWidth
             onClick={() => setShowInfoModal(false)}
-            className="text-xs"
+            className="rounded-full bg-[var(--fab-bg)] text-[13px] font-medium text-[var(--fab-fg)]"
           >
             Entendi
           </Button>

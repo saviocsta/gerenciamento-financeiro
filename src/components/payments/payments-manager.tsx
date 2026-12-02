@@ -2646,152 +2646,161 @@ export function PaymentsManager({
         onClose={() => setShowEventModal(false)}
         ariaLabelledBy="event-modal-title"
         maxWidthClass="max-w-lg"
+        panelClassName="!bg-[var(--bg)] !border-[0.5px] !border-[var(--border)] !backdrop-blur-none"
       >
-        <div className="shrink-0 border-b border-[var(--border)] px-5 pb-3.5 pt-3 sm:px-6 sm:pt-5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Sparkles
-                className="h-4 w-4 text-[var(--accent)]"
-                aria-hidden="true"
-              />
-              <h2
-                id="event-modal-title"
-                className="text-base font-bold text-[var(--fg)]"
-              >
-                Novo evento de pagamento
-              </h2>
-            </div>
-            <button
-              type="button"
-              aria-label="Fechar"
-              onClick={() => setShowEventModal(false)}
-              className="rounded-lg p-1.5 text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]"
-            >
-              <X className="h-5 w-5" aria-hidden="true" />
-            </button>
-          </div>
+        <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2.5 pt-1 sm:px-5 sm:pt-2">
+          <h2
+            id="event-modal-title"
+            className="text-[16px] font-medium text-[var(--fg)]"
+          >
+            Novo evento de pagamento
+          </h2>
+          <button
+            type="button"
+            aria-label="Fechar"
+            onClick={() => setShowEventModal(false)}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] text-[var(--fg-muted)] hover:text-[var(--fg)]"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
         </div>
 
-            <form
-              action={eventAction}
-              className="flex min-h-0 flex-1 flex-col overflow-hidden"
-            >
-              <div className="panel-scroll-body space-y-4 px-5 py-4 sm:px-6">
-                <input type="hidden" name="planId" value={planId} />
+        <form
+          action={eventAction}
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        >
+          <div className="panel-scroll-body space-y-3.5 px-4 pb-4 pt-1 sm:px-5">
+            <input type="hidden" name="planId" value={planId} />
 
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <CustomSelect
-                    id="event-type"
-                    name="eventType"
-                    label="Tipo de evento"
-                    value={eventType}
-                    onChange={(val) => {
-                      const nextType = val as PayEventRow["event_type"];
-                      setEventType(nextType);
-                      if (nextType === "vacation") {
-                        setSkipNextMonthSalary(true);
-                      }
-                    }}
-                    options={[
-                      { value: "extra", label: "Renda extra" },
-                      { value: "thirteenth", label: "13º salário" },
-                      { value: "vacation", label: "Férias" },
-                      { value: "fgts_birthday", label: "Saque-aniversário" },
-                      { value: "salary", label: "Ajuste de salário no mês" },
-                      { value: "no_salary", label: "Mês sem salário" },
-                    ]}
-                  />
+            <div className="grid grid-cols-2 gap-2.5">
+              <CustomSelect
+                id="event-type"
+                name="eventType"
+                label="Tipo de evento"
+                value={eventType}
+                align="left"
+                onChange={(val) => {
+                  const nextType = val as PayEventRow["event_type"];
+                  setEventType(nextType);
+                  if (nextType === "vacation") {
+                    setSkipNextMonthSalary(true);
+                  }
+                }}
+                options={[
+                  { value: "extra", label: "Renda extra" },
+                  { value: "thirteenth", label: "13º salário" },
+                  { value: "vacation", label: "Férias" },
+                  { value: "fgts_birthday", label: "Saque-aniversário" },
+                  { value: "salary", label: "Ajuste de salário no mês" },
+                  { value: "no_salary", label: "Mês sem salário" },
+                ]}
+              />
 
-                  <Input
-                    name="label"
-                    label="Descrição"
-                    placeholder={
-                      eventType === "vacation"
-                        ? "Ex.: Férias anuais"
-                        : "Ex.: 1ª parcela do 13º"
-                    }
-                    required
-                  />
-                </div>
+              <Input
+                name="label"
+                label="Descrição"
+                placeholder={
+                  eventType === "vacation"
+                    ? "Ex.: Férias anuais"
+                    : "Ex.: 1ª parcela do 13º"
+                }
+                required
+              />
+            </div>
 
-                {schedules.length > 0 &&
-                  (eventType === "salary" ||
-                    eventType === "no_salary" ||
-                    eventType === "vacation") && (
-                    <CustomSelect
-                      id="event-schedule-id"
-                      name="payScheduleId"
-                      label="Regra afetada (opcional)"
-                      value={eventPayScheduleId}
-                      onChange={setEventPayScheduleId}
-                      options={[
-                        { value: "", label: "Todas as regras do mês" },
-                        ...schedules.map((s) => ({
-                          value: s.id,
-                          label: s.name,
-                        })),
-                      ]}
-                    />
-                  )}
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <DatePicker
-                    name="adjustedDate"
-                    value={eventAdjustedDate}
-                    onChange={setEventAdjustedDate}
-                    label="Data do pagamento"
-                    required
-                  />
-                  {eventType !== "no_salary" && (
-                    <Input
-                      name="amount"
-                      label="Valor (R$)"
-                      inputMode="decimal"
-                      placeholder="1.200,00"
-                      required
-                    />
-                  )}
-                </div>
-
-                <CollapsibleSection open={eventType === "vacation"}>
-                  <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 text-xs">
-                    <label className="flex cursor-pointer items-start gap-2 font-semibold text-[var(--fg)]">
-                      <input
-                        type="checkbox"
-                        name="skipNextMonthSalary"
-                        checked={skipNextMonthSalary}
-                        onChange={(e) => setSkipNextMonthSalary(e.target.checked)}
-                        className="mt-0.5 h-4 w-4 rounded accent-[var(--accent)]"
-                      />
-                      <span>Não receber salário no mês seguinte (férias CLT)</span>
-                    </label>
-                  </div>
-                </CollapsibleSection>
-
-                <Input
-                  name="notes"
-                  label="Observação (opcional)"
-                  placeholder="Detalhes do recebimento"
+            {schedules.length > 0 &&
+              (eventType === "salary" ||
+                eventType === "no_salary" ||
+                eventType === "vacation") && (
+                <CustomSelect
+                  id="event-schedule-id"
+                  name="payScheduleId"
+                  label="Regra afetada (opcional)"
+                  value={eventPayScheduleId}
+                  onChange={setEventPayScheduleId}
+                  options={[
+                    { value: "", label: "Todas as regras do mês" },
+                    ...schedules.map((s) => ({
+                      value: s.id,
+                      label: s.name,
+                    })),
+                  ]}
                 />
+              )}
 
-                {eventState?.message && !eventState.ok && (
-                  <Alert variant="error">{eventState.message}</Alert>
-                )}
-              </div>
+            <div className={eventType !== "no_salary" ? "grid grid-cols-2 gap-2.5" : ""}>
+              <DatePicker
+                name="adjustedDate"
+                value={eventAdjustedDate}
+                onChange={setEventAdjustedDate}
+                label="Data do pagamento"
+                align="left"
+                required
+              />
+              {eventType !== "no_salary" && (
+                <Input
+                  name="amount"
+                  label="Valor (R$)"
+                  inputMode="decimal"
+                  placeholder="1.200,00"
+                  required
+                />
+              )}
+            </div>
 
-              <div className="shrink-0 border-t border-[var(--border)] px-5 py-3.5 sm:px-6">
-                <Button
-                  type="submit"
-                  fullWidth
-                  loading={isSavingEvent}
-                  feedbackState={eventSaveFeedback}
-                >
-                  {eventSaveFeedback === "success"
-                    ? "Evento registrado"
-                    : "Registrar evento"}
-                </Button>
+            <CollapsibleSection open={eventType === "vacation"}>
+              <div className="flex items-center justify-between gap-3 rounded-[20px] border-[0.5px] border-[var(--warning)]/35 bg-[var(--warning)]/10 px-3.5 py-3">
+                <span className="text-[13px] font-normal text-[var(--fg)]">
+                  Não receber salário no mês seguinte (férias CLT)
+                </span>
+                <input
+                  type="checkbox"
+                  name="skipNextMonthSalary"
+                  checked={skipNextMonthSalary}
+                  readOnly
+                  className="sr-only"
+                />
+                <AnimatedSwitch
+                  checked={skipNextMonthSalary}
+                  ariaLabel="Não receber salário no mês seguinte"
+                  activeColorClass="bg-[var(--fab-bg)]"
+                  onToggle={() => setSkipNextMonthSalary((prev) => !prev)}
+                />
               </div>
-            </form>
+            </CollapsibleSection>
+
+            <Input
+              name="notes"
+              label="Observação (opcional)"
+              placeholder="Detalhes do recebimento"
+            />
+
+            {eventState?.message && !eventState.ok && (
+              <Alert variant="error">{eventState.message}</Alert>
+            )}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2.5 border-t-[0.5px] border-[var(--border)] bg-[var(--bg)] px-4 py-3 sm:px-5">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setShowEventModal(false)}
+              className="h-11 w-[32%] shrink-0 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] text-[14px] font-medium text-[var(--fg)]"
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="submit"
+              loading={isSavingEvent}
+              feedbackState={eventSaveFeedback}
+              className="h-11 flex-1 rounded-full bg-[var(--fab-bg)] text-[14px] font-medium text-[var(--fab-fg)] hover:brightness-110"
+            >
+              {eventSaveFeedback === "success"
+                ? "Evento registrado"
+                : "Registrar evento"}
+            </Button>
+          </div>
+        </form>
       </MotionSheet>
     </div>
   );

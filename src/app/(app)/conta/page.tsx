@@ -43,9 +43,9 @@ export default async function ContaPage() {
 
       <section
         style={{ ["--i" as string]: 0 }}
-        className="anim-rise rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xs"
+        className="anim-rise rounded-[24px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-6"
       >
-        <h2 className="mb-5 text-base font-bold text-[var(--fg)]">
+        <h2 className="mb-5 text-[16px] font-medium text-[var(--fg)]">
           Dados do perfil e aparência
         </h2>
         <ProfileForm profile={profile} email={email} />
@@ -56,9 +56,9 @@ export default async function ContaPage() {
           <section
             id="feriados"
             style={{ ["--i" as string]: 1 }}
-            className="anim-rise rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xs"
+            className="anim-rise rounded-[24px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-6"
           >
-            <h2 className="mb-3 text-base font-bold text-[var(--fg)]">
+            <h2 className="mb-3 text-[16px] font-medium text-[var(--fg)]">
               Feriados nacionais e locais
             </h2>
             <HolidaysSettingsCard
@@ -71,9 +71,9 @@ export default async function ContaPage() {
           <section
             id="categorizacao"
             style={{ ["--i" as string]: 2 }}
-            className="anim-rise rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xs"
+            className="anim-rise rounded-[24px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-6"
           >
-            <h2 className="mb-3 text-base font-bold text-[var(--fg)]">
+            <h2 className="mb-3 text-[16px] font-medium text-[var(--fg)]">
               Categorização inteligente (IA)
             </h2>
             <AiCategorizationCard
@@ -88,18 +88,18 @@ export default async function ContaPage() {
 
       <section
         style={{ ["--i" as string]: 3 }}
-        className="anim-rise rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xs"
+        className="anim-rise rounded-[24px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-6"
       >
-        <h2 className="mb-2 text-base font-bold text-[var(--fg)]">
+        <h2 className="mb-2 text-[16px] font-medium text-[var(--fg)]">
           Personalizar atalhos de teclado e tutorial
         </h2>
-        <p className="mb-5 text-xs text-[var(--fg-muted)]">
+        <p className="mb-5 text-[12px] font-normal text-[var(--fg-muted)]">
           Defina teclas de sua preferência para navegar mais rápido. Pressione{" "}
-          <kbd className="rounded border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 font-mono text-[11px]">
+          <kbd className="rounded-full border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--fg)]">
             ?
           </kbd>{" "}
           ou{" "}
-          <kbd className="rounded border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 font-mono text-[11px]">
+          <kbd className="rounded-full border-[0.5px] border-[var(--border)] bg-[var(--bg)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--fg)]">
             Ctrl/⌘+K
           </kbd>{" "}
           em qualquer tela.
@@ -115,15 +115,15 @@ export default async function ContaPage() {
         />
       </section>
 
-      <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-xs">
-        <h2 className="mb-4 text-base font-bold text-[var(--fg)]">
+      <section className="rounded-[24px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-6">
+        <h2 className="mb-4 text-[16px] font-medium text-[var(--fg)]">
           Atualizações e novidades do aplicativo
         </h2>
         <AppUpdatesCard />
       </section>
 
       <section aria-label="Segurança e dados">
-        <h2 className="mb-4 text-base font-bold text-[var(--fg)]">
+        <h2 className="mb-4 text-[16px] font-medium text-[var(--fg)]">
           Segurança, sessões e LGPD
         </h2>
         <SecurityActions />

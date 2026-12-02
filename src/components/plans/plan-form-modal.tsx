@@ -84,18 +84,19 @@ export function PlanFormModal({
       onClose={onClose}
       ariaLabelledBy="plan-modal-title"
       maxWidthClass="max-w-lg"
+      panelClassName="!bg-[var(--bg)] !border-[0.5px] !border-[var(--border)] !backdrop-blur-none"
     >
-      <div className="shrink-0 flex items-center justify-between gap-3 border-b border-[var(--border)] px-5 pb-3.5 pt-4 sm:px-6 sm:pt-5">
+      <div className="shrink-0 flex items-center justify-between gap-3 border-b-[0.5px] border-[var(--border)] px-5 pb-3.5 pt-4 sm:px-6 sm:pt-5">
           <div>
             <h2
               id="plan-modal-title"
-              className="text-lg font-bold text-[var(--fg)]"
+              className="text-[16px] font-medium text-[var(--fg)]"
             >
               {mode === "create"
                 ? "Novo planejamento"
                 : "Editar planejamento"}
             </h2>
-            <p className="text-xs text-[var(--fg-muted)]">
+            <p className="text-[12px] font-normal text-[var(--fg-muted)]">
               Cada planejamento é 100% independente em saldo, pagamentos,
               lançamentos, metas e previsões.
             </p>
@@ -104,9 +105,9 @@ export function PlanFormModal({
             type="button"
             onClick={onClose}
             aria-label="Fechar janela"
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] text-[var(--fg-muted)] transition-colors hover:text-[var(--fg)]"
           >
-            <X className="h-5 w-5" aria-hidden="true" />
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
@@ -117,18 +118,18 @@ export function PlanFormModal({
         >
           <div className="panel-scroll-body space-y-4 px-5 py-4 sm:px-6">
             {/* Prévia em tempo real */}
-            <div className="flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-3.5">
+            <div className="flex items-center gap-3 rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-3.5">
               <PlanBadge icon={icon} color={color} size="lg" />
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-bold text-[var(--fg)]">
+                <p className="truncate text-[14px] font-medium text-[var(--fg)]">
                   {name.trim() || "Nome do planejamento"}
                 </p>
-                <p className="truncate text-xs text-[var(--fg-muted)]">
+                <p className="truncate text-[12px] font-normal text-[var(--fg-muted)]">
                   {description.trim() || "Sem descrição"}
                 </p>
-                <p className="mt-0.5 text-xs font-medium tabular-nums text-[var(--fg-muted)]">
+                <p className="mt-0.5 text-[12px] font-normal tabular-nums text-[var(--fg-muted)]">
                   Saldo inicial:{" "}
-                  <span className="text-[var(--fg)]">
+                  <span className="font-medium text-[var(--fg)]">
                     {hideValues
                       ? formatMoney(0)
                       : initialBalance.trim()
@@ -163,7 +164,7 @@ export function PlanFormModal({
             <div className="space-y-1.5">
               <label
                 htmlFor="plan-description"
-                className="block text-sm font-medium text-[var(--fg)]"
+                className="block text-[12px] font-medium text-[var(--fg-muted)]"
               >
                 Descrição (opcional)
               </label>
@@ -175,10 +176,10 @@ export function PlanFormModal({
                 value={description}
                 onChange={(event) => setDescription(event.target.value)}
                 placeholder="Para que serve este planejamento?"
-                className="block w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--fg)] placeholder:text-[var(--fg-muted)]/70 focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/25"
+                className="block w-full rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-[14px] font-normal text-[var(--fg)] placeholder:text-[var(--fg-muted)]/70 focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/25"
               />
               {state?.fieldErrors?.description && (
-                <p role="alert" className="text-xs font-medium text-[var(--danger)]">
+                <p role="alert" className="text-[12px] font-medium text-[var(--danger)]">
                   {state.fieldErrors.description}
                 </p>
               )}
@@ -207,7 +208,7 @@ export function PlanFormModal({
             </div>
 
             <div className="space-y-2">
-              <span className="block text-sm font-medium text-[var(--fg)]">
+              <span className="block text-[12px] font-medium text-[var(--fg-muted)]">
                 Cor do planejamento
               </span>
               <div className="flex flex-wrap items-center gap-2">
@@ -232,7 +233,7 @@ export function PlanFormModal({
             </div>
 
             <div className="space-y-2">
-              <span className="block text-sm font-medium text-[var(--fg)]">
+              <span className="block text-[12px] font-medium text-[var(--fg-muted)]">
                 Ícone
               </span>
               <div className="grid grid-cols-4 gap-2 sm:grid-cols-6">
@@ -245,9 +246,9 @@ export function PlanFormModal({
                       aria-label={`Ícone ${option.label}`}
                       aria-pressed={selected}
                       onClick={() => setIcon(option.id)}
-                      className={`flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border p-2 text-[11px] font-medium transition-colors ${
+                      className={`flex min-h-12 flex-col items-center justify-center gap-1 rounded-[16px] border-[0.5px] p-2 text-[11px] font-medium transition-colors ${
                         selected
-                          ? "border-[var(--accent)] bg-[var(--surface-muted)] text-[var(--fg)]"
+                          ? "border-[var(--accent)] bg-[var(--active-surface)] text-[var(--fg)]"
                           : "border-[var(--border)] bg-[var(--surface)] text-[var(--fg-muted)] hover:bg-[var(--surface-muted)]/60"
                       }`}
                     >
@@ -260,11 +261,20 @@ export function PlanFormModal({
             </div>
           </div>
 
-          <div className="shrink-0 flex flex-col-reverse gap-2 border-t border-[var(--border)] px-5 py-3.5 sm:flex-row sm:justify-end sm:px-6">
-            <Button type="button" variant="outline" onClick={onClose}>
+          <div className="shrink-0 flex items-center gap-2.5 border-t-[0.5px] border-[var(--border)] px-5 py-3.5 sm:px-6">
+            <Button
+              type="button"
+              variant="outline"
+              className="w-[32%] rounded-full border-[0.5px] border-[var(--border)] font-medium"
+              onClick={onClose}
+            >
               Cancelar
             </Button>
-            <Button type="submit" loading={isPending}>
+            <Button
+              type="submit"
+              loading={isPending}
+              className="flex-1 rounded-full bg-[var(--fab-bg)] font-medium text-[var(--fab-fg)] hover:opacity-95"
+            >
               {mode === "create" ? "Criar planejamento" : "Salvar alterações"}
             </Button>
           </div>
