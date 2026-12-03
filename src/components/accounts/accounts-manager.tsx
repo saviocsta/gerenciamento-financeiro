@@ -305,6 +305,9 @@ export function AccountsManager({
                     </div>
                   </div>
                   <div className="shrink-0 text-right tabular-nums">
+                    <span className="block text-[10px] font-normal uppercase tracking-wider text-[var(--fg-muted)]">
+                      Saldo atual
+                    </span>
                     <p
                       className={`text-[16px] font-medium ${
                         summary.currentBalanceCents < 0
@@ -317,11 +320,19 @@ export function AccountsManager({
                       />
                     </p>
                     {summary.pendingNetCents !== 0 && (
-                      <p className="text-[12px] font-normal text-[var(--fg-muted)]">
+                      <p className="mt-0.5 text-[12px] font-normal text-[var(--fg-muted)]">
                         Previsto:{" "}
-                        <MoneyValue
-                          cents={summary.projectedBalanceCents}
-                        />
+                        <span
+                          className={`font-medium ${
+                            summary.projectedBalanceCents < 0
+                              ? "text-[var(--danger)]"
+                              : "text-[var(--success)]"
+                          }`}
+                        >
+                          <MoneyValue
+                            cents={summary.projectedBalanceCents}
+                          />
+                        </span>
                       </p>
                     )}
                   </div>

@@ -8,6 +8,7 @@ import {
   computeBalanceAdjustment,
 } from "@/lib/finance/accounts";
 import {
+  CARD_CREDIT_TAG,
   computeStatementMonth,
   formatStatementMonthPt,
   getStatementDates,
@@ -16,7 +17,8 @@ import {
   MANUAL_STATEMENT_TAG,
   resolveTransactionStatementMonth,
 } from "@/lib/finance/credit-cards";
-import { formatCentsToBrl } from "@/lib/finance/money";
+import { todayIsoInSaoPaulo } from "@/lib/finance/dates";
+import { formatCentsToBrl, parseBrlToCents } from "@/lib/finance/money";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
   accountSchema,
@@ -30,7 +32,8 @@ function revalidatePhase2Routes() {
   revalidatePath("/inicio");
   revalidatePath("/categorias");
   revalidatePath("/lancamentos");
-  revalidatePath("/planejamento");
+  revalidatePath("/pagamentos");
+  revalidatePath("/planejar");
   revalidatePath("/relatorios");
 }
 
@@ -645,6 +648,79 @@ export async function saveManualCardStatementAction(
   return {
     ok: true,
     message: `Fatura de ${monthLabel} (${card.name}) registrada com vencimento em ${dueDateIso.split("-").reverse().join("/")}.`,
+  };
+}
+
+/**
+ * Registra um estorno, reembolso ou cashback direto na fatura de um cartão.
+ * Abate o valor da fatura selecionada e libera limite sem virar renda extra na conta bancária.
+ */
+export async function saveCardCreditAction(
+  _prevState: ActionResult | null,
+  formData: FormData,
+): Promise<ActionResult> {
+  const planId = String(formData.get("planId") ?? "").trim();
+  const cardId = String(formData.get("cardId") ?? "").trim();
+  const statementMonth = String(formData.get("statementMonth") ?? "").trim();
+  const rawDesc = String(formData.get("description") ?? "").trim();
+  const rawAmount = String(formData.get("amount") ?? "").trim();
+
+  if (!planId || !cardId || !/^\d{4}-\d{2}$/.test(statementMonth)) {
+    return { ok: false, message: "Dados da fatura inválidos." };
+  }
+
+  let amountCents = 0;
+  try {
+    amountCents = parseBrlToCents(rawAmount);
+  } catch {
+    amountCents = 0;
+  }
+  if (amountCents <= 0) {
+    return { ok: false, message: "Informe um valor maior que zero." };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { ok: false, message: "Sessão expirada." };
+
+  const { data: card } = await supabase
+    .from("credit_cards")
+    .select("id, name")
+    .eq("id", cardId)
+    .eq("plan_id", planId)
+    .eq("user_id", user.id)
+    .single();
+
+  if (!card) return { ok: false, message: "Cartão não encontrado." };
+
+  const description = (rawDesc || "Estorno na fatura").slice(0, 140);
+  const { error } = await supabase.from("transactions").insert({
+    user_id: user.id,
+    plan_id: planId,
+    credit_card_id: card.id,
+    account_id: null,
+    payment_method: "credit",
+    statement_month: statementMonth,
+    type: "income",
+    description,
+    amount_cents: amountCents,
+    date: todayIsoInSaoPaulo(),
+    status: "paid",
+    is_mandatory: false,
+    notes: CARD_CREDIT_TAG,
+  });
+
+  if (error) {
+    return { ok: false, message: "Não foi possível registrar o estorno." };
+  }
+
+  revalidatePhase2Routes();
+  const monthLabel = formatStatementMonthPt(statementMonth);
+  return {
+    ok: true,
+    message: `Crédito de ${formatCentsToBrl(amountCents)} aplicado na fatura de ${monthLabel} (${card.name}).`,
   };
 }
 

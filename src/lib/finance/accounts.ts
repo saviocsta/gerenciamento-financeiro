@@ -10,7 +10,7 @@
  *   mas são neutras nos totais globais de entradas e saídas do planejamento.
  */
 
-import { isIncludedInManualStatementTx } from "./credit-cards";
+import { isCardCreditTx, isIncludedInManualStatementTx } from "./credit-cards";
 import { assertSafeCents, type Cents } from "./money";
 
 export type PaymentMethod =
@@ -113,7 +113,8 @@ export function isNeutralForBudgetTotals(tx: {
   return (
     Boolean(tx.transferGroupId ?? tx.transfer_group_id) ||
     Boolean(tx.statementPaymentId ?? tx.statement_payment_id) ||
-    isIncludedInManualStatementTx(tx)
+    isIncludedInManualStatementTx(tx) ||
+    isCardCreditTx(tx)
   );
 }
 

@@ -27,6 +27,7 @@ export const MANUAL_STATEMENT_TAG = "[fatura-manual]";
 export const SUBSCRIPTION_TAG = "[assinatura]";
 export const INCLUDED_IN_STATEMENT_TAG = "[incluida-na-fatura]";
 export const PIX_CREDIT_TAG = "[pix-no-credito]";
+export const CARD_CREDIT_TAG = "[estorno-cartao]";
 
 /**
  * Regra do dia exato do fechamento do cartão:
@@ -96,6 +97,10 @@ export function isPixCreditTx(tx: { notes?: string | null }): boolean {
   return Boolean(tx.notes && tx.notes.includes(PIX_CREDIT_TAG));
 }
 
+export function isCardCreditTx(tx: { notes?: string | null }): boolean {
+  return Boolean(tx.notes && tx.notes.includes(CARD_CREDIT_TAG));
+}
+
 export function stripCardMetaTags(notes: string | null | undefined): string {
   if (!notes) return "";
   return notes
@@ -103,6 +108,7 @@ export function stripCardMetaTags(notes: string | null | undefined): string {
     .replaceAll(SUBSCRIPTION_TAG, "")
     .replaceAll(INCLUDED_IN_STATEMENT_TAG, "")
     .replaceAll(PIX_CREDIT_TAG, "")
+    .replaceAll(CARD_CREDIT_TAG, "")
     .replace(/\s{2,}/g, " ")
     .trim();
 }
@@ -451,7 +457,9 @@ export function computeCardStatementSummary(
 
   // Agrupa pendências por competência da fatura para calcular limite ocupado com exatidão
   const pendingByMonth = new Map<string, Cents>();
+  const creditByMonth = new Map<string, Cents>();
   let statementTotalCents = 0;
+  let statementCreditsCents = 0;
   let statementTxPaidCents = 0;
   let subscriptionForecastInMonthCents = 0;
   let totalFutureSubscriptionsCents = 0;
@@ -459,9 +467,27 @@ export function computeCardStatementSummary(
   let transactionCount = 0;
 
   for (const tx of transactions) {
-    if (tx.creditCardId !== card.id || tx.type !== "expense") continue;
+    if (tx.creditCardId !== card.id) continue;
     // Nunca contar o próprio lançamento de pagamento da fatura como compra no cartão
     if (tx.statementPaymentId) continue;
+
+    // Estorno / crédito / cashback na fatura do cartão: abate o total da fatura e libera limite
+    if (isCardCreditTx(tx)) {
+      const txStatement = resolveTransactionStatementMonth(tx, card);
+      creditByMonth.set(
+        txStatement,
+        assertSafeCents((creditByMonth.get(txStatement) ?? 0) + tx.amountCents),
+      );
+      if (txStatement === statementMonth) {
+        transactionCount += 1;
+        statementCreditsCents = assertSafeCents(
+          statementCreditsCents + tx.amountCents,
+        );
+      }
+      continue;
+    }
+
+    if (tx.type !== "expense") continue;
 
     const txStatement = resolveTransactionStatementMonth(tx, card);
     const isManual = isManualCardStatementTx(tx);
@@ -513,13 +539,22 @@ export function computeCardStatementSummary(
     }
   }
 
+  // Abate estornos/créditos da fatura selecionada (sem ficar negativo)
+  statementTotalCents = assertSafeCents(
+    Math.max(0, statementTotalCents - statementCreditsCents),
+  );
+
   // Limite ocupado hoje = compras + parcelas + faturas manuais pendentes + assinaturas já cobradas,
-  // abatendo pagamentos parciais/totais registrados na tabela credit_card_statements
+  // abatendo estornos/créditos e pagamentos parciais/totais registrados na tabela credit_card_statements
   let usedLimitCents = 0;
   for (const [ym, monthPendingCents] of pendingByMonth.entries()) {
     const rec = statementRecordByMonth.get(ym);
     const recPaid = rec ? Math.max(0, rec.paidAmountCents) : 0;
-    const remainingForMonth = Math.max(0, monthPendingCents - recPaid);
+    const monthCredits = creditByMonth.get(ym) ?? 0;
+    const remainingForMonth = Math.max(
+      0,
+      monthPendingCents - monthCredits - recPaid,
+    );
     usedLimitCents = assertSafeCents(usedLimitCents + remainingForMonth);
   }
 

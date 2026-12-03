@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   Banknote,
+  CalendarDays,
   Check,
   CheckCircle2,
   CheckSquare,
@@ -26,6 +27,7 @@ import {
   Star,
   Trash2,
   Undo2,
+  Wand2,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -38,6 +40,9 @@ import {
   useTransition,
 } from "react";
 import { CardsCarousel } from "@/components/cards/cards-carousel";
+import { FinancialCalendar } from "@/components/transactions/financial-calendar";
+import { QuickEntrySheet } from "@/components/transactions/quick-entry-sheet";
+import type { ParsedQuickEntry } from "@/lib/finance/quick-entry-parser";
 import { useAppReducedMotion } from "@/components/motion/motion-provider";
 import {
   AnimatedCheckIcon,
@@ -214,6 +219,7 @@ export function TransactionsManager({
   const [editingTx, setEditingTx] = useState<TransactionRow | null>(null);
   const [repeatingTx, setRepeatingTx] = useState<TransactionRow | null>(null);
   const [modalDescDraft, setModalDescDraft] = useState("");
+  const [modalAmountDraft, setModalAmountDraft] = useState("");
   const [modalCategoryId, setModalCategoryId] = useState("");
   const [editSeriesScope, setEditSeriesScope] = useState<
     "single" | "this_and_following" | "all"
@@ -244,6 +250,8 @@ export function TransactionsManager({
   const [modalNotes, setModalNotes] = useState("");
   const [showNotesField, setShowNotesField] = useState(false);
   const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
+  const [displayMode, setDisplayMode] = useState<"list" | "calendar">("list");
+  const [showQuickEntry, setShowQuickEntry] = useState(false);
   const [showFiltersSheet, setShowFiltersSheet] = useState(false);
   const [showIncomeSheet, setShowIncomeSheet] = useState(false);
   const [includePreviousBalance, setIncludePreviousBalance] = useState(true);
@@ -420,16 +428,21 @@ export function TransactionsManager({
     });
   }, [showModal, editingTx, modalCategoryId, modalDescDraft, txType, transactions, categories]);
 
-  function openNewTransactionModal() {
+  function openNewTransactionModal(presetDate?: string) {
     setEditingTx(null);
     setRepeatingTx(null);
     setTxType("expense");
     setModalDescDraft("");
+    setModalAmountDraft("");
     setModalCategoryId("");
     setModalPaymentMethod("pix");
     setModalCreditCardId("");
     setModalAccountId("");
-    setModalDate(todayIso);
+    setModalDate(
+      presetDate && /^\d{4}-\d{2}-\d{2}$/.test(presetDate)
+        ? presetDate
+        : todayIso,
+    );
     setModalIsCardSub(false);
     setModalBillingDay("");
     setModalIncludedInManual(false);
@@ -442,6 +455,41 @@ export function TransactionsManager({
     setShowModal(true);
   }
 
+  function applyQuickEntryToModal(entry: ParsedQuickEntry) {
+    setEditingTx(null);
+    setRepeatingTx(null);
+    setTxType(entry.type);
+    setModalDescDraft(entry.description);
+    setModalAmountDraft(
+      entry.amountCents ? centsToInput(entry.amountCents) : "",
+    );
+    setModalCategoryId(entry.categoryId ?? "");
+    setModalPaymentMethod(entry.paymentMethod);
+    setModalCreditCardId(entry.creditCardId ?? "");
+    setModalAccountId(entry.accountId ?? "");
+    setModalDate(entry.date);
+    setModalIsCardSub(entry.isSubscription);
+    setModalBillingDay(
+      entry.isSubscription && entry.subscriptionBillingDay
+        ? String(entry.subscriptionBillingDay)
+        : "",
+    );
+    setModalIncludedInManual(false);
+    setEditSeriesScope("single");
+    setIsCltPayrollLoan(false);
+    setIsRecurring(
+      !entry.isSubscription &&
+        Boolean(entry.installmentsCount && entry.installmentsCount >= 2),
+    );
+    if (entry.installmentsCount && entry.installmentsCount >= 2) {
+      setRecurrenceOccurrencesInput(String(entry.installmentsCount));
+    }
+    setModalIsMandatory(false);
+    setModalNotes(entry.notes);
+    setShowNotesField(Boolean(entry.notes));
+    setShowModal(true);
+  }
+
   function openEditTransactionModal(tx: TransactionRow) {
     const pm = resolveInitialPaymentMethod(tx);
     const usesCard = tx.type === "expense" && isCreditCardPaymentMethod(pm);
@@ -451,6 +499,7 @@ export function TransactionsManager({
     setRepeatingTx(null);
     setTxType(tx.type);
     setModalDescDraft(tx.description);
+    setModalAmountDraft(centsToInput(tx.amount_cents));
     setModalCategoryId(tx.category_id ?? "");
     setModalPaymentMethod(pm);
     setModalCreditCardId(usesCard ? (tx.credit_card_id ?? "") : "");
@@ -477,6 +526,7 @@ export function TransactionsManager({
     setRepeatingTx(tx);
     setTxType(tx.type);
     setModalDescDraft(tx.description);
+    setModalAmountDraft(centsToInput(tx.amount_cents));
     setModalCategoryId(tx.category_id ?? "");
     setModalPaymentMethod(pm);
     setModalCreditCardId(usesCard ? (tx.credit_card_id ?? "") : "");
@@ -800,12 +850,9 @@ export function TransactionsManager({
     };
   }, [filteredTransactions, automaticIncomeEvents]);
 
-  // Saldo acumulado vindo do mês anterior (usado quando o usuário ativa a opção "+ Somar mês anterior")
-  const previousMonthCarryCents = useMemo(() => {
-    if (!includePreviousBalance || !monthFilter || !/^\d{4}-\d{2}$/.test(monthFilter)) {
-      return 0;
-    }
-    const { budgetTransactions } = buildBudgetTransactionsWithCardStatements({
+  // Faturas consolidadas e lançamentos orçamentários compartilhados entre o saldo acumulado e o calendário
+  const budgetCardsData = useMemo(() => {
+    return buildBudgetTransactionsWithCardStatements({
       cards: creditCards.map((c) => ({
         id: c.id,
         name: c.name,
@@ -842,8 +889,19 @@ export function TransactionsManager({
       })),
       referenceDateIso: todayIso,
     });
+  }, [creditCards, transactions, creditCardStatements, todayIso]);
+
+  // Saldo acumulado vindo do mês anterior (usado quando o usuário ativa a opção "+ Somar mês anterior" e no calendário)
+  const previousMonthCarryCents = useMemo(() => {
+    const targetYm =
+      monthFilter && /^\d{4}-\d{2}$/.test(monthFilter)
+        ? monthFilter
+        : todayIso.slice(0, 7);
+    if (!includePreviousBalance && displayMode !== "calendar") {
+      return 0;
+    }
     return calculatePreviousMonthsCarryoverCents({
-      targetMonth: monthFilter,
+      targetMonth: targetYm,
       todayIso,
       initialBalanceCents,
       initialBalanceDate: initialBalanceDate ?? `${todayIso.slice(0, 7)}-01`,
@@ -860,7 +918,7 @@ export function TransactionsManager({
         status: e.status,
         notes: e.notes,
       })),
-      transactions: budgetTransactions,
+      transactions: budgetCardsData.budgetTransactions,
       customHolidays: holidays.map((h) => ({
         date: h.date,
         name: h.name,
@@ -870,15 +928,14 @@ export function TransactionsManager({
     });
   }, [
     includePreviousBalance,
+    displayMode,
     monthFilter,
     initialBalanceCents,
     initialBalanceDate,
     todayIso,
     paySchedules,
     payEvents,
-    creditCards,
-    creditCardStatements,
-    transactions,
+    budgetCardsData.budgetTransactions,
     holidays,
   ]);
 
@@ -1344,8 +1401,8 @@ export function TransactionsManager({
                 </button>
               </div>
 
-              {/* Busca e filtro lado a lado */}
-              <div className="flex flex-1 items-center gap-2 lg:max-w-md">
+              {/* Busca, Lançamento rápido e Filtro lado a lado */}
+              <div className="flex flex-1 items-center gap-2 lg:max-w-lg">
                 <div className="relative flex-1">
                   <Search
                     className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-[var(--fg-muted)]"
@@ -1364,10 +1421,20 @@ export function TransactionsManager({
 
                 <button
                   type="button"
+                  onClick={() => setShowQuickEntry(true)}
+                  title="Lançar por frase ou print de comprovante"
+                  className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border-[0.5px] border-[var(--accent)]/40 bg-[var(--active-surface)] px-3.5 text-[13px] font-medium text-[var(--accent)] transition-opacity hover:brightness-110"
+                >
+                  <Wand2 className="h-4 w-4" aria-hidden="true" />
+                  <span className="hidden sm:inline">Rápido</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => setShowFiltersSheet(true)}
                   aria-haspopup="dialog"
                   aria-expanded={showFiltersSheet}
-                  className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border-[0.5px] px-4 text-[14px] font-medium transition-colors ${
+                  className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border-[0.5px] px-3.5 text-[13px] font-medium transition-colors ${
                     activeFiltersCount > 0
                       ? "border-[var(--accent)]/40 bg-[var(--active-surface)] text-[var(--accent)]"
                       : "border-[var(--border)] bg-[var(--surface)] text-[var(--fg)] hover:border-[var(--border-strong)]"
@@ -1632,8 +1699,79 @@ export function TransactionsManager({
             </div>
           )}
 
-          {/* LISTA DE LANÇAMENTOS (ACORDEÃO EXPANSÍVEL + LONG-PRESS + GESTOS) */}
-          {filteredTransactions.length === 0 ? (
+          {/* ALTERNADOR DE VISUALIZAÇÃO: LISTA | CALENDÁRIO */}
+          <div className="flex items-center justify-between gap-2">
+            <div
+              role="tablist"
+              aria-label="Modo de visualização"
+              className="inline-grid grid-cols-2 items-center gap-1 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-1"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={displayMode === "list"}
+                onClick={() => setDisplayMode("list")}
+                className={`inline-flex min-h-8 items-center justify-center gap-1.5 rounded-full px-3.5 text-[12px] font-medium transition-colors ${
+                  displayMode === "list"
+                    ? "bg-[var(--segment-active)] text-[#E8ECF4]"
+                    : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                }`}
+              >
+                <ListChecks className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Lista</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={displayMode === "calendar"}
+                onClick={() => {
+                  if (!monthFilter || !/^\d{4}-\d{2}$/.test(monthFilter)) {
+                    changeMonth(todayIso.slice(0, 7), 0);
+                  }
+                  setDisplayMode("calendar");
+                }}
+                className={`inline-flex min-h-8 items-center justify-center gap-1.5 rounded-full px-3.5 text-[12px] font-medium transition-colors ${
+                  displayMode === "calendar"
+                    ? "bg-[var(--segment-active)] text-[#E8ECF4]"
+                    : "text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                }`}
+              >
+                <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Calendário</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowQuickEntry(true)}
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium text-[var(--accent)] hover:underline sm:hidden"
+            >
+              <Wand2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Lançar por frase / print</span>
+            </button>
+          </div>
+
+          {/* CALENDÁRIO FINANCEIRO OU LISTA DE LANÇAMENTOS */}
+          {displayMode === "calendar" ? (
+            <FinancialCalendar
+              month={
+                monthFilter && /^\d{4}-\d{2}$/.test(monthFilter)
+                  ? monthFilter
+                  : todayIso.slice(0, 7)
+              }
+              todayIso={todayIso}
+              openingBalanceCents={previousMonthCarryCents}
+              transactions={filteredTransactions}
+              automaticIncomeEvents={automaticIncomeEvents}
+              statementBills={budgetCardsData.statementBills}
+              categories={categories}
+              creditCards={creditCards}
+              onEditTransaction={openEditTransactionModal}
+              onNewTransactionForDate={(dateIso) =>
+                openNewTransactionModal(dateIso)
+              }
+            />
+          ) : filteredTransactions.length === 0 ? (
             <EmptyState
               icon={ListChecks}
               title="Nenhum lançamento encontrado"
@@ -1641,7 +1779,7 @@ export function TransactionsManager({
               action={
                 <Button
                   type="button"
-                  onClick={openNewTransactionModal}
+                  onClick={() => openNewTransactionModal()}
                   className="text-xs"
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />
@@ -2961,16 +3099,10 @@ export function TransactionsManager({
                 </span>
                 <input
                   id="tx-amount-input"
-                  key={`tx-amt-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
                   name="amount"
                   inputMode="decimal"
-                  defaultValue={
-                    editingTx
-                      ? centsToInput(editingTx.amount_cents)
-                      : repeatingTx
-                        ? centsToInput(repeatingTx.amount_cents)
-                        : ""
-                  }
+                  value={modalAmountDraft}
+                  onChange={(e) => setModalAmountDraft(e.target.value)}
                   placeholder="0,00"
                   required
                   className={`w-44 bg-transparent text-center text-[36px] font-medium leading-none tracking-tight tabular-nums placeholder:text-[var(--fg-muted)]/40 focus:outline-none sm:w-52 ${
@@ -3699,6 +3831,26 @@ export function TransactionsManager({
           </>
         )}
       </MotionSheet>
+
+      {/* MODAL LANÇAMENTO RÁPIDO POR FRASE OU COMPROVANTE */}
+      <QuickEntrySheet
+        open={showQuickEntry}
+        onClose={() => setShowQuickEntry(false)}
+        planId={planId}
+        todayIso={todayIso}
+        categories={categories}
+        creditCards={creditCards}
+        accounts={accounts}
+        transactions={transactions}
+        onApplyToFullModal={applyQuickEntryToModal}
+        onSavedSuccess={(msg) =>
+          setFeedback({
+            variant: "success",
+            text: msg,
+            canUndoToast: true,
+          })
+        }
+      />
     </div>
   );
 }

@@ -10,11 +10,13 @@ import {
   ChevronRight,
   FilePlus2,
   Link2,
+  RotateCcw,
   X,
 } from "lucide-react";
 import {
   linkLegacyTransactionsToCardAction,
   payCardStatementAction,
+  saveCardCreditAction,
   saveManualCardStatementAction,
 } from "@/app/actions/accounts";
 import type { ActionResult } from "@/app/actions/auth";
@@ -35,6 +37,7 @@ import {
   computeCardStatementSummary,
   formatStatementMonthPt,
   getStatementDates,
+  isCardCreditTx,
   isCardSubscriptionTx,
   isIncludedInManualStatementTx,
   isManualCardStatementTx,
@@ -108,7 +111,7 @@ export function CardDetailModal({
   const [statementMonth, setStatementMonth] = useState(initialStatementMonth);
   const [monthDir, setMonthDir] = useState<1 | -1 | 0>(0);
   const [activeTool, setActiveTool] = useState<
-    "none" | "pay" | "manual" | "simulate" | "link"
+    "none" | "pay" | "manual" | "credit" | "simulate" | "link"
   >("none");
   const [feedback, setFeedback] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -179,11 +182,11 @@ export function CardDetailModal({
     const futureSubs: TransactionRow[] = [];
 
     for (const tx of transactions) {
-      if (
-        tx.credit_card_id !== card.id ||
-        tx.type !== "expense" ||
-        tx.statement_payment_id
-      ) {
+      if (tx.credit_card_id !== card.id || tx.statement_payment_id) {
+        continue;
+      }
+      const isCredit = isCardCreditTx({ notes: tx.notes });
+      if (!isCredit && tx.type !== "expense") {
         continue;
       }
       const ym = resolveTransactionStatementMonth(
@@ -191,6 +194,11 @@ export function CardDetailModal({
         { closingDay: card.closing_day, dueDay: card.due_day },
       );
       if (ym !== statementMonth) continue;
+
+      if (isCredit) {
+        items.push(tx);
+        continue;
+      }
 
       const isSub = isCardSubscriptionTx({ notes: tx.notes });
       if (isSub && tx.status === "pending" && tx.date > todayIso) {
@@ -268,6 +276,18 @@ export function CardDetailModal({
       setStatementMonth(manualMonth);
       setActiveTool("none");
       setFeedback(res.message ?? "Fatura registrada.");
+    }
+    return res;
+  }, null);
+
+  const [creditState, creditFormAction, creditPending] = useActionState<
+    ActionResult | null,
+    FormData
+  >(async (prev, fd) => {
+    const res = await saveCardCreditAction(prev, fd);
+    if (res.ok) {
+      setActiveTool("none");
+      setFeedback(res.message ?? "Estorno aplicado na fatura.");
     }
     return res;
   }, null);
@@ -533,6 +553,16 @@ export function CardDetailModal({
             <button
               type="button"
               onClick={() =>
+                setActiveTool(activeTool === "credit" ? "none" : "credit")
+              }
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-xs font-semibold text-[var(--fg)] hover:bg-[var(--surface-muted)]"
+            >
+              <RotateCcw className="h-3.5 w-3.5 text-[var(--success)]" />
+              Estorno / Crédito
+            </button>
+            <button
+              type="button"
+              onClick={() =>
                 setActiveTool(activeTool === "simulate" ? "none" : "simulate")
               }
               className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-xs font-semibold text-[var(--fg)] hover:bg-[var(--surface-muted)]"
@@ -766,6 +796,76 @@ export function CardDetailModal({
             </form>
           </CollapsibleSection>
 
+          {/* Painel Estorno / Crédito na Fatura */}
+          <CollapsibleSection open={activeTool === "credit"}>
+            <form
+              action={creditFormAction}
+              className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5"
+            >
+              <input type="hidden" name="planId" value={planId} />
+              <input type="hidden" name="cardId" value={card.id} />
+              <input type="hidden" name="statementMonth" value={statementMonth} />
+              <div>
+                <p className="text-xs font-bold text-[var(--fg)]">
+                  Estorno ou crédito na fatura de{" "}
+                  {formatStatementMonthPt(statementMonth)}
+                </p>
+                <p className="mt-0.5 text-[11px] text-[var(--fg-muted)]">
+                  Abate o valor desta fatura e libera seu limite sem duplicar como renda na conta bancária.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[var(--fg-muted)]">
+                    Descrição
+                  </label>
+                  <input
+                    name="description"
+                    placeholder="Ex.: Estorno loja, Cashback"
+                    defaultValue="Estorno na fatura"
+                    required
+                    className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--fg)]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[var(--fg-muted)]">
+                    Valor do crédito (R$)
+                  </label>
+                  <input
+                    name="amount"
+                    inputMode="decimal"
+                    placeholder="Ex.: 50,00"
+                    required
+                    className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-sm text-[var(--fg)]"
+                  />
+                </div>
+              </div>
+
+              {creditState && !creditState.ok && creditState.message && (
+                <p className="text-xs font-medium text-[var(--danger)]">
+                  {creditState.message}
+                </p>
+              )}
+
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveTool("none")}
+                  className="h-9 rounded-xl border border-[var(--border)] px-3 text-xs font-semibold text-[var(--fg)]"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={creditPending}
+                  className="h-9 rounded-xl bg-[var(--accent)] px-3.5 text-xs font-semibold text-[var(--accent-fg)] disabled:opacity-50"
+                >
+                  {creditPending ? "Aplicando..." : "Aplicar na fatura"}
+                </button>
+              </div>
+            </form>
+          </CollapsibleSection>
+
           {/* Painel Simulador de Compra no Cartão (respeitando Ocultar Valores) */}
           <CollapsibleSection open={activeTool === "simulate"}>
             <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5">
@@ -913,6 +1013,9 @@ export function CardDetailModal({
                   const isIncluded = isIncludedInManualStatementTx({
                     notes: tx.notes,
                   });
+                  const isCredit = isCardCreditTx({ notes: tx.notes });
+                  const isSub = isCardSubscriptionTx({ notes: tx.notes });
+                  const subDay = Number(tx.date.slice(8, 10)) || 1;
                   return (
                     <div
                       key={tx.id}
@@ -923,6 +1026,16 @@ export function CardDetailModal({
                           <p className="truncate font-medium text-[var(--fg)]">
                             {tx.description}
                           </p>
+                          {isCredit && (
+                            <span className="rounded-full bg-[var(--success)]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--success)]">
+                              Estorno / Crédito
+                            </span>
+                          )}
+                          {isSub && (
+                            <span className="rounded-full bg-[var(--active-surface)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
+                              Assinatura · todo dia {subDay}
+                            </span>
+                          )}
                           {isManual && (
                             <span className="rounded-full bg-[var(--accent)]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
                               Fatura informada
@@ -936,19 +1049,24 @@ export function CardDetailModal({
                         </div>
                         <p className="text-[11px] text-[var(--fg-muted)]">
                           {formatIsoDateBr(tx.date)}
-                          {tx.installment_total && tx.installment_total > 1
+                          {!isSub && tx.installment_total && tx.installment_total > 1
                             ? ` · ${tx.installment_number}/${tx.installment_total}`
                             : ""}
                         </p>
                       </div>
                       <span
                         className={`shrink-0 font-semibold tabular-nums ${
-                          isIncluded
-                            ? "text-[var(--fg-muted)] line-through"
-                            : "text-[var(--fg)]"
+                          isCredit
+                            ? "text-[var(--success)]"
+                            : isIncluded
+                              ? "text-[var(--fg-muted)] line-through"
+                              : "text-[var(--fg)]"
                         }`}
                       >
-                        <MoneyValue cents={tx.amount_cents} />
+                        <MoneyValue
+                          cents={tx.amount_cents}
+                          prefix={isCredit ? "-" : undefined}
+                        />
                       </span>
                     </div>
                   );
