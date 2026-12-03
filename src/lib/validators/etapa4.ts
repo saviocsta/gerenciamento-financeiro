@@ -71,6 +71,8 @@ export const seriesUpdateSchema = z.object({
     .optional()
     .transform((v) => (v && v.trim() ? v.trim() : null)),
   notes: z.string().trim().max(500).optional().default(""),
+  billingDay: z.number().int().min(1).max(31).nullable().optional(),
+  isSubscription: z.boolean().optional(),
 });
 
 export const goalSchema = z.object({

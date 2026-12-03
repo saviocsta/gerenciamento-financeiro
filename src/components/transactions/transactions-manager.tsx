@@ -53,19 +53,24 @@ import { EmptyState } from "@/components/ui/empty-state";
 import {
   isCreditCardPaymentMethod,
   isNeutralForBudgetTotals,
+  PAYMENT_METHOD_LABELS,
   PAYMENT_METHOD_OPTIONS,
   type FormPaymentMethod,
 } from "@/lib/finance/accounts";
 import { CategoryIcon } from "@/lib/finance/category-icons";
 import {
+  buildBudgetTransactionsWithCardStatements,
   computeCardStatementSummary,
   computeStatementMonth,
+  formatStatementEntryLabel,
   formatStatementMonthPt,
+  isCardPurchaseTx,
   isCardSubscriptionTx,
   isIncludedInManualStatementTx,
   isManualCardStatementTx,
   isPixCreditTx,
   pickBestCardForToday,
+  resolveTransactionStatementMonth,
   stripCardMetaTags,
 } from "@/lib/finance/credit-cards";
 import {
@@ -440,6 +445,7 @@ export function TransactionsManager({
   function openEditTransactionModal(tx: TransactionRow) {
     const pm = resolveInitialPaymentMethod(tx);
     const usesCard = tx.type === "expense" && isCreditCardPaymentMethod(pm);
+    const isSub = tx.type === "expense" && isCardSubscriptionTx(tx);
     const cleanNotes = stripCardMetaTags(tx.notes);
     setEditingTx(tx);
     setRepeatingTx(null);
@@ -450,10 +456,8 @@ export function TransactionsManager({
     setModalCreditCardId(usesCard ? (tx.credit_card_id ?? "") : "");
     setModalAccountId(usesCard ? "" : (tx.account_id ?? ""));
     setModalDate(tx.date);
-    setModalIsCardSub(usesCard && isCardSubscriptionTx(tx));
-    setModalBillingDay(
-      usesCard && isCardSubscriptionTx(tx) ? String(Number(tx.date.slice(8, 10))) : "",
-    );
+    setModalIsCardSub(isSub);
+    setModalBillingDay(isSub ? String(Number(tx.date.slice(8, 10))) : "");
     setModalIncludedInManual(usesCard && isIncludedInManualStatementTx(tx));
     setEditSeriesScope("single");
     setIsCltPayrollLoan(Boolean(tx.is_clt_payroll_loan));
@@ -467,6 +471,7 @@ export function TransactionsManager({
   function openRepeatTransactionModal(tx: TransactionRow) {
     const pm = resolveInitialPaymentMethod(tx);
     const usesCard = tx.type === "expense" && isCreditCardPaymentMethod(pm);
+    const isSub = tx.type === "expense" && isCardSubscriptionTx(tx);
     const cleanNotes = stripCardMetaTags(tx.notes);
     setEditingTx(null);
     setRepeatingTx(tx);
@@ -477,10 +482,8 @@ export function TransactionsManager({
     setModalCreditCardId(usesCard ? (tx.credit_card_id ?? "") : "");
     setModalAccountId(usesCard ? "" : (tx.account_id ?? ""));
     setModalDate(todayIso);
-    setModalIsCardSub(usesCard && isCardSubscriptionTx(tx));
-    setModalBillingDay(
-      usesCard && isCardSubscriptionTx(tx) ? String(Number(tx.date.slice(8, 10))) : "",
-    );
+    setModalIsCardSub(isSub);
+    setModalBillingDay(isSub ? String(Number(tx.date.slice(8, 10))) : "");
     setModalIncludedInManual(false);
     setEditSeriesScope("single");
     setIsCltPayrollLoan(Boolean(tx.is_clt_payroll_loan));
@@ -513,10 +516,8 @@ export function TransactionsManager({
         setModalCreditCardId(creditCards[0]!.id);
       }
     } else {
-      // Ao mudar para forma fora do cartão de crédito, limpa imediatamente o cartão
+      // Ao mudar para forma fora do cartão de crédito, limpa o cartão mantendo opção de assinatura
       setModalCreditCardId("");
-      setModalIsCardSub(false);
-      setModalBillingDay("");
       setModalIncludedInManual(false);
     }
   }
@@ -528,6 +529,14 @@ export function TransactionsManager({
     setSaveFeedback("idle");
     let res: ActionResult;
     if (editingTx && editingTx.recurrence_id && editSeriesScope !== "single") {
+      const rawBillingDay = Number(fd.get("subscriptionBillingDay"));
+      const parsedBillingDay =
+        modalIsCardSub &&
+        Number.isInteger(rawBillingDay) &&
+        rawBillingDay >= 1 &&
+        rawBillingDay <= 31
+          ? rawBillingDay
+          : null;
       res = await updateSeriesTransactionsAction({
         planId,
         transactionId: editingTx.id,
@@ -538,6 +547,8 @@ export function TransactionsManager({
         isMandatory: fd.get("isMandatory") === "on",
         categoryId: String(fd.get("categoryId") ?? "").trim() || null,
         notes: String(fd.get("notes") ?? ""),
+        billingDay: parsedBillingDay,
+        isSubscription: modalIsCardSub,
       });
     } else {
       res = await saveTransactionAction(prev, fd);
@@ -566,10 +577,94 @@ export function TransactionsManager({
     () => new Map(categories.map((c) => [c.id, c])),
     [categories],
   );
+  const subscriptionsCategory = useMemo(
+    () => categories.find((c) => /assinatura/i.test(c.name)) ?? null,
+    [categories],
+  );
   const cardMap = useMemo(
     () => new Map(creditCards.map((c) => [c.id, c])),
     [creditCards],
   );
+  const paidStatementKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const st of creditCardStatements) {
+      if (st.status === "paid") {
+        keys.add(`${st.credit_card_id}:${st.statement_month}`);
+      }
+    }
+    return keys;
+  }, [creditCardStatements]);
+
+  function isTxCardPurchase(tx: TransactionRow): boolean {
+    return isCardPurchaseTx({
+      creditCardId: tx.credit_card_id,
+      type: tx.type,
+      statementPaymentId: tx.statement_payment_id,
+      notes: tx.notes,
+    });
+  }
+
+  function resolveTxStatementMonth(tx: TransactionRow): string | null {
+    if (!tx.credit_card_id) return tx.statement_month;
+    const card = cardMap.get(tx.credit_card_id);
+    if (!card) return tx.statement_month;
+    return resolveTransactionStatementMonth(
+      {
+        statementMonth: tx.statement_month,
+        date: tx.date,
+        notes: tx.notes,
+      },
+      { closingDay: card.closing_day, dueDay: card.due_day },
+    );
+  }
+
+  function isCardTxPaid(tx: TransactionRow): boolean {
+    if (tx.status === "paid") return true;
+    if (!tx.credit_card_id) return false;
+    const ym = resolveTxStatementMonth(tx);
+    if (!ym) return false;
+    return paidStatementKeys.has(`${tx.credit_card_id}:${ym}`);
+  }
+
+  function resolveTxStatementEntryText(
+    tx: TransactionRow,
+    card: CreditCardRow | null | undefined,
+  ): string | null {
+    if (!card) return null;
+    const ym = resolveTxStatementMonth(tx);
+    if (!ym) return null;
+    return formatStatementEntryLabel(ym, card.closing_day, card.due_day);
+  }
+
+  function getPaymentMethodLabel(
+    tx: TransactionRow,
+    card: CreditCardRow | null | undefined,
+  ): string {
+    if (card) {
+      return isPixCreditTx(tx)
+        ? `Pix no crédito · ${card.name}`
+        : `Cartão ${card.name}`;
+    }
+    return tx.payment_method ? (PAYMENT_METHOD_LABELS[tx.payment_method] ?? "Pix") : "Pix";
+  }
+
+  function getSubscriptionRenewalDay(tx: TransactionRow): number {
+    return Number(tx.date.slice(8, 10)) || 1;
+  }
+
+  const currentModalPaymentLabel = useMemo(() => {
+    if (isCardPaymentSelected) {
+      if (selectedModalCard) {
+        return modalPaymentMethod === "pix_credit"
+          ? `Pix no crédito · ${selectedModalCard.name}`
+          : `Cartão ${selectedModalCard.name}`;
+      }
+      return modalPaymentMethod === "pix_credit"
+        ? "Pix no crédito"
+        : "Cartão de crédito";
+    }
+    return PAYMENT_METHOD_LABELS[modalPaymentMethod] ?? "Pix";
+  }, [isCardPaymentSelected, selectedModalCard, modalPaymentMethod]);
 
   const filteredTransactions = useMemo(() => {
     const q = searchQuery.trim().toLocaleLowerCase("pt-BR");
@@ -710,6 +805,43 @@ export function TransactionsManager({
     if (!includePreviousBalance || !monthFilter || !/^\d{4}-\d{2}$/.test(monthFilter)) {
       return 0;
     }
+    const { budgetTransactions } = buildBudgetTransactionsWithCardStatements({
+      cards: creditCards.map((c) => ({
+        id: c.id,
+        name: c.name,
+        color: c.color,
+        limitCents: c.limit_cents,
+        personalLimitCents: c.personal_limit_cents,
+        closingDay: c.closing_day,
+        dueDay: c.due_day,
+        last4: c.last4,
+        isActive: c.is_active,
+      })),
+      transactions: transactions.map((t) => ({
+        id: t.id,
+        creditCardId: t.credit_card_id,
+        statementMonth: t.statement_month,
+        type: t.type,
+        amountCents: t.amount_cents,
+        date: t.date,
+        status: t.status,
+        statementPaymentId: t.statement_payment_id,
+        notes: t.notes,
+        isCltPayrollLoan: t.is_clt_payroll_loan,
+        isNeutralTransferOrCardPayment: isNeutralForBudgetTotals(t),
+        installmentTotal: t.installment_total,
+      })),
+      statements: creditCardStatements.map((s) => ({
+        id: s.id,
+        creditCardId: s.credit_card_id,
+        statementMonth: s.statement_month,
+        status: s.status,
+        paidAmountCents: s.paid_amount_cents,
+        paidAt: s.paid_at,
+        paidAccountId: s.paid_account_id,
+      })),
+      referenceDateIso: todayIso,
+    });
     return calculatePreviousMonthsCarryoverCents({
       targetMonth: monthFilter,
       todayIso,
@@ -728,16 +860,7 @@ export function TransactionsManager({
         status: e.status,
         notes: e.notes,
       })),
-      transactions: transactions.map((t) => ({
-        id: t.id,
-        type: t.type,
-        amountCents: t.amount_cents,
-        date: t.date,
-        status: t.status,
-        isCltPayrollLoan: t.is_clt_payroll_loan,
-        isNeutralTransferOrCardPayment: isNeutralForBudgetTotals(t),
-        installmentTotal: t.installment_total,
-      })),
+      transactions: budgetTransactions,
       customHolidays: holidays.map((h) => ({
         date: h.date,
         name: h.name,
@@ -753,6 +876,8 @@ export function TransactionsManager({
     todayIso,
     paySchedules,
     payEvents,
+    creditCards,
+    creditCardStatements,
     transactions,
     holidays,
   ]);
@@ -787,11 +912,16 @@ export function TransactionsManager({
     setMandatoryOnly(false);
   }
 
-  // Agrupa lançamentos da mesma série (recorrentes/parcelados/empréstimos) em um card acordeão limpo
+  // Agrupa lançamentos da mesma série (parcelamentos/empréstimos) em um card acordeão limpo.
+  // Assinaturas mensais nunca são colapsadas em "0/2" / "2x" — cada cobrança aparece claramente com sua data fixa.
   const displayGroups = useMemo(() => {
     const groupsMap = new Map<string, TransactionRow[]>();
     for (const tx of filteredTransactions) {
-      const key = tx.recurrence_id ? `series:${tx.recurrence_id}` : `tx:${tx.id}`;
+      const key = isCardSubscriptionTx(tx)
+        ? `tx:${tx.id}`
+        : tx.recurrence_id
+          ? `series:${tx.recurrence_id}`
+          : `tx:${tx.id}`;
       const list = groupsMap.get(key);
       if (list) list.push(tx);
       else groupsMap.set(key, [tx]);
@@ -1588,6 +1718,16 @@ export function TransactionsManager({
                   const card = primary.credit_card_id
                     ? cardMap.get(primary.credit_card_id)
                     : null;
+                  const primaryIsCardPurchase = isTxCardPurchase(primary);
+                  const primaryIsSubscription = isCardSubscriptionTx(primary);
+                  const primaryIsPaid = primaryIsCardPurchase
+                    ? isCardTxPaid(primary)
+                    : primary.status === "paid";
+                  const primarySubDay = getSubscriptionRenewalDay(primary);
+                  const primaryPaymentLabel = getPaymentMethodLabel(primary, card);
+                  const primaryStatementEntryText = primaryIsCardPurchase
+                    ? resolveTxStatementEntryText(primary, card)
+                    : null;
                   const activeSwipeDx =
                     swipePreview?.key === group.key ? swipePreview.dx : 0;
                   const isRowFlash = justToggledTxId === primary.id;
@@ -1683,14 +1823,16 @@ export function TransactionsManager({
                       }
                     }
                     // Mostra ações coloridas ao deslizar horizontalmente um lançamento individual
+                    // Compras no cartão não podem ser marcadas como pagas individualmente (somente exclusão à esquerda)
                     if (
                       !group.isGroup &&
                       !state.longPressed &&
                       Math.abs(dx) > 12 &&
                       Math.abs(dx) > Math.abs(dy) * 1.25
                     ) {
-                      const clamped = Math.max(-110, Math.min(110, dx));
-                      setSwipePreview({ key: group.key, dx: clamped });
+                      const maxRight = primaryIsCardPurchase ? 0 : 110;
+                      const clamped = Math.max(-110, Math.min(maxRight, dx));
+                      setSwipePreview(clamped !== 0 ? { key: group.key, dx: clamped } : null);
                     }
                   }
 
@@ -1719,7 +1861,9 @@ export function TransactionsManager({
                     const dy = Math.abs(touch.clientY - state.y);
                     if (Math.abs(dx) >= 72 && dy < 44 && !isMutating) {
                       if (dx > 0) {
-                        triggerStatusToggle(primary.id);
+                        if (!primaryIsCardPurchase) {
+                          triggerStatusToggle(primary.id);
+                        }
                       } else {
                         if (primary.recurrence_id) {
                           setLastDeletingSeriesTx(primary);
@@ -1832,8 +1976,8 @@ export function TransactionsManager({
                             }
                           }}
                           className={`flex min-w-0 flex-1 items-center justify-between gap-3 text-left transition-opacity ${
-                            !group.isGroup && primary.status === "paid"
-                              ? "opacity-50"
+                            !group.isGroup && primaryIsPaid
+                              ? "opacity-55"
                               : ""
                           }`}
                         >
@@ -1841,23 +1985,23 @@ export function TransactionsManager({
                             <span
                               className="inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[12px]"
                               style={{
-                                backgroundColor: `${category?.color ?? "#8A93A6"}29`,
-                                color: category?.color ?? "#8A93A6",
+                                backgroundColor: `${category?.color ?? (primaryIsSubscription ? "#3FB6A0" : "#8A93A6")}29`,
+                                color: category?.color ?? (primaryIsSubscription ? "#3FB6A0" : "#8A93A6"),
                               }}
                               aria-hidden="true"
                             >
                               <CategoryIcon
-                                icon={category?.icon}
-                                name={category?.name ?? primary.description}
+                                icon={category?.icon ?? (primaryIsSubscription ? "repeat" : undefined)}
+                                name={category?.name ?? (primaryIsSubscription ? "Assinaturas" : primary.description)}
                                 className="h-[18px] w-[18px]"
                               />
                             </span>
 
                             <div className="min-w-0">
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
                                 <span
                                   className={`truncate text-[14px] font-medium text-[var(--fg)] ${
-                                    !group.isGroup && primary.status === "paid"
+                                    !group.isGroup && primaryIsPaid
                                       ? "line-through"
                                       : ""
                                   }`}
@@ -1869,7 +2013,12 @@ export function TransactionsManager({
                                     Folha
                                   </span>
                                 )}
-                                {group.isGroup ? (
+                                {primaryIsSubscription ? (
+                                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--active-surface)] px-2 py-0.5 text-[11px] font-normal tabular-nums text-[var(--accent)]">
+                                    <Repeat className="h-2.5 w-2.5" aria-hidden="true" />
+                                    Assinatura · todo dia {primarySubDay}
+                                  </span>
+                                ) : group.isGroup ? (
                                   <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[var(--active-surface)] px-2 py-0.5 text-[11px] font-normal tabular-nums text-[var(--accent)]">
                                     <Repeat className="h-2.5 w-2.5" aria-hidden="true" />
                                     {group.paidCount}/{group.items.length}
@@ -1886,9 +2035,19 @@ export function TransactionsManager({
                                   ? `${formatIsoDateBr(primary.date).slice(0, 5)}–${formatIsoDateBr(group.last.date).slice(0, 5)}`
                                   : formatIsoDateBr(primary.date).slice(0, 5)}
                                 {" · "}
-                                {category?.name ?? "Sem categoria"}
-                                {card ? ` · ${card.name}` : ""}
+                                {category?.name ?? (primaryIsSubscription ? "Assinaturas" : "Sem categoria")}
+                                {primaryIsSubscription
+                                  ? ` · ${primaryPaymentLabel}`
+                                  : card
+                                    ? ` · ${card.name}`
+                                    : ""}
                               </p>
+
+                              {!group.isGroup && primaryStatementEntryText && (
+                                <p className="mt-0.5 truncate text-[11px] font-normal tabular-nums text-[var(--fg-muted)]/90">
+                                  {primaryStatementEntryText}
+                                </p>
+                              )}
                             </div>
                           </div>
 
@@ -1912,15 +2071,26 @@ export function TransactionsManager({
                                 },
                               )}
                             </span>
-                            {group.isGroup && (
+                            {group.isGroup && !primaryIsSubscription && (
                               <span className="block text-[12px] font-normal text-[var(--fg-muted)]">
                                 {group.items.length}x
+                              </span>
+                            )}
+                            {!group.isGroup && primaryIsCardPurchase && (
+                              <span
+                                className={`mt-0.5 inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                                  primaryIsPaid
+                                    ? "bg-[var(--success)]/15 text-[var(--success)]"
+                                    : "bg-[var(--active-surface)] text-[var(--accent)]"
+                                }`}
+                              >
+                                {primaryIsPaid ? "Paga" : "No cartão"}
                               </span>
                             )}
                           </div>
                         </button>
 
-                        {!group.isGroup && (
+                        {!group.isGroup && !primaryIsCardPurchase && (
                           <button
                             type="button"
                             disabled={isMutating}
@@ -1960,6 +2130,17 @@ export function TransactionsManager({
                               const txCard = tx.credit_card_id
                                 ? cardMap.get(tx.credit_card_id)
                                 : null;
+                              const txIsCardPurchase = isTxCardPurchase(tx);
+                              const txIsSubscription = isCardSubscriptionTx(tx);
+                              const txIsPaid = txIsCardPurchase
+                                ? isCardTxPaid(tx)
+                                : tx.status === "paid";
+                              const txSubDay = getSubscriptionRenewalDay(tx);
+                              const txPaymentLabel = getPaymentMethodLabel(tx, txCard);
+                              const txStatementEntryText = resolveTxStatementEntryText(
+                                tx,
+                                txCard,
+                              );
                               const checked = selectedIds.includes(tx.id);
 
                               return (
@@ -1978,45 +2159,48 @@ export function TransactionsManager({
                                       />
                                     )}
 
-                                    <button
-                                      type="button"
-                                      disabled={isMutating}
-                                      onClick={() =>
-                                        runAction(() =>
-                                          toggleTransactionStatusAction(
-                                            planId,
-                                            tx.id,
-                                          ),
-                                        )
-                                      }
-                                      aria-label={
-                                        tx.status === "paid"
-                                          ? `Marcar ${tx.description} como pendente`
-                                          : `Marcar ${tx.description} como pago`
-                                      }
-                                      className={`mt-0.5 shrink-0 transition-colors ${
-                                        tx.status === "paid"
-                                          ? "text-[var(--success)]"
-                                          : "text-[var(--fg-muted)] hover:text-[var(--success)]"
-                                      }`}
-                                    >
-                                      {tx.status === "paid" ? (
-                                        <AnimatedCheckIcon checked size={17} />
-                                      ) : (
-                                        <Circle
-                                          className="h-[17px] w-[17px]"
-                                          strokeWidth={1.6}
-                                          aria-hidden="true"
-                                        />
-                                      )}
-                                    </button>
+                                    {!txIsCardPurchase && (
+                                      <button
+                                        type="button"
+                                        disabled={isMutating}
+                                        onClick={() =>
+                                          runAction(() =>
+                                            toggleTransactionStatusAction(
+                                              planId,
+                                              tx.id,
+                                            ),
+                                          )
+                                        }
+                                        aria-label={
+                                          tx.status === "paid"
+                                            ? `Marcar ${tx.description} como pendente`
+                                            : `Marcar ${tx.description} como pago`
+                                        }
+                                        className={`mt-0.5 shrink-0 transition-colors ${
+                                          tx.status === "paid"
+                                            ? "text-[var(--success)]"
+                                            : "text-[var(--fg-muted)] hover:text-[var(--success)]"
+                                        }`}
+                                      >
+                                        {tx.status === "paid" ? (
+                                          <AnimatedCheckIcon checked size={17} />
+                                        ) : (
+                                          <Circle
+                                            className="h-[17px] w-[17px]"
+                                            strokeWidth={1.6}
+                                            aria-hidden="true"
+                                          />
+                                        )}
+                                      </button>
+                                    )}
 
                                     <div className="min-w-0 text-[12px]">
                                       <div className="flex flex-wrap items-center gap-2">
                                         <span className="font-medium tabular-nums text-[var(--fg)]">
                                           {formatIsoDateBr(tx.date)}
                                         </span>
-                                        {tx.installment_number &&
+                                        {!txIsSubscription &&
+                                          tx.installment_number &&
                                           tx.installment_total && (
                                             <span className="rounded-full bg-[var(--active-surface)] px-2 py-0.5 text-[11px] font-normal tabular-nums text-[var(--accent)]">
                                               Parcela {tx.installment_number}/
@@ -2025,35 +2209,42 @@ export function TransactionsManager({
                                           )}
                                         <span
                                           className={`font-medium ${
-                                            tx.status === "paid"
+                                            txIsPaid
                                               ? "text-[var(--success)]"
-                                              : "text-[var(--fg-muted)]"
+                                              : txIsCardPurchase
+                                                ? "text-[var(--accent)]"
+                                                : "text-[var(--fg-muted)]"
                                           }`}
                                         >
-                                          {tx.status === "paid"
-                                            ? "Pago"
-                                            : "Pendente"}
+                                          {txIsCardPurchase
+                                            ? txIsPaid
+                                              ? "Paga"
+                                              : "No cartão"
+                                            : tx.status === "paid"
+                                              ? "Pago"
+                                              : "Pendente"}
                                         </span>
-                                        {txCat && (
+                                        {(txCat || txIsSubscription) && (
                                           <span className="inline-flex items-center gap-1 text-[var(--fg-muted)]">
                                             <span
                                               className="h-2 w-2 rounded-full"
                                               style={{
-                                                backgroundColor: txCat.color,
+                                                backgroundColor:
+                                                  txCat?.color ?? "#3FB6A0",
                                               }}
                                             />
-                                            {txCat.name}
+                                            {txCat?.name ?? "Assinaturas"}
                                           </span>
                                         )}
                                         {txCard && (
                                           <span className="inline-flex items-center gap-1 text-[var(--accent)]">
                                             <CreditCard
-                                              className="h-3 w-3"
+                                              className="h-3 w-3 shrink-0"
                                               aria-hidden="true"
                                             />
                                             {txCard.name}
-                                            {tx.statement_month
-                                              ? ` (Fatura de ${formatStatementMonthPt(tx.statement_month)})`
+                                            {txStatementEntryText
+                                              ? ` · ${txStatementEntryText}`
                                               : ""}
                                           </span>
                                         )}
@@ -2062,9 +2253,10 @@ export function TransactionsManager({
                                             Pix no crédito
                                           </span>
                                         )}
-                                        {isCardSubscriptionTx(tx) && (
-                                          <span className="rounded-full bg-[var(--active-surface)] px-2 py-0.5 text-[11px] font-normal text-[var(--accent)]">
-                                            Assinatura
+                                        {txIsSubscription && (
+                                          <span className="inline-flex items-center gap-1 rounded-full bg-[var(--active-surface)] px-2 py-0.5 text-[11px] font-normal text-[var(--accent)]">
+                                            <Repeat className="h-2.5 w-2.5" aria-hidden="true" />
+                                            Assinatura · todo dia {txSubDay}
                                           </span>
                                         )}
                                         {isIncludedInManualStatementTx(tx) && (
@@ -2078,6 +2270,23 @@ export function TransactionsManager({
                                           </span>
                                         )}
                                       </div>
+
+                                      {txIsSubscription && (
+                                        <p className="mt-1 text-[11px] text-[var(--fg-muted)]">
+                                          Categoria:{" "}
+                                          <span className="font-medium text-[var(--fg)]">
+                                            {txCat?.name ?? "Assinaturas"}
+                                          </span>
+                                          {" · "}Pagamento:{" "}
+                                          <span className="font-medium text-[var(--fg)]">
+                                            {txPaymentLabel}
+                                          </span>
+                                          {" · "}Renova todo dia{" "}
+                                          <span className="font-medium text-[var(--fg)]">
+                                            {txSubDay}
+                                          </span>
+                                        </p>
+                                      )}
 
                                       {tx.is_clt_payroll_loan &&
                                         (tx.payroll_loan_q1_cents > 0 ||
@@ -2852,18 +3061,48 @@ export function TransactionsManager({
 
             {/* Status e Pagamento lado a lado */}
             <div className="grid grid-cols-2 gap-2.5">
-              <CustomSelect
-                key={`tx-status-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
-                id="tx-status"
-                name="status"
-                label="Status"
-                defaultValue={editingTx?.status ?? "pending"}
-                align="left"
-                options={[
-                  { value: "pending", label: "Pendente", dotColor: "#F0A93A" },
-                  { value: "paid", label: "Pago", dotColor: "#4ADE9A" },
-                ]}
-              />
+              {isCardPaymentSelected &&
+              !(editingTx && isManualCardStatementTx(editingTx)) ? (
+                <div className="space-y-1.5">
+                  <span className="block text-[12px] font-normal leading-4 text-[var(--fg-muted)]">
+                    Status
+                  </span>
+                  <input
+                    type="hidden"
+                    name="status"
+                    value={editingTx?.status ?? "pending"}
+                  />
+                  <div className="flex h-11 items-center gap-2 rounded-[14px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-3 text-[13px] font-medium text-[var(--fg)]">
+                    <span
+                      className="h-2 w-2 shrink-0 rounded-full"
+                      style={{
+                        backgroundColor:
+                          editingTx && isCardTxPaid(editingTx)
+                            ? "#4ADE9A"
+                            : "#3FB6A0",
+                      }}
+                    />
+                    <span className="truncate">
+                      {editingTx && isCardTxPaid(editingTx)
+                        ? "Paga (fatura paga)"
+                        : "No cartão"}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <CustomSelect
+                  key={`tx-status-${editingTx?.id ?? repeatingTx?.id ?? "new"}`}
+                  id="tx-status"
+                  name="status"
+                  label="Status"
+                  defaultValue={editingTx?.status ?? "pending"}
+                  align="left"
+                  options={[
+                    { value: "pending", label: "Pendente", dotColor: "#F0A93A" },
+                    { value: "paid", label: "Pago", dotColor: "#4ADE9A" },
+                  ]}
+                />
+              )}
               <CustomSelect
                 id="tx-payment-method"
                 name="paymentMethod"
@@ -3016,78 +3255,15 @@ export function TransactionsManager({
                 <div className="space-y-2.5 rounded-[20px] border-[0.5px] border-[var(--accent)]/30 bg-[var(--active-surface)]/55 p-3.5 text-[12px]">
                   {predictedStatementMonth && (
                     <p className="font-normal text-[var(--fg)]">
-                      Entra na{" "}
                       <span className="font-medium text-[var(--accent)]">
-                        Fatura de {formatStatementMonthPt(predictedStatementMonth)}
+                        {formatStatementEntryLabel(
+                          predictedStatementMonth,
+                          selectedModalCard.closing_day,
+                          selectedModalCard.due_day,
+                        )}
                       </span>{" "}
-                      de <span className="font-medium">{selectedModalCard.name}</span> (fecha dia{" "}
-                      {selectedModalCard.closing_day}, vence dia{" "}
-                      {selectedModalCard.due_day}).
+                      ({selectedModalCard.name}).
                     </p>
-                  )}
-
-                  {!(editingTx && isManualCardStatementTx(editingTx)) && (
-                    <div className="space-y-2 border-t-[0.5px] border-[var(--border)] pt-2.5">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="text-[13px] font-medium text-[var(--fg)]">
-                            Assinatura mensal neste cartão
-                          </p>
-                          <p className="text-[12px] font-normal text-[var(--fg-muted)]">
-                            Só ocupa limite quando o dia da cobrança chegar; cobranças futuras ficam como previsão.
-                          </p>
-                        </div>
-                        <input
-                          type="checkbox"
-                          name="isCardSubscription"
-                          checked={modalIsCardSub}
-                          readOnly
-                          className="sr-only"
-                        />
-                        <AnimatedSwitch
-                          checked={modalIsCardSub}
-                          ariaLabel="Assinatura mensal neste cartão"
-                          onToggle={() => {
-                            const checked = !modalIsCardSub;
-                            setModalIsCardSub(checked);
-                            if (checked && !modalBillingDay) {
-                              setModalBillingDay(
-                                String(Number(modalDate.slice(8, 10)) || 1),
-                              );
-                            }
-                          }}
-                        />
-                      </div>
-
-                      <CollapsibleSection open={modalIsCardSub}>
-                        <div className="grid grid-cols-2 gap-2.5 pt-1">
-                          <Input
-                            name="subscriptionBillingDay"
-                            type="number"
-                            min={1}
-                            max={31}
-                            value={modalBillingDay}
-                            onChange={(e) => setModalBillingDay(e.target.value)}
-                            label="Dia da cobrança"
-                            placeholder="Ex.: 7"
-                            required={modalIsCardSub}
-                          />
-                          {!editingTx && (
-                            <Input
-                              name="recurrenceOccurrences"
-                              type="number"
-                              min={2}
-                              max={60}
-                              value={recurrenceOccurrencesInput}
-                              onChange={(e) =>
-                                setRecurrenceOccurrencesInput(e.target.value)
-                              }
-                              label="Meses para prever"
-                            />
-                          )}
-                        </div>
-                      </CollapsibleSection>
-                    </div>
                   )}
 
                   <CollapsibleSection open={Boolean(matchingManualStatementTx || modalIncludedInManual)}>
@@ -3129,6 +3305,103 @@ export function TransactionsManager({
                 </div>
               )}
             </CollapsibleSection>
+
+            {/* Assinatura mensal (funciona no cartão ou em qualquer outra forma de pagamento) */}
+            {txType === "expense" &&
+              !(editingTx && isManualCardStatementTx(editingTx)) && (
+                <div className="space-y-2.5 rounded-[20px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-3.5 text-[12px]">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-[13px] font-medium text-[var(--fg)]">
+                        Assinatura mensal
+                      </p>
+                      <p className="mt-0.5 text-[12px] font-normal text-[var(--fg-muted)]">
+                        Renova sempre na data fixa, usa a categoria Assinaturas e mostra forma de pagamento e dia de renovação.
+                      </p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      name="isCardSubscription"
+                      checked={modalIsCardSub}
+                      readOnly
+                      className="sr-only"
+                    />
+                    <AnimatedSwitch
+                      checked={modalIsCardSub}
+                      ariaLabel="Assinatura mensal"
+                      onToggle={() => {
+                        const checked = !modalIsCardSub;
+                        setModalIsCardSub(checked);
+                        if (checked) {
+                          if (!modalBillingDay) {
+                            setModalBillingDay(
+                              String(Number(modalDate.slice(8, 10)) || 1),
+                            );
+                          }
+                          if (!modalCategoryId && subscriptionsCategory) {
+                            setModalCategoryId(subscriptionsCategory.id);
+                          }
+                        }
+                      }}
+                    />
+                  </div>
+
+                  <CollapsibleSection open={modalIsCardSub}>
+                    <div className="space-y-2.5 border-t-[0.5px] border-[var(--border)] pt-2.5">
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <Input
+                          name="subscriptionBillingDay"
+                          type="number"
+                          min={1}
+                          max={31}
+                          value={modalBillingDay}
+                          onChange={(e) => setModalBillingDay(e.target.value)}
+                          label="Dia de renovação"
+                          placeholder="Ex.: 1"
+                          required={modalIsCardSub}
+                        />
+                        {!editingTx && (
+                          <Input
+                            name="recurrenceOccurrences"
+                            type="number"
+                            min={2}
+                            max={60}
+                            value={recurrenceOccurrencesInput}
+                            onChange={(e) =>
+                              setRecurrenceOccurrencesInput(e.target.value)
+                            }
+                            label="Meses para prever"
+                          />
+                        )}
+                      </div>
+
+                      <div className="rounded-[14px] border-[0.5px] border-[var(--accent)]/30 bg-[var(--active-surface)]/55 px-3 py-2 text-[12px] text-[var(--fg-muted)]">
+                        <p className="font-medium text-[var(--fg)]">
+                          Assinatura · todo dia{" "}
+                          {Number(modalBillingDay) ||
+                            Number(modalDate.slice(8, 10)) ||
+                            1}
+                        </p>
+                        <p className="mt-0.5">
+                          Categoria:{" "}
+                          <span className="font-medium text-[var(--fg)]">
+                            {modalCategoryId
+                              ? (categoryMap.get(modalCategoryId)?.name ??
+                                "Assinaturas")
+                              : subscriptionsCategory
+                                ? subscriptionsCategory.name
+                                : "Assinaturas (criada automaticamente)"}
+                          </span>
+                          {" · "}Pagamento:{" "}
+                          <span className="font-medium text-[var(--fg)]">
+                            {currentModalPaymentLabel}
+                          </span>
+                        </p>
+                      </div>
+                    </div>
+                  </CollapsibleSection>
+                </div>
+              )}
 
             {/* Observação escondida atrás do link "+ Adicionar observação" */}
             <div>

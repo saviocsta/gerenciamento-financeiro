@@ -2,6 +2,23 @@
 
 import { revalidatePath } from "next/cache";
 import type { ActionResult } from "@/app/actions/auth";
+import {
+  daysInMonth,
+  formatPartsToIso,
+  parseIsoParts,
+} from "@/lib/finance/business-days";
+import {
+  computeStatementMonth,
+  INCLUDED_IN_STATEMENT_TAG,
+  isCardSubscriptionTx,
+  isIncludedInManualStatementTx,
+  isManualCardStatementTx,
+  isPixCreditTx,
+  MANUAL_STATEMENT_TAG,
+  PIX_CREDIT_TAG,
+  stripCardMetaTags,
+  SUBSCRIPTION_TAG,
+} from "@/lib/finance/credit-cards";
 import { buildInstallmentSchedule } from "@/lib/finance/installments";
 import { parseBrlToCents } from "@/lib/finance/money";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -201,6 +218,8 @@ export async function updateSeriesTransactionsAction(input: {
   isMandatory: boolean;
   categoryId: string | null;
   notes: string;
+  billingDay?: number | null;
+  isSubscription?: boolean;
 }): Promise<ActionResult> {
   const parsed = seriesUpdateSchema.safeParse({
     planId: input.planId,
@@ -212,6 +231,8 @@ export async function updateSeriesTransactionsAction(input: {
     isMandatory: input.isMandatory,
     categoryId: input.categoryId ?? "",
     notes: input.notes,
+    billingDay: input.billingDay ?? null,
+    isSubscription: input.isSubscription,
   });
 
   if (!parsed.success) {
@@ -257,23 +278,116 @@ export async function updateSeriesTransactionsAction(input: {
     }
   }
 
-  const ids = targetRows.map((r) => r.id);
-  const { data: updatedRows, error } = await supabase
-    .from("transactions")
-    .update({
-      description: parsed.data.description,
-      amount_cents: parsed.data.amountCents,
-      status: parsed.data.scope === "single" ? parsed.data.status : undefined,
-      is_mandatory: parsed.data.isMandatory,
-      category_id: parsed.data.categoryId,
-      notes: parsed.data.notes,
-    })
-    .in("id", ids)
-    .eq("user_id", user.id)
-    .select("*");
+  const anchorIsSub =
+    parsed.data.isSubscription ?? isCardSubscriptionTx({ notes: anchor.notes });
 
-  if (error || !updatedRows) {
-    return { ok: false, message: "Não foi possível atualizar a série." };
+  // Se for assinatura e nenhuma categoria foi informada, garante a categoria "Assinaturas"
+  let effectiveCategoryId = parsed.data.categoryId;
+  if (anchorIsSub && !effectiveCategoryId) {
+    const { data: planCategories } = await supabase
+      .from("categories")
+      .select("id, name")
+      .eq("plan_id", parsed.data.planId)
+      .eq("user_id", user.id);
+
+    const existingSubCat = (planCategories ?? []).find((c) =>
+      /assinatura/i.test(c.name),
+    );
+    if (existingSubCat) {
+      effectiveCategoryId = existingSubCat.id;
+    } else {
+      const { data: createdSubCat } = await supabase
+        .from("categories")
+        .insert({
+          user_id: user.id,
+          plan_id: parsed.data.planId,
+          name: "Assinaturas",
+          kind: "expense",
+          color: "#3FB6A0",
+          icon: "repeat",
+          alert_threshold_pct: 80,
+        })
+        .select("id")
+        .single();
+      effectiveCategoryId = createdSubCat?.id ?? null;
+    }
+  }
+
+  // Busca regras do cartão se a série estiver vinculada a cartão (para recalcular statement_month ao mudar dia)
+  let cardRule: { closing_day: number; due_day: number } | null = null;
+  if (anchor.credit_card_id) {
+    const { data: card } = await supabase
+      .from("credit_cards")
+      .select("closing_day, due_day")
+      .eq("id", anchor.credit_card_id)
+      .eq("plan_id", parsed.data.planId)
+      .maybeSingle();
+    if (card) cardRule = card;
+  }
+
+  const cleanUserNotes = stripCardMetaTags(parsed.data.notes);
+  const updatedRows: TransactionRow[] = [];
+
+  for (const row of targetRows) {
+    const tags: string[] = [];
+    if (isManualCardStatementTx({ notes: row.notes })) {
+      tags.push(MANUAL_STATEMENT_TAG);
+    }
+    if (isPixCreditTx({ notes: row.notes })) {
+      tags.push(PIX_CREDIT_TAG);
+    }
+    if (anchorIsSub) {
+      tags.push(SUBSCRIPTION_TAG);
+    }
+    if (isIncludedInManualStatementTx({ notes: row.notes })) {
+      tags.push(INCLUDED_IN_STATEMENT_TAG);
+    }
+    const finalNotes = [...tags, cleanUserNotes]
+      .filter(Boolean)
+      .join(" ")
+      .trim()
+      .slice(0, 500);
+
+    let nextDate = row.date;
+    let nextStatementMonth = row.statement_month;
+
+    if (parsed.data.billingDay && !isManualCardStatementTx({ notes: row.notes })) {
+      const { year, month } = parseIsoParts(row.date);
+      const clampedDay = Math.min(
+        parsed.data.billingDay,
+        daysInMonth(year, month),
+      );
+      nextDate = formatPartsToIso(year, month, clampedDay);
+      if (row.credit_card_id && cardRule) {
+        nextStatementMonth = computeStatementMonth(
+          nextDate,
+          cardRule.closing_day,
+          cardRule.due_day,
+        );
+      }
+    }
+
+    const { data: updatedRow, error } = await supabase
+      .from("transactions")
+      .update({
+        description: parsed.data.description,
+        amount_cents: parsed.data.amountCents,
+        date: nextDate,
+        statement_month: nextStatementMonth,
+        status: parsed.data.scope === "single" ? parsed.data.status : undefined,
+        is_mandatory: parsed.data.isMandatory,
+        category_id: effectiveCategoryId,
+        notes: finalNotes,
+      })
+      .eq("id", row.id)
+      .eq("user_id", user.id)
+      .select("*")
+      .single();
+
+    if (error || !updatedRow) {
+      return { ok: false, message: "Não foi possível atualizar a série." };
+    }
+    updatedRows.push(updatedRow);
   }
 
   const batchId = crypto.randomUUID();

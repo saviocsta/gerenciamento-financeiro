@@ -23,7 +23,11 @@ import { MoneyValue } from "@/components/privacy/privacy-provider";
 import { Alert } from "@/components/ui/alert";
 import { EmptyState } from "@/components/ui/empty-state";
 import { isNeutralForBudgetTotals } from "@/lib/finance/accounts";
-import { computeCardStatementSummary } from "@/lib/finance/credit-cards";
+import {
+  buildBudgetTransactionsWithCardStatements,
+  computeCardStatementSummary,
+  formatShortDayMonthPt,
+} from "@/lib/finance/credit-cards";
 import { shouldShowFirstUseOnboarding } from "@/lib/onboarding/eligibility";
 import { computeCategoryBudgetStatus } from "@/lib/finance/categories";
 import { resolveCategoryIconId } from "@/lib/finance/category-icons";
@@ -121,16 +125,51 @@ export default async function InicioPage({
     status: e.status,
     notes: e.notes,
   }));
-  const txInputs = data.transactions.map((t) => ({
-    id: t.id,
-    type: t.type,
-    amountCents: t.amount_cents,
-    date: t.date,
-    status: t.status,
-    isCltPayrollLoan: t.is_clt_payroll_loan,
-    isNeutralTransferOrCardPayment: isNeutralForBudgetTotals(t),
-    installmentTotal: t.installment_total,
+  const cardInputs = data.creditCards.map((c) => ({
+    id: c.id,
+    name: c.name,
+    color: c.color,
+    limitCents: c.limit_cents,
+    personalLimitCents: c.personal_limit_cents,
+    closingDay: c.closing_day,
+    dueDay: c.due_day,
+    last4: c.last4,
+    isActive: c.is_active,
   }));
+  const statementInputs = data.creditCardStatements.map((s) => ({
+    id: s.id,
+    creditCardId: s.credit_card_id,
+    statementMonth: s.statement_month,
+    status: s.status,
+    paidAmountCents: s.paid_amount_cents,
+    paidAt: s.paid_at,
+    paidAccountId: s.paid_account_id,
+  }));
+
+  // Compras no cartão não entram como contas avulsas no "Disponível por dia" nem nas previsões:
+  // cada cartão entra pela sua fatura consolidada com valor e data de vencimento reais.
+  const { budgetTransactions: txInputs, statementBills } =
+    buildBudgetTransactionsWithCardStatements({
+      cards: cardInputs,
+      transactions: data.transactions.map((t) => ({
+        id: t.id,
+        creditCardId: t.credit_card_id,
+        statementMonth: t.statement_month,
+        type: t.type,
+        amountCents: t.amount_cents,
+        date: t.date,
+        status: t.status,
+        statementPaymentId: t.statement_payment_id,
+        notes: t.notes,
+        isCltPayrollLoan: t.is_clt_payroll_loan,
+        isNeutralTransferOrCardPayment: isNeutralForBudgetTotals(t),
+        installmentTotal: t.installment_total,
+      })),
+      statements: statementInputs,
+      referenceDateIso: todayIso,
+    });
+
+  const registeredCardIds = new Set(data.creditCards.map((c) => c.id));
 
   const showOnboarding = shouldShowFirstUseOnboarding({
     onboardingCompleted: Boolean(profile?.onboarding_completed),
@@ -157,18 +196,29 @@ export default async function InicioPage({
   });
 
   // Pendências já descontadas dentro do ciclo atual até o próximo pagamento
-  const pendingInCycle = data.transactions.filter(
+  // (contas fora do cartão + faturas consolidadas que vencem no ciclo)
+  const pendingNonCardInCycle = data.transactions.filter(
     (t) =>
       t.type === "expense" &&
+      !(t.credit_card_id && registeredCardIds.has(t.credit_card_id)) &&
       !t.is_clt_payroll_loan &&
       !isNeutralForBudgetTotals(t) &&
       t.status === "pending" &&
       t.date >= cycleSummary.cycleStartDate &&
       t.date <= cycleSummary.cycleEndDate,
   );
-  const pendingBillsInCycleCents = sumCents(
-    pendingInCycle.map((t) => t.amount_cents),
+  const pendingStatementsInCycle = statementBills.filter(
+    (b) =>
+      b.pendingCents > 0 &&
+      b.dueDateIso >= cycleSummary.cycleStartDate &&
+      b.dueDateIso <= cycleSummary.cycleEndDate,
   );
+  const pendingInCycleCount =
+    pendingNonCardInCycle.length + pendingStatementsInCycle.length;
+  const pendingBillsInCycleCents = sumCents([
+    ...pendingNonCardInCycle.map((t) => t.amount_cents),
+    ...pendingStatementsInCycle.map((b) => b.pendingCents),
+  ]);
 
   // Previsão de 6 meses para aviso de mês negativo
   const forecast6m = calculateMonthlyForecast({
@@ -184,20 +234,18 @@ export default async function InicioPage({
   });
   const firstNegativeMonth = forecast6m.negativeMonths[0] ?? null;
 
-  // Próximas contas pendentes (atrasadas recentes ou a vencer): exibe só as 3 primeiras + contagem total
+  // Próximas contas pendentes: contas fora do cartão + faturas consolidadas de cada cartão
+  // (nunca exibe compras individuais no cartão como contas a pagar)
   const categoryMap = new Map(data.categories.map((c) => [c.id, c]));
-  const allPendingExpenses = data.transactions
+  const nonCardUpcomingBills: UpcomingBillItem[] = data.transactions
     .filter(
       (t) =>
         t.type === "expense" &&
+        !(t.credit_card_id && registeredCardIds.has(t.credit_card_id)) &&
         !t.is_clt_payroll_loan &&
         !isNeutralForBudgetTotals(t) &&
         t.status === "pending",
     )
-    .sort((a, b) => a.date.localeCompare(b.date));
-
-  const upcomingBills: UpcomingBillItem[] = allPendingExpenses
-    .slice(0, 3)
     .map((t) => {
       const cat = t.category_id ? categoryMap.get(t.category_id) : undefined;
       return {
@@ -211,6 +259,28 @@ export default async function InicioPage({
         isMandatory: t.is_mandatory,
       };
     });
+
+  const cardStatementUpcomingBills: UpcomingBillItem[] = statementBills
+    .filter((b) => b.pendingCents > 0)
+    .map((b) => ({
+      id: b.id,
+      description: b.description,
+      date: b.dueDateIso,
+      amountCents: b.pendingCents,
+      categoryName: `Fecha ${formatShortDayMonthPt(b.closingDateIso)}`,
+      categoryIcon: "credit-card",
+      categoryColor: b.cardColor || "#8B5CF6",
+      isMandatory: true,
+      isCardStatement: true,
+      href: "/categorias?aba=cartoes",
+    }));
+
+  const allUpcomingBills = [
+    ...nonCardUpcomingBills,
+    ...cardStatementUpcomingBills,
+  ].sort((a, b) => a.date.localeCompare(b.date));
+
+  const upcomingBills: UpcomingBillItem[] = allUpcomingBills.slice(0, 3);
 
   // Alertas de categorias >= 80% no mês atual
   const spentByCat = new Map<string, number>();
@@ -324,7 +394,7 @@ export default async function InicioPage({
           remainingDays={cycleSummary.remainingDays}
           cycleStartDate={cycleSummary.cycleStartDate}
           nextPayDate={cycleSummary.nextPayDate}
-          pendingBillsInCycleCount={pendingInCycle.length}
+          pendingBillsInCycleCount={pendingInCycleCount}
           pendingBillsInCycleCents={pendingBillsInCycleCents}
         />
 
@@ -359,8 +429,9 @@ export default async function InicioPage({
 
       {/* Próximas contas: somente as 3 primeiras + "Ver todas (N)" */}
       <UpcomingBillsCard
+        planId={activePlan.id}
         bills={upcomingBills}
-        totalPendingCount={allPendingExpenses.length}
+        totalPendingCount={allUpcomingBills.length}
         todayIso={todayIso}
       />
     </section>
@@ -469,6 +540,7 @@ export default async function InicioPage({
     .filter(
       (t) =>
         t.type === "expense" &&
+        !(t.credit_card_id && registeredCardIds.has(t.credit_card_id)) &&
         !t.is_clt_payroll_loan &&
         !isNeutralForBudgetTotals(t) &&
         t.date >= todayIso,

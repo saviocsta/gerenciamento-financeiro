@@ -3,6 +3,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertTriangle,
+  ChevronRight,
   Circle,
   RotateCcw,
   ShieldAlert,
@@ -45,6 +46,8 @@ export interface UpcomingBillItem {
   categoryIcon: string;
   categoryColor: string;
   isMandatory: boolean;
+  isCardStatement?: boolean;
+  href?: string;
 }
 
 export function CycleProgressStrip({
@@ -95,10 +98,12 @@ export function CycleProgressStrip({
 }
 
 export function UpcomingBillsCard({
+  planId,
   bills,
   totalPendingCount,
   todayIso,
 }: {
+  planId: string;
   bills: UpcomingBillItem[];
   totalPendingCount?: number;
   todayIso: string;
@@ -118,6 +123,7 @@ export function UpcomingBillsCard({
   );
 
   function handleMarkPaid(bill: UpcomingBillItem) {
+    if (bill.isCardStatement) return;
     setJustCheckedId(bill.id);
     window.setTimeout(() => {
       setPaidIds((prev) => ({ ...prev, [bill.id]: true }));
@@ -125,7 +131,7 @@ export function UpcomingBillsCard({
     }, reducedMotion ? 0 : 280);
     setLastMarked(bill);
     startTransition(async () => {
-      const res = await toggleTransactionStatusAction(bill.id, "paid");
+      const res = await toggleTransactionStatusAction(planId, bill.id);
       if (!res.ok) {
         setPaidIds((prev) => ({ ...prev, [bill.id]: false }));
         setLastMarked(null);
@@ -139,7 +145,7 @@ export function UpcomingBillsCard({
     setPaidIds((prev) => ({ ...prev, [target.id]: false }));
     setLastMarked(null);
     startTransition(async () => {
-      await toggleTransactionStatusAction(target.id, "pending");
+      await toggleTransactionStatusAction(planId, target.id);
     });
   }
 
@@ -252,10 +258,12 @@ export function UpcomingBillsCard({
                             }
                           >
                             {isOverdue
-                              ? `Atrasada · ${formatIsoDateBr(bill.date)}`
+                              ? `${bill.isCardStatement ? "Vencida" : "Atrasada"} · ${formatIsoDateBr(bill.date)}`
                               : isToday
                                 ? "Vence hoje"
-                                : formatIsoDateBr(bill.date)}
+                                : bill.isCardStatement
+                                  ? `Vence ${formatIsoDateBr(bill.date)}`
+                                  : formatIsoDateBr(bill.date)}
                           </span>
                           {" · "}
                           {bill.categoryName}
@@ -267,24 +275,35 @@ export function UpcomingBillsCard({
                       <span className="text-[14px] font-medium tabular-nums text-[var(--danger)]">
                         {formatMoney(bill.amountCents, { prefix: "-" })}
                       </span>
-                      <button
-                        type="button"
-                        disabled={isPending || isChecking}
-                        onClick={() => handleMarkPaid(bill)}
-                        title="Marcar como paga"
-                        aria-label={`Marcar ${bill.description} como paga`}
-                        className={`inline-flex h-8 w-8 items-center justify-center rounded-full transition-colors ${
-                          isChecking
-                            ? "text-[var(--success)]"
-                            : "text-[var(--fg-muted)] hover:text-[var(--success)]"
-                        }`}
-                      >
-                        {isChecking ? (
-                          <AnimatedCheckIcon checked size={18} />
-                        ) : (
-                          <Circle className="h-[18px] w-[18px]" strokeWidth={1.6} aria-hidden="true" />
-                        )}
-                      </button>
+                      {bill.isCardStatement ? (
+                        <Link
+                          href={bill.href ?? "/categorias?aba=cartoes"}
+                          title="Ver fatura do cartão"
+                          aria-label={`Ver ${bill.description}`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--fg-muted)] transition-colors hover:bg-[var(--surface-muted)] hover:text-[var(--accent)]"
+                        >
+                          <ChevronRight className="h-[18px] w-[18px]" aria-hidden="true" />
+                        </Link>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isPending || isChecking}
+                          onClick={() => handleMarkPaid(bill)}
+                          title="Marcar como paga"
+                          aria-label={`Marcar ${bill.description} como paga`}
+                          className={`inline-flex h-8 w-8 items-center justify-center rounded-full transition-colors ${
+                            isChecking
+                              ? "text-[var(--success)]"
+                              : "text-[var(--fg-muted)] hover:text-[var(--success)]"
+                          }`}
+                        >
+                          {isChecking ? (
+                            <AnimatedCheckIcon checked size={18} />
+                          ) : (
+                            <Circle className="h-[18px] w-[18px]" strokeWidth={1.6} aria-hidden="true" />
+                          )}
+                        </button>
+                      )}
                     </div>
                   </motion.li>
                 );

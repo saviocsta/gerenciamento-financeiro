@@ -151,6 +151,41 @@ export async function saveTransactionAction(
     cardDueDay = card?.due_day ?? null;
   }
 
+  const isSubscriptionExpense =
+    parsed.data.type === "expense" && parsed.data.isCardSubscription;
+
+  // Se for assinatura e nenhuma categoria foi selecionada, usa ou cria a categoria "Assinaturas"
+  let effectiveCategoryId = parsed.data.categoryId;
+  if (isSubscriptionExpense && !effectiveCategoryId) {
+    const { data: planCategories } = await supabase
+      .from("categories")
+      .select("id, name")
+      .eq("plan_id", parsed.data.planId)
+      .eq("user_id", user.id);
+
+    const existingSubCat = (planCategories ?? []).find((c) =>
+      /assinatura/i.test(c.name),
+    );
+    if (existingSubCat) {
+      effectiveCategoryId = existingSubCat.id;
+    } else {
+      const { data: createdSubCat } = await supabase
+        .from("categories")
+        .insert({
+          user_id: user.id,
+          plan_id: parsed.data.planId,
+          name: "Assinaturas",
+          kind: "expense",
+          color: "#3FB6A0",
+          icon: "repeat",
+          alert_threshold_pct: 80,
+        })
+        .select("id")
+        .single();
+      effectiveCategoryId = createdSubCat?.id ?? null;
+    }
+  }
+
   const buildNotesWithTags = (
     preserveManualTag: boolean,
     includeManualStatementRef = parsed.data.includedInManualStatement,
@@ -161,7 +196,7 @@ export async function saveTransactionAction(
     if (wantsCard && parsed.data.paymentMethod === "pix_credit") {
       tags.push(PIX_CREDIT_TAG);
     }
-    if (wantsCard && parsed.data.isCardSubscription) {
+    if (isSubscriptionExpense) {
       tags.push(SUBSCRIPTION_TAG);
     }
     if (wantsCard && includeManualStatementRef) {
@@ -195,6 +230,21 @@ export async function saveTransactionAction(
     }
 
     const wasManualStatement = isManualCardStatementTx({ notes: beforeRow.notes });
+    // Se for assinatura editada individualmente com dia de renovação informado, ajusta o dia
+    let editedDate = parsed.data.date;
+    if (
+      isSubscriptionExpense &&
+      !wasManualStatement &&
+      parsed.data.subscriptionBillingDay
+    ) {
+      const { year, month } = parseIsoParts(parsed.data.date);
+      const clampedDay = Math.min(
+        parsed.data.subscriptionBillingDay,
+        daysInMonth(year, month),
+      );
+      editedDate = formatPartsToIso(year, month, clampedDay);
+    }
+
     // Faturas manuais nunca são reclassificadas pelo fechamento
     const statementMonth = !effectiveCreditCardId
       ? null
@@ -202,7 +252,7 @@ export async function saveTransactionAction(
         ? beforeRow.statement_month
         : cardClosingDay !== null
           ? computeStatementMonth(
-              parsed.data.date,
+              editedDate,
               cardClosingDay,
               cardDueDay ?? undefined,
             )
@@ -214,8 +264,9 @@ export async function saveTransactionAction(
         type: parsed.data.type,
         description: parsed.data.description,
         amount_cents: parsed.data.amountCents,
-        date: parsed.data.date,
-        status: parsed.data.status,
+        date: editedDate,
+        status:
+          wantsCard && !wasManualStatement ? beforeRow.status : parsed.data.status,
         is_mandatory: parsed.data.isMandatory,
         is_clt_payroll_loan:
           parsed.data.type === "expense" ? parsed.data.isCltPayrollLoan : false,
@@ -227,7 +278,7 @@ export async function saveTransactionAction(
           parsed.data.type === "expense" && parsed.data.isCltPayrollLoan
             ? parsed.data.payrollLoanQ2Cents
             : 0,
-        category_id: parsed.data.categoryId,
+        category_id: effectiveCategoryId,
         account_id: effectiveAccountId,
         credit_card_id: effectiveCreditCardId,
         payment_method: dbPaymentMethod,
@@ -258,9 +309,8 @@ export async function saveTransactionAction(
     return { ok: true, message: "Lançamento atualizado." };
   }
 
-  // Novo lançamento (único, recorrente ou assinatura de cartão)
-  const isSubscriptionSeries =
-    wantsCard && parsed.data.isCardSubscription;
+  // Novo lançamento (único, recorrente ou assinatura mensal)
+  const isSubscriptionSeries = isSubscriptionExpense;
   const effectiveIsRecurring = parsed.data.isRecurring || isSubscriptionSeries;
   const effectiveFrequency = isSubscriptionSeries
     ? "monthly"
@@ -269,7 +319,7 @@ export async function saveTransactionAction(
     ? Math.max(2, parsed.data.recurrenceOccurrences)
     : 1;
 
-  // Se for assinatura no cartão com dia de cobrança informado, ajusta o dia base
+  // Se for assinatura com dia de renovação informado, fixa o dia em todas as cobranças
   let effectiveStartDate = parsed.data.date;
   if (isSubscriptionSeries && parsed.data.subscriptionBillingDay) {
     const { year, month } = parseIsoParts(parsed.data.date);
@@ -296,7 +346,7 @@ export async function saveTransactionAction(
         type: parsed.data.type,
         amount_cents: parsed.data.amountCents,
         start_date: effectiveStartDate,
-        category_id: parsed.data.categoryId,
+        category_id: effectiveCategoryId,
         credit_card_id: effectiveCreditCardId,
         is_mandatory: parsed.data.isMandatory,
         notes: finalNotesSubsequent,
@@ -321,22 +371,32 @@ export async function saveTransactionAction(
           )
         : null;
 
+    // Compras no cartão nunca nascem marcadas como pagas individualmente (pagam-se via fatura)
+    const rowStatus = wantsCard
+      ? ("pending" as const)
+      : idx === 0
+        ? parsed.data.status
+        : ("pending" as const);
+
     return {
       user_id: user.id,
       plan_id: parsed.data.planId,
-      category_id: parsed.data.categoryId,
+      category_id: effectiveCategoryId,
       account_id: effectiveAccountId,
       credit_card_id: effectiveCreditCardId,
       payment_method: dbPaymentMethod,
       recurrence_id: recurrenceId,
-      installment_number: occurrences > 1 ? idx + 1 : null,
-      installment_total: occurrences > 1 ? occurrences : null,
+      // Assinaturas não exibem nem gravam numeração de parcela (ex.: 1/12)
+      installment_number:
+        !isSubscriptionSeries && occurrences > 1 ? idx + 1 : null,
+      installment_total:
+        !isSubscriptionSeries && occurrences > 1 ? occurrences : null,
       statement_month: statementMonth,
       type: parsed.data.type,
       description: parsed.data.description,
       amount_cents: parsed.data.amountCents,
       date: occurrenceDate,
-      status: idx === 0 ? parsed.data.status : ("pending" as const),
+      status: rowStatus,
       is_mandatory: parsed.data.isMandatory,
       is_clt_payroll_loan:
         parsed.data.type === "expense" ? parsed.data.isCltPayrollLoan : false,
@@ -378,9 +438,11 @@ export async function saveTransactionAction(
   return {
     ok: true,
     message:
-      occurrences > 1
-        ? `${occurrences} lançamentos recorrentes criados.`
-        : "Lançamento salvo com sucesso.",
+      isSubscriptionSeries
+        ? `Assinatura salva (${occurrences} meses previstos).`
+        : occurrences > 1
+          ? `${occurrences} lançamentos recorrentes criados.`
+          : "Lançamento salvo com sucesso.",
   };
 }
 

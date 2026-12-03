@@ -28,6 +28,19 @@ export const SUBSCRIPTION_TAG = "[assinatura]";
 export const INCLUDED_IN_STATEMENT_TAG = "[incluida-na-fatura]";
 export const PIX_CREDIT_TAG = "[pix-no-credito]";
 
+/**
+ * Regra do dia exato do fechamento do cartão:
+ * - `true` (padrão): compra feita no próprio dia de fechamento (`day <= closingDay`)
+ *   ainda entra na fatura que fecha nesse dia; a partir do dia seguinte (`day > closingDay`)
+ *   vai para a próxima fatura.
+ * - `false`: compra feita no dia de fechamento (`day >= closingDay`) já entra na próxima fatura.
+ */
+export const DEFAULT_CLOSING_DAY_INCLUDES_PURCHASE = true;
+
+export interface StatementMonthRuleOptions {
+  closingDayIncludesPurchase?: boolean;
+}
+
 const SHORT_MONTHS_PT = [
   "jan",
   "fev",
@@ -206,26 +219,83 @@ function maxAlertLevel(a: CardAlertLevel, b: CardAlertLevel): CardAlertLevel {
 }
 
 /**
+ * Formata YYYY-MM-DD como "DD/MM" (ex.: "2026-12-25" -> "25/12").
+ */
+export function formatShortDayMonthPt(isoDate: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  if (!m) return isoDate;
+  return `${m[3]}/${m[2]}`;
+}
+
+/**
+ * Formata texto claro de qual fatura uma compra entra, com datas de fechamento e vencimento.
+ * Exemplo (fecha 25, vence 01, jan/27):
+ *   "Entra na fatura de jan/27 · fecha 25/12 · vence 01/01"
+ */
+export function formatStatementEntryLabel(
+  statementMonth: string,
+  closingDay: number,
+  dueDay: number,
+): string {
+  const { closingDateIso, dueDateIso } = getStatementDates(
+    statementMonth,
+    closingDay,
+    dueDay,
+  );
+  return `Entra na fatura de ${formatStatementMonthPt(statementMonth)} · fecha ${formatShortDayMonthPt(closingDateIso)} · vence ${formatShortDayMonthPt(dueDateIso)}`;
+}
+
+/**
+ * Retorna true quando o lançamento é uma compra/assinatura/parcela individual no cartão de crédito
+ * (ou seja, NÃO é conta a pagar avulsa, nem pagamento de fatura, nem fatura manual consolidada).
+ */
+export function isCardPurchaseTx(tx: {
+  creditCardId?: string | null;
+  credit_card_id?: string | null;
+  type: "income" | "expense" | "savings";
+  statementPaymentId?: string | null;
+  statement_payment_id?: string | null;
+  notes?: string | null;
+  isManualStatement?: boolean;
+}): boolean {
+  const cardId = tx.creditCardId ?? tx.credit_card_id;
+  const stmtPayId = tx.statementPaymentId ?? tx.statement_payment_id;
+  if (!cardId || tx.type !== "expense" || stmtPayId) return false;
+  return !isManualCardStatementTx(tx);
+}
+
+/**
  * Determina a competência (YYYY-MM) da fatura para uma compra no cartão,
  * definida sempre pela DATA DE VENCIMENTO da fatura.
  *
+ * Regra do dia exato de fechamento (configurável em `options.closingDayIncludesPurchase`):
+ * - `true` (padrão): `day <= closingDay` entra na fatura atual; `day > closingDay` entra na próxima.
+ * - `false`: `day < closingDay` entra na fatura atual; `day >= closingDay` entra na próxima.
+ *
  * Exemplo 1 (PicPay: fecha 14, vence 20 — dueDay >= closingDay):
- *   - Compra em 2027-01-10 (<= 14) -> fecha 14/01, vence 20/01 -> "2027-01" (jan/27)
+ *   - Compra em 2027-01-14 (<= 14) -> fecha 14/01, vence 20/01 -> "2027-01" (jan/27)
  *   - Compra em 2027-01-15 (> 14)  -> fecha 14/02, vence 20/02 -> "2027-02" (fev/27)
  * Exemplo 2 (Nubank: fecha 25, vence 01 — dueDay < closingDay):
- *   - Compra em 2026-12-20 (<= 25) -> fecha 25/12, vence 01/01/2027 -> "2027-01" (jan/27)
+ *   - Compra em 2026-12-25 (<= 25) -> fecha 25/12, vence 01/01/2027 -> "2027-01" (jan/27)
  *   - Compra em 2026-12-26 (> 25)  -> fecha 25/01/2027, vence 01/02/2027 -> "2027-02" (fev/27)
  */
 export function computeStatementMonth(
   purchaseDateIso: string,
   closingDay: number,
   dueDay?: number,
+  options?: StatementMonthRuleOptions,
 ): string {
   const { year, month, day } = parseIsoParts(purchaseDateIso);
   const clampedClosing = Math.min(closingDay, daysInMonth(year, month));
+  const includeClosingDay =
+    options?.closingDayIncludesPurchase ?? DEFAULT_CLOSING_DAY_INCLUDES_PURCHASE;
+
+  const fitsCurrentClosing = includeClosingDay
+    ? day <= clampedClosing
+    : day < clampedClosing;
 
   let closingYm: string;
-  if (day <= clampedClosing) {
+  if (fitsCurrentClosing) {
     closingYm = `${year}-${String(month).padStart(2, "0")}`;
   } else {
     const nextMonthDate = new Date(Date.UTC(year, month, 1));
@@ -689,5 +759,183 @@ export function pickBestCardForToday(params: {
       best.daysUntilDue === 1
         ? "1 dia até o vencimento"
         : `${best.daysUntilDue} dias até o vencimento`,
+  };
+}
+
+export interface CardStatementBillEntry {
+  id: string;
+  cardId: string;
+  cardName: string;
+  cardColor: string;
+  closingDay: number;
+  dueDay: number;
+  statementMonth: string; // YYYY-MM (mês de vencimento)
+  closingDateIso: string;
+  dueDateIso: string;
+  description: string;
+  totalCents: Cents;
+  paidCents: Cents;
+  pendingCents: Cents;
+  status: "paid" | "pending";
+  statementStatus: CardStatementStatus;
+  transactionCount: number;
+}
+
+/**
+ * Consolida as faturas de cada cartão por competência (YYYY-MM de vencimento),
+ * retornando valor total, valor pago, valor pendente e data de vencimento real.
+ *
+ * Usado em "Próximas contas", "Disponível por dia" e previsões para que
+ * compras individuais no cartão nunca entrem como contas avulsas nem marquem "Atrasada".
+ */
+export function buildCardStatementBills(params: {
+  cards: readonly CardSummaryInput[];
+  transactions: readonly CardTransactionInput[];
+  statements?: readonly CardStatementRecordInput[];
+  referenceDateIso: string;
+}): CardStatementBillEntry[] {
+  const { cards, transactions, statements = [], referenceDateIso } = params;
+  if (cards.length === 0) return [];
+
+  const cardById = new Map(cards.map((c) => [c.id, c]));
+  const monthsByCard = new Map<string, Set<string>>();
+
+  const registerMonth = (cardId: string, ym: string) => {
+    if (!/^\d{4}-\d{2}$/.test(ym)) return;
+    let set = monthsByCard.get(cardId);
+    if (!set) {
+      set = new Set<string>();
+      monthsByCard.set(cardId, set);
+    }
+    set.add(ym);
+  };
+
+  for (const tx of transactions) {
+    if (!tx.creditCardId || tx.type !== "expense" || tx.statementPaymentId) {
+      continue;
+    }
+    const card = cardById.get(tx.creditCardId);
+    if (!card) continue;
+    const ym = resolveTransactionStatementMonth(tx, card);
+    registerMonth(card.id, ym);
+  }
+
+  for (const st of statements) {
+    if (!cardById.has(st.creditCardId)) continue;
+    registerMonth(st.creditCardId, st.statementMonth);
+  }
+
+  const bills: CardStatementBillEntry[] = [];
+
+  for (const card of cards) {
+    const months = monthsByCard.get(card.id);
+    if (!months || months.size === 0) continue;
+
+    for (const ym of Array.from(months).sort()) {
+      const summary = computeCardStatementSummary(card, ym, transactions, {
+        referenceDateIso,
+        statements,
+      });
+      if (summary.statementTotalCents <= 0) continue;
+
+      bills.push({
+        id: `card-statement:${card.id}:${ym}`,
+        cardId: card.id,
+        cardName: card.name,
+        cardColor: card.color,
+        closingDay: card.closingDay,
+        dueDay: card.dueDay,
+        statementMonth: ym,
+        closingDateIso: summary.closingDateIso,
+        dueDateIso: summary.dueDateIso,
+        description: `Fatura ${card.name} (${formatStatementMonthPt(ym)})`,
+        totalCents: summary.statementTotalCents,
+        paidCents: summary.statementPaidCents,
+        pendingCents: summary.statementPendingCents,
+        status: summary.statementPendingCents <= 0 ? "paid" : "pending",
+        statementStatus: summary.statementStatus,
+        transactionCount: summary.transactionCount,
+      });
+    }
+  }
+
+  return bills.sort(
+    (a, b) =>
+      a.dueDateIso.localeCompare(b.dueDateIso) ||
+      a.cardName.localeCompare(b.cardName, "pt-BR"),
+  );
+}
+
+export interface BudgetCycleTransaction {
+  id: string;
+  type: "income" | "expense" | "savings";
+  amountCents: Cents;
+  date: string;
+  status: "paid" | "pending";
+  isCltPayrollLoan?: boolean;
+  isNeutralTransferOrCardPayment?: boolean;
+  installmentTotal?: number | null;
+}
+
+/**
+ * Monta a lista de movimentações para o "Disponível por dia" e previsões:
+ * - Remove despesas individuais feitas em cartões cadastrados (compras, assinaturas e faturas manuais avulsas);
+ * - Substitui pela fatura consolidada de cada cartão, posicionada na data de vencimento (`dueDateIso`).
+ */
+export function buildBudgetTransactionsWithCardStatements(params: {
+  cards: readonly CardSummaryInput[];
+  transactions: readonly (CardTransactionInput & {
+    isCltPayrollLoan?: boolean;
+    isNeutralTransferOrCardPayment?: boolean;
+    installmentTotal?: number | null;
+  })[];
+  statements?: readonly CardStatementRecordInput[];
+  referenceDateIso: string;
+}): {
+  budgetTransactions: BudgetCycleTransaction[];
+  statementBills: CardStatementBillEntry[];
+} {
+  const cardIds = new Set(params.cards.map((c) => c.id));
+  const statementBills = buildCardStatementBills({
+    cards: params.cards,
+    transactions: params.transactions,
+    statements: params.statements,
+    referenceDateIso: params.referenceDateIso,
+  });
+
+  const nonCardTransactions: BudgetCycleTransaction[] = [];
+  for (const tx of params.transactions) {
+    // Despesas vinculadas a um cartão entram via fatura consolidada (nunca na data da compra)
+    if (tx.type === "expense" && tx.creditCardId && cardIds.has(tx.creditCardId)) {
+      continue;
+    }
+    nonCardTransactions.push({
+      id: tx.id,
+      type: tx.type,
+      amountCents: tx.amountCents,
+      date: tx.date,
+      status: tx.status,
+      isCltPayrollLoan: tx.isCltPayrollLoan,
+      isNeutralTransferOrCardPayment: tx.isNeutralTransferOrCardPayment,
+      installmentTotal: tx.installmentTotal,
+    });
+  }
+
+  const billTransactions: BudgetCycleTransaction[] = statementBills.map(
+    (bill) => ({
+      id: bill.id,
+      type: "expense",
+      amountCents: bill.totalCents,
+      date: bill.dueDateIso,
+      status: bill.status,
+      isCltPayrollLoan: false,
+      isNeutralTransferOrCardPayment: false,
+      installmentTotal: null,
+    }),
+  );
+
+  return {
+    budgetTransactions: [...nonCardTransactions, ...billTransactions],
+    statementBills,
   };
 }
