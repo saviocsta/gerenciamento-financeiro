@@ -5,18 +5,14 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - "android/**"
-      - "mobile-shell/**"
-      - "capacitor.config.ts"
+      - "android-native/**"
       - "src/lib/app-updates.ts"
       - "scripts/generate-android-version.mjs"
       - ".github/workflows/android-apk.yml"
   push:
     branches: [main]
     paths:
-      - "android/**"
-      - "mobile-shell/**"
-      - "capacitor.config.ts"
+      - "android-native/**"
       - "src/lib/app-updates.ts"
       - "scripts/generate-android-version.mjs"
       - ".github/workflows/android-apk.yml"
@@ -26,7 +22,7 @@ permissions:
 
 jobs:
   build-apk:
-    name: Compilar APK Android
+    name: Testar e Compilar APK Nativo (Kotlin + Compose)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout código
@@ -36,13 +32,13 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: "npm"
 
       - name: Configurar Java 21 (Temurin)
         uses: actions/setup-java@v4
         with:
           distribution: "temurin"
           java-version: "21"
+          cache: "gradle"
 
       - name: Garantir Android SDK 36 e licenças aceitas
         run: |
@@ -52,12 +48,6 @@ jobs:
           SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0" "platform-tools"
-
-      - name: Instalar dependências Node
-        run: npm ci
-
-      - name: Sincronizar Capacitor Android
-        run: npx cap sync android
 
       - name: Preparar keystore fixa de assinatura (Secrets)
         id: signing
@@ -105,27 +95,33 @@ jobs:
             echo "Secrets de assinatura ausentes; usando build debug de fallback."
           fi
 
-      - name: Compilar APK instalável
+      - name: Rodar testes unitários Kotlin e compilar APK nativo
         id: build_android
-        working-directory: android
+        working-directory: android-native
         env:
           ANDROID_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
-          APP_BASE_VER=$(node -e 'const fs=require("fs");const m=fs.readFileSync("../src/lib/app-updates.ts","utf8").match(/CURRENT_APP_VERSION\s*=\s*"([^"]+)"/);console.log(m?m[1]:"1.3.0")')
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "Erro: Secrets SUPABASE_URL e SUPABASE_ANON_KEY são obrigatórios para o APK nativo."
+            exit 1
+          fi
+          APP_BASE_VER=$(node -e 'const fs=require("fs");const m=fs.readFileSync("../src/lib/app-updates.ts","utf8").match(/CURRENT_APP_VERSION\s*=\s*"([^"]+)"/);console.log(m?m[1]:"2.0.0")')
           export ANDROID_VERSION_CODE=$((10 + GITHUB_RUN_NUMBER))
           export ANDROID_VERSION_NAME="${APP_BASE_VER}"
           echo "version_code=$ANDROID_VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "version_name=$ANDROID_VERSION_NAME" >> "$GITHUB_OUTPUT"
-          echo "Compilando versão $ANDROID_VERSION_NAME (versionCode=$ANDROID_VERSION_CODE)"
+          echo "Testando e compilando Meu Bolso Nativo v$ANDROID_VERSION_NAME (versionCode=$ANDROID_VERSION_CODE)"
           sed -i 's/\r$//' gradlew
           chmod +x gradlew
           if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
-            ./gradlew assembleRelease --no-daemon
+            ./gradlew testReleaseUnitTest assembleRelease --no-daemon
           else
-            ./gradlew assembleDebug --no-daemon
+            ./gradlew testDebugUnitTest assembleDebug --no-daemon
           fi
 
       - name: Validar assinatura e preparar MeuBolso-Android.apk
@@ -135,10 +131,10 @@ jobs:
         run: |
           mkdir -p dist-apk
           if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
-            APK_SRC="android/app/build/outputs/apk/release/app-release.apk"
+            APK_SRC="android-native/app/build/outputs/apk/release/app-release.apk"
             "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$APK_SRC"
           else
-            APK_SRC="android/app/build/outputs/apk/debug/app-debug.apk"
+            APK_SRC="android-native/app/build/outputs/apk/debug/app-debug.apk"
           fi
           cp "$APK_SRC" dist-apk/MeuBolso-Android.apk
           node scripts/generate-android-version.mjs

@@ -64,7 +64,7 @@ const bullets =
     : "- Melhorias gerais e correções.";
 
 const releaseNotesMd = [
-  `APK oficial assinado do **Meu Bolso** para Android (**v${versionName}**, build \`${versionCode}\`), conectado automaticamente a https://meu-bolso-sigma-five.vercel.app.`,
+  `APK oficial assinado do **Meu Bolso 2.0 Nativo** para Android (**v${versionName}**, build \`${versionCode}\`) — Kotlin + Jetpack Compose + Offline-First, sincronizado automaticamente com sua conta em https://meu-bolso-sigma-five.vercel.app.`,
   "",
   "### O que mudou nesta atualização",
   bullets,

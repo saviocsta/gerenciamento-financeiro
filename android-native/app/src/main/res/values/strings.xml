@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Meu Bolso</string>
+    <string name="shortcut_new_expense_short">Novo gasto</string>
+    <string name="shortcut_new_expense_long">Lançar novo gasto rápido</string>
+    <string name="notification_listener_label">Meu Bolso · Captura de gastos bancários</string>
+</resources>

@@ -33,7 +33,7 @@ export interface AppVersionApiResponse {
   checkedAt: string;
 }
 
-export const CURRENT_APP_VERSION = "1.7.0";
+export const CURRENT_APP_VERSION = "2.0.0";
 
 export const ANDROID_RELEASE_TAG = "android-latest";
 export const ANDROID_REPO_SLUG = "saviocsta/gerenciamento-financeiro";
@@ -47,6 +47,19 @@ export const DISMISSED_ANDROID_BUILD_STORAGE_KEY =
 export const OPEN_WHATS_NEW_EVENT = "meubolso:open-whats-new";
 
 export const APP_CHANGELOG: readonly AppReleaseEntry[] = [
+  {
+    version: "2.0.0",
+    date: "2026-12-03",
+    title: "Meu Bolso 2.0 — App Android 100% Nativo, Offline-First e Instantâneo",
+    highlights: [
+      "Reescrito 100% em Kotlin + Jetpack Compose + Material 3: abertura instantânea, troca de abas em 0ms e fluidez nativa de 60/120fps sem WebView.",
+      "Funciona 100% offline com banco local SQLite (Room): consulte saldos, crie/edite gastos, marque contas pagas e lance compras no cartão sem internet, com sincronização automática bidirecional ao reconectar.",
+      "Mesmas regras financeiras exatas do site: Em conta hoje + Disponível por dia unificados, compras no cartão com status \"No cartão\" → \"Paga\", faturas consolidadas, assinaturas com data fixa e estorno/crédito na fatura.",
+      "Lançamento rápido por frase natural totalmente offline (ex.: \"Mercado 87,50 no Nubank\", \"Netflix 39,90 assinatura todo dia 15\") e calendário financeiro mensal interativo.",
+      "Recursos nativos exclusivos do Android: bloqueio por biometria/PIN real, leitura opcional de notificações bancárias (Nubank, PicPay, Inter, Itaú e outros) 100% no aparelho com aprovação em 1 toque e Widget nativo \"Disponível por dia\" atualizado em tempo real.",
+      "Atualiza direto por cima do APK anterior mantendo sua conta e todos os seus dados sincronizados com o site.",
+    ],
+  },
   {
     version: "1.7.0",
     date: "2026-12-01",

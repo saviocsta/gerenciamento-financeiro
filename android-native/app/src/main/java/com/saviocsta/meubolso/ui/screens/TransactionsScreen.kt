@@ -1,0 +1,576 @@
+package com.saviocsta.meubolso.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.FormatListBulleted
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.saviocsta.meubolso.core.theme.MbColors
+import com.saviocsta.meubolso.core.theme.parseHexColor
+import com.saviocsta.meubolso.data.local.TransactionEntity
+import com.saviocsta.meubolso.domain.finance.AccountAndCycleEngine
+import com.saviocsta.meubolso.domain.finance.CreditCardEngine
+import com.saviocsta.meubolso.domain.finance.MoneyAndDates
+import com.saviocsta.meubolso.ui.ComputedDashboardState
+import com.saviocsta.meubolso.ui.components.MbCard
+import com.saviocsta.meubolso.ui.components.StatusPill
+import com.saviocsta.meubolso.ui.components.mbTextFieldColors
+import java.time.LocalDate
+
+@Composable
+fun TransactionsScreen(
+    dashboard: ComputedDashboardState,
+    hideValues: Boolean,
+    onOpenQuickEntry: () -> Unit,
+    onOpenNewForDate: (String) -> Unit,
+    onEditTransaction: (TransactionEntity) -> Unit,
+    onToggleStatus: (String) -> Unit,
+) {
+    val snap = dashboard.snapshot
+    val today = dashboard.todayIso
+    var selectedMonth by remember { mutableStateOf(today.take(7)) }
+    var search by remember { mutableStateOf("") }
+    var displayMode by remember { mutableStateOf("list") } // "list" | "calendar"
+    var selectedCalendarDay by remember { mutableStateOf(today) }
+
+    val catById = remember(snap.categories) { snap.categories.associateBy { it.id } }
+    val cardById = remember(snap.creditCards) { snap.creditCards.associateBy { it.id } }
+    val paidStatementKeys = remember(snap.statements) {
+        snap.statements.filter { it.status == "paid" }.map { "${it.creditCardId}:${it.statementMonth}" }.toSet()
+    }
+
+    val monthTransactions = remember(snap.transactions, selectedMonth, search) {
+        val q = search.trim().lowercase()
+        snap.transactions.filter { tx ->
+            tx.deletedAt == null &&
+                tx.date.startsWith(selectedMonth) &&
+                (q.isEmpty() || tx.description.lowercase().contains(q))
+        }.sortedByDescending { it.date }
+    }
+
+    val autoEventsInMonth = remember(snap.paySchedules, snap.payEvents, snap.holidays, selectedMonth, today) {
+        AccountAndCycleEngine.buildEffectivePayEvents(
+            schedules = snap.paySchedules,
+            manualEvents = snap.payEvents,
+            months = listOf(selectedMonth),
+            holidays = snap.holidays,
+        ).filter { it.amountCents > 0L && it.adjustedDate.startsWith(selectedMonth) && !AccountAndCycleEngine.isUnconfirmedPastExpected(it, today) }
+    }
+
+    val openingBalance = remember(dashboard, selectedMonth) {
+        val base = dashboard.balanceBase ?: return@remember 0L
+        AccountAndCycleEngine.calculateMonthOpeningBalanceCents(
+            targetMonth = selectedMonth,
+            initialBalanceCents = base.initialBalanceCents,
+            initialBalanceDate = base.initialBalanceDate,
+            schedules = snap.paySchedules,
+            manualEvents = snap.payEvents,
+            transactions = dashboard.budgetTransactions,
+            holidays = snap.holidays,
+            todayIso = today,
+        )
+    }
+
+    val monthIncomes = remember(monthTransactions, autoEventsInMonth) {
+        val manual = monthTransactions
+            .filter { it.type == "income" && !CreditCardEngine.isNeutralForBudgetTotals(it) }
+            .sumOf { it.amountCents }
+        manual + autoEventsInMonth.sumOf { it.amountCents }
+    }
+
+    val monthExpenses = remember(dashboard.budgetTransactions, selectedMonth, search, monthTransactions) {
+        if (search.isBlank()) {
+            dashboard.budgetTransactions
+                .filter { it.date.startsWith(selectedMonth) && it.type == "expense" && !it.isCltPayrollLoan && !it.isNeutral }
+                .sumOf { it.amountCents }
+        } else {
+            monthTransactions
+                .filter { it.type == "expense" && !it.isCltPayrollLoan && !CreditCardEngine.isNeutralForBudgetTotals(it) }
+                .sumOf { it.amountCents }
+        }
+    }
+
+    val monthSavings = remember(monthTransactions) {
+        monthTransactions
+            .filter { it.type == "savings" && !CreditCardEngine.isNeutralForBudgetTotals(it) }
+            .sumOf { it.amountCents }
+    }
+
+    val monthNet = monthIncomes - monthExpenses - monthSavings
+    val accumulatedBalance = openingBalance + monthNet
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MbColors.Background),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 104.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // Seletor de mês + botão Rápido
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(50),
+                    color = MbColors.Surface,
+                    border = BorderStroke(0.5.dp, MbColors.Border),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        IconButton(onClick = { selectedMonth = MoneyAndDates.addYearMonths(selectedMonth, -1) }) {
+                            Icon(Icons.Rounded.ChevronLeft, contentDescription = "Mês anterior", tint = MbColors.FgMuted)
+                        }
+                        Text(
+                            text = MoneyAndDates.formatYearMonthPt(selectedMonth).uppercase(),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MbColors.Fg,
+                        )
+                        IconButton(onClick = { selectedMonth = MoneyAndDates.addYearMonths(selectedMonth, 1) }) {
+                            Icon(Icons.Rounded.ChevronRight, contentDescription = "Próximo mês", tint = MbColors.FgMuted)
+                        }
+                    }
+                }
+
+                Surface(
+                    modifier = Modifier.clickable(onClick = onOpenQuickEntry),
+                    shape = RoundedCornerShape(50),
+                    color = MbColors.ActiveSurface,
+                    border = BorderStroke(0.5.dp, MbColors.Accent.copy(alpha = 0.45f)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = MbColors.Accent, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Rápido", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MbColors.Accent)
+                    }
+                }
+            }
+        }
+
+        // Busca + Alternador Lista | Calendário
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    modifier = Modifier.weight(1f),
+                    placeholder = { Text("Buscar...", fontSize = 13.sp) },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = MbColors.FgMuted, modifier = Modifier.size(18.dp)) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(50),
+                    colors = mbTextFieldColors(),
+                )
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MbColors.Surface,
+                    border = BorderStroke(0.5.dp, MbColors.Border),
+                ) {
+                    Row(modifier = Modifier.padding(3.dp)) {
+                        IconButton(
+                            onClick = { displayMode = "list" },
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(if (displayMode == "list") MbColors.SegmentActive else Color.Transparent),
+                        ) {
+                            Icon(Icons.Rounded.FormatListBulleted, contentDescription = "Lista", tint = if (displayMode == "list") MbColors.Fg else MbColors.FgMuted, modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(
+                            onClick = {
+                                displayMode = "calendar"
+                                if (!selectedCalendarDay.startsWith(selectedMonth)) {
+                                    selectedCalendarDay = if (today.startsWith(selectedMonth)) today else "$selectedMonth-01"
+                                }
+                            },
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(if (displayMode == "calendar") MbColors.SegmentActive else Color.Transparent),
+                        ) {
+                            Icon(Icons.Rounded.CalendarMonth, contentDescription = "Calendário", tint = if (displayMode == "calendar") MbColors.Fg else MbColors.FgMuted, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+        }
+
+        // Card unificado de Saldo acumulado (com saldo inicial das contas!)
+        item {
+            MbCard(cornerRadius = 22.dp, contentPadding = 18.dp) {
+                Text("Saldo acumulado", fontSize = 12.sp, color = MbColors.FgMuted)
+                Text(
+                    text = MoneyAndDates.formatBrl(accumulatedBalance, hideValues = hideValues),
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (accumulatedBalance < 0L) MbColors.Danger else MbColors.Success,
+                )
+                Spacer(Modifier.height(4.dp))
+                val openingLabel = if (dashboard.balanceBase?.initialBalanceDate?.startsWith(selectedMonth) == true) {
+                    "Em conta (saldo inicial)"
+                } else {
+                    "Saldo anterior"
+                }
+                Text(
+                    text = "$openingLabel: ${MoneyAndDates.formatBrl(openingBalance, hideValues)} · Este mês: ${MoneyAndDates.formatBrl(monthNet, hideValues)}",
+                    fontSize = 12.sp,
+                    color = MbColors.FgMuted,
+                )
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider(color = MbColors.Border, thickness = 0.5.dp)
+                Spacer(Modifier.height(12.dp))
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Entradas", fontSize = 11.sp, color = MbColors.FgMuted)
+                        Text(MoneyAndDates.formatBrl(monthIncomes, hideValues, "+"), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MbColors.Success)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Saídas", fontSize = 11.sp, color = MbColors.FgMuted)
+                        Text(MoneyAndDates.formatBrl(monthExpenses, hideValues, "-"), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MbColors.Danger)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Guardado", fontSize = 11.sp, color = MbColors.FgMuted)
+                        Text(MoneyAndDates.formatBrl(monthSavings, hideValues), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MbColors.Accent)
+                    }
+                }
+            }
+        }
+
+        if (displayMode == "calendar") {
+            item {
+                val ymParts = selectedMonth.split("-")
+                val year = ymParts[0].toInt()
+                val monthNum = ymParts[1].toInt()
+                val totalDays = MoneyAndDates.daysInMonth(year, monthNum)
+                val firstDayOfWeek = LocalDate.of(year, monthNum, 1).dayOfWeek.value % 7 // 0=Dom
+                val effectiveSelected = if (selectedCalendarDay.startsWith(selectedMonth)) selectedCalendarDay else "$selectedMonth-01"
+
+                val dayBalances = remember(selectedMonth, openingBalance, autoEventsInMonth, dashboard.statementBills, monthTransactions) {
+                    val map = mutableMapOf<String, Long>()
+                    var running = openingBalance
+                    for (d in 1..totalDays) {
+                        val iso = MoneyAndDates.clampDate(year, monthNum, d)
+                        val inc = autoEventsInMonth.filter { it.adjustedDate == iso }.sumOf { it.amountCents } +
+                            monthTransactions.filter { it.date == iso && it.type == "income" && !CreditCardEngine.isNeutralForBudgetTotals(it) }.sumOf { it.amountCents }
+                        val out = dashboard.statementBills.filter { it.dueDateIso == iso }.sumOf { it.totalCents } +
+                            monthTransactions.filter { it.date == iso && it.type != "income" && it.creditCardId == null && !it.isCltPayrollLoan && !CreditCardEngine.isNeutralForBudgetTotals(it) }.sumOf { it.amountCents }
+                        running += inc - out
+                        map[iso] = running
+                    }
+                    map
+                }
+
+                MbCard(cornerRadius = 22.dp, contentPadding = 14.dp) {
+                    val weekdays = listOf("Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb")
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        weekdays.forEach { wd ->
+                            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                Text(wd, fontSize = 11.sp, color = MbColors.FgMuted)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    val cells = List(firstDayOfWeek) { null } + (1..totalDays).toList()
+                    cells.chunked(7).forEach { week ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            for (slot in 0 until 7) {
+                                val dayNum = week.getOrNull(slot)
+                                if (dayNum == null) {
+                                    Spacer(modifier = Modifier.weight(1f).height(44.dp))
+                                } else {
+                                    val iso = MoneyAndDates.clampDate(year, monthNum, dayNum)
+                                    val isSel = iso == effectiveSelected
+                                    val hasIn = autoEventsInMonth.any { it.adjustedDate == iso } || monthTransactions.any { it.date == iso && it.type == "income" }
+                                    val hasOut = monthTransactions.any { it.date == iso && it.type == "expense" && it.creditCardId == null }
+                                    val hasCardOrSub = dashboard.statementBills.any { it.dueDateIso == iso } || monthTransactions.any { it.date == iso && (it.creditCardId != null || CreditCardEngine.isSubscription(it.notes)) }
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(44.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(if (isSel) MbColors.ActiveSurface else Color.Transparent)
+                                            .border(
+                                                width = if (isSel || iso == today) 1.dp else 0.dp,
+                                                color = if (isSel) MbColors.Accent else if (iso == today) MbColors.Accent.copy(alpha = 0.45f) else Color.Transparent,
+                                                shape = RoundedCornerShape(12.dp),
+                                            )
+                                            .clickable { selectedCalendarDay = iso },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text(dayNum.toString(), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MbColors.Fg)
+                                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                if (hasIn) Box(Modifier.size(5.dp).clip(CircleShape).background(MbColors.Success))
+                                                if (hasOut) Box(Modifier.size(5.dp).clip(CircleShape).background(MbColors.Danger))
+                                                if (hasCardOrSub) Box(Modifier.size(5.dp).clip(CircleShape).background(MbColors.Accent))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    HorizontalDivider(color = MbColors.Border, thickness = 0.5.dp)
+                    Spacer(Modifier.height(10.dp))
+
+                    val endBal = dayBalances[effectiveSelected] ?: openingBalance
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column {
+                            Text(MoneyAndDates.formatIsoBr(effectiveSelected), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = MbColors.Fg)
+                            Text(
+                                "Saldo previsto no fim do dia: ${MoneyAndDates.formatBrl(endBal, hideValues)}",
+                                fontSize = 12.sp,
+                                color = if (endBal < 0L) MbColors.Danger else MbColors.FgMuted,
+                            )
+                        }
+                        Surface(
+                            modifier = Modifier.clickable { onOpenNewForDate(effectiveSelected) },
+                            shape = RoundedCornerShape(50),
+                            color = MbColors.ActiveSurface,
+                            border = BorderStroke(0.5.dp, MbColors.Accent.copy(alpha = 0.4f)),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, tint = MbColors.Accent, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Lançar", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MbColors.Accent)
+                            }
+                        }
+                    }
+
+                    val dayAuto = autoEventsInMonth.filter { it.adjustedDate == effectiveSelected }
+                    val dayBills = dashboard.statementBills.filter { it.dueDateIso == effectiveSelected }
+                    val dayTxs = monthTransactions.filter { it.date == effectiveSelected }
+
+                    if (dayAuto.isEmpty() && dayBills.isEmpty() && dayTxs.isEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text("Nenhuma movimentação prevista nesta data.", fontSize = 12.sp, color = MbColors.FgMuted)
+                    } else {
+                        Spacer(Modifier.height(8.dp))
+                        dayAuto.forEach { ev ->
+                            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(ev.label, fontSize = 13.sp, color = MbColors.Fg)
+                                Text(MoneyAndDates.formatBrl(ev.amountCents, hideValues, "+"), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MbColors.Success)
+                            }
+                        }
+                        dayBills.forEach { bill ->
+                            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(bill.description, fontSize = 13.sp, color = MbColors.Accent)
+                                Text(MoneyAndDates.formatBrl(bill.totalCents, hideValues, "-"), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MbColors.Danger)
+                            }
+                        }
+                        dayTxs.forEach { tx ->
+                            Row(
+                                Modifier.fillMaxWidth().clickable { onEditTransaction(tx) }.padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(tx.description, fontSize = 13.sp, color = MbColors.Fg)
+                                Text(
+                                    MoneyAndDates.formatBrl(tx.amountCents, hideValues, if (tx.type == "income") "+" else "-"),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (tx.type == "income") MbColors.Success else MbColors.Danger,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            if (monthTransactions.isEmpty()) {
+                item {
+                    MbCard {
+                        Text("Nenhum lançamento neste mês.", fontSize = 14.sp, color = MbColors.FgMuted)
+                    }
+                }
+            } else {
+                items(monthTransactions, key = { it.id }) { tx ->
+                    val cat = tx.categoryId?.let { catById[it] }
+                    val card = tx.creditCardId?.let { cardById[it] }
+                    val isCardPurchase = CreditCardEngine.isCardPurchaseTx(tx)
+                    val isSub = CreditCardEngine.isSubscription(tx.notes)
+                    val resolvedStmtYm = if (card != null) CreditCardEngine.resolveTransactionStatementMonth(tx, card) else null
+                    val isPaid = if (isCardPurchase) {
+                        tx.status == "paid" || (card != null && resolvedStmtYm != null && "${card.id}:$resolvedStmtYm" in paidStatementKeys)
+                    } else {
+                        tx.status == "paid"
+                    }
+                    val subDay = tx.date.takeLast(2).toIntOrNull() ?: 1
+                    val pmLabel = when {
+                        card != null && CreditCardEngine.isPixCredit(tx.notes) -> "Pix no crédito · ${card.name}"
+                        card != null -> "Cartão ${card.name}"
+                        else -> tx.paymentMethod.replaceFirstChar { it.uppercase() }
+                    }
+
+                    MbCard(
+                        cornerRadius = 18.dp,
+                        contentPadding = 14.dp,
+                        modifier = Modifier.clickable { onEditTransaction(tx) },
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(parseHexColor(cat?.color, if (isSub) MbColors.Accent else MbColors.FgMuted).copy(alpha = 0.2f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = if (isSub) Icons.Rounded.Repeat else Icons.Rounded.FormatListBulleted,
+                                    contentDescription = null,
+                                    tint = parseHexColor(cat?.color, if (isSub) MbColors.Accent else MbColors.FgMuted),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = tx.description,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = if (isPaid) MbColors.FgMuted else MbColors.Fg,
+                                        textDecoration = if (isPaid) TextDecoration.LineThrough else TextDecoration.None,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    if (isSub) {
+                                        StatusPill("Assinatura · todo dia $subDay")
+                                    } else if (tx.installmentNumber != null && tx.installmentTotal != null) {
+                                        StatusPill("${tx.installmentNumber}/${tx.installmentTotal}")
+                                    }
+                                }
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = "${MoneyAndDates.formatShortDayMonth(tx.date)} · ${cat?.name ?: if (isSub) "Assinaturas" else "Sem categoria"} · $pmLabel",
+                                    fontSize = 12.sp,
+                                    color = MbColors.FgMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (isCardPurchase && card != null && resolvedStmtYm != null) {
+                                    Text(
+                                        text = CreditCardEngine.formatStatementEntryLabel(resolvedStmtYm, card.closingDay, card.dueDay),
+                                        fontSize = 11.sp,
+                                        color = MbColors.FgMuted.copy(alpha = 0.85f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = MoneyAndDates.formatBrl(
+                                        tx.amountCents,
+                                        hideValues = hideValues,
+                                        prefix = if (tx.type == "income") "+" else "-",
+                                    ),
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = when (tx.type) {
+                                        "income" -> MbColors.Success
+                                        "savings" -> MbColors.Accent
+                                        else -> MbColors.Danger
+                                    },
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                if (isCardPurchase) {
+                                    StatusPill(
+                                        text = if (isPaid) "Paga" else "No cartão",
+                                        color = if (isPaid) MbColors.Success else MbColors.Accent,
+                                        backgroundColor = if (isPaid) MbColors.Success.copy(alpha = 0.15f) else MbColors.ActiveSurface,
+                                    )
+                                } else {
+                                    IconButton(
+                                        onClick = { onToggleStatus(tx.id) },
+                                        modifier = Modifier.size(28.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isPaid) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                            contentDescription = if (isPaid) "Marcar pendente" else "Marcar pago",
+                                            tint = if (isPaid) MbColors.Success else MbColors.FgMuted,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

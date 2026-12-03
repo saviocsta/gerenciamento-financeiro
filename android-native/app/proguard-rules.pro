@@ -1,0 +1,3 @@
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+-keep class com.saviocsta.meubolso.data.remote.** { *; }
+-keep class com.saviocsta.meubolso.data.local.** { *; }
