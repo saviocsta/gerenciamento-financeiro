@@ -1,11 +1,11 @@
 "use client";
 
 import { App } from "@capacitor/app";
-import { Browser } from "@capacitor/browser";
 import { Capacitor } from "@capacitor/core";
 import {
   CheckCircle2,
   Download,
+  ExternalLink,
   RefreshCw,
   Smartphone,
   Sparkles,
@@ -15,6 +15,7 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   ANDROID_APK_DOWNLOAD_URL,
+  ANDROID_RELEASE_PAGE_URL,
   APP_CHANGELOG,
   CURRENT_APP_VERSION,
   hasNewerAndroidVersion,
@@ -41,19 +42,19 @@ type CheckState =
       message: string;
     };
 
-async function openApkDownload(url: string) {
+function openApkDownload(url: string) {
+  if (typeof window === "undefined") return;
   try {
-    if (typeof window !== "undefined" && Capacitor.isNativePlatform()) {
-      await Browser.open({
-        url,
-        toolbarColor: "#0B1120",
-      });
-      return;
-    }
+    const link = document.createElement("a");
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
   } catch {
-    // fallback abaixo
+    window.open(url, "_blank", "noopener,noreferrer");
   }
-  window.open(url, "_blank", "noopener,noreferrer");
 }
 
 export function AppUpdatesCard() {
@@ -242,16 +243,25 @@ export function AppUpdatesCard() {
                 </ul>
               )}
             </div>
-            <Button
-              type="button"
-              onClick={() =>
-                void openApkDownload(checkState.remote.downloadUrl)
-              }
-              className="shrink-0 rounded-full bg-[var(--fab-bg)] px-4 text-xs font-medium text-[var(--fab-fg)] hover:opacity-95"
-            >
-              <Download className="h-3.5 w-3.5" aria-hidden="true" />
-              Baixar e instalar atualização
-            </Button>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                onClick={() => openApkDownload(checkState.remote.downloadUrl)}
+                className="shrink-0 rounded-full bg-[var(--fab-bg)] px-4 text-xs font-medium text-[var(--fab-fg)] hover:opacity-95"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Baixar no navegador
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => openApkDownload(checkState.remote.releaseUrl)}
+                className="shrink-0 rounded-full border-[0.5px] border-[var(--border)] px-3.5 text-xs font-medium"
+              >
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                GitHub
+              </Button>
+            </div>
           </div>
         </div>
       )}
@@ -264,7 +274,7 @@ export function AppUpdatesCard() {
               type="button"
               variant="outline"
               onClick={() =>
-                void openApkDownload(
+                openApkDownload(
                   checkState.remote?.downloadUrl ?? ANDROID_APK_DOWNLOAD_URL,
                 )
               }
@@ -274,6 +284,19 @@ export function AppUpdatesCard() {
               {nativeInfo?.isAndroidApp
                 ? "Baixar APK novamente"
                 : "Baixar app Android (APK)"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() =>
+                openApkDownload(
+                  checkState.remote?.releaseUrl ?? ANDROID_RELEASE_PAGE_URL,
+                )
+              }
+              className="min-h-9 rounded-full border-[0.5px] border-[var(--border)] px-4 text-xs font-medium"
+            >
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              Abrir página da Release
             </Button>
           </div>
         </div>

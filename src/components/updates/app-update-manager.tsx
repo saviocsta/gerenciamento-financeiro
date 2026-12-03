@@ -1,10 +1,9 @@
 "use client";
 
 import { App } from "@capacitor/app";
-import { Browser } from "@capacitor/browser";
 import { Capacitor } from "@capacitor/core";
 import { AnimatePresence, motion } from "framer-motion";
-import { CheckCircle2, Download, Sparkles, X } from "lucide-react";
+import { CheckCircle2, Download, ExternalLink, Sparkles, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useAppReducedMotion } from "@/components/motion/motion-provider";
 import { MotionSheet } from "@/components/motion/primitives";
@@ -23,19 +22,24 @@ import {
 } from "@/lib/app-updates";
 import { formatIsoDateBr } from "@/lib/finance/dates";
 
-async function openExternalDownload(url: string) {
+/**
+ * Abre o link de download no navegador completo do sistema (fora do Chrome Custom Tab),
+ * evitando que o Chrome Custom Tab trave o download de .apk em 100% durante a verificação.
+ * Como `github.com` está fora de `allowNavigation` no Capacitor, o WebView delega via Intent.ACTION_VIEW.
+ */
+function openExternalDownload(url: string) {
+  if (typeof window === "undefined") return;
   try {
-    if (typeof window !== "undefined" && Capacitor.isNativePlatform()) {
-      await Browser.open({
-        url,
-        toolbarColor: "#0B1120",
-      });
-      return;
-    }
+    const link = document.createElement("a");
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
   } catch {
-    // fallback abaixo
+    window.open(url, "_blank", "noopener,noreferrer");
   }
-  window.open(url, "_blank", "noopener,noreferrer");
 }
 
 export function AppUpdateManager() {
@@ -236,12 +240,23 @@ export function AppUpdateManager() {
                 <Button
                   type="button"
                   onClick={() =>
-                    void openExternalDownload(androidUpdate.remote.downloadUrl)
+                    openExternalDownload(androidUpdate.remote.downloadUrl)
                   }
                   className="min-h-9 px-3.5 text-xs"
                 >
                   <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                  Baixar e atualizar
+                  Baixar no navegador
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    openExternalDownload(androidUpdate.remote.releaseUrl)
+                  }
+                  className="min-h-9 px-3 text-xs"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  Página da Release
                 </Button>
                 <Button
                   type="button"
