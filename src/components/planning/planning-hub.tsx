@@ -60,7 +60,12 @@ import {
 } from "@/lib/finance/business-days";
 import { formatIsoDateBr } from "@/lib/finance/dates";
 import { mapPayScheduleRowToResolved } from "@/lib/supabase/pay-schedule-mapper";
-import { isNeutralForBudgetTotals } from "@/lib/finance/accounts";
+import {
+  filterTransactionsRespectingAccountBalanceDates,
+  isNeutralForBudgetTotals,
+  resolvePlanBalanceBase,
+} from "@/lib/finance/accounts";
+import { buildBudgetTransactionsWithCardStatements } from "@/lib/finance/credit-cards";
 import {
   addYearMonths,
   calculateGoalProgress,
@@ -70,8 +75,10 @@ import {
 } from "@/lib/finance/forecast";
 import { parseBrlToCents } from "@/lib/finance/money";
 import type {
+  AccountRow,
   CategoryRow,
   CreditCardRow,
+  CreditCardStatementRow,
   GoalRow,
   HolidayRow,
   PayEventRow,
@@ -87,7 +94,9 @@ interface PlanningHubProps {
   payEvents: PayEventRow[];
   holidays: HolidayRow[];
   categories: CategoryRow[];
+  accounts?: AccountRow[];
   creditCards: CreditCardRow[];
+  creditCardStatements?: CreditCardStatementRow[];
   transactions: TransactionRow[];
   goals: GoalRow[];
 }
@@ -149,7 +158,9 @@ export function PlanningHub({
   payEvents,
   holidays,
   categories,
+  accounts = [],
   creditCards,
+  creditCardStatements = [],
   transactions,
   goals,
 }: PlanningHubProps) {
@@ -293,26 +304,91 @@ export function PlanningHub({
     [holidays],
   );
 
-  const txInputs = useMemo(
+  const accountInputs = useMemo(
     () =>
-      transactions.map((t) => ({
+      accounts.map((a) => ({
+        id: a.id,
+        name: a.name,
+        color: a.color,
+        initialBalanceCents: a.initial_balance_cents,
+        balanceDate: a.balance_date,
+        isActive: a.is_active,
+        sortOrder: a.sort_order,
+      })),
+    [accounts],
+  );
+
+  const balanceBase = useMemo(
+    () =>
+      resolvePlanBalanceBase({
+        planInitialBalanceCents: plan.initial_balance_cents,
+        planInitialBalanceDate: plan.initial_balance_date,
+        accounts: accountInputs,
+        transactions: transactions.map((t) => ({
+          id: t.id,
+          accountId: t.account_id,
+          creditCardId: t.credit_card_id,
+          type: t.type,
+          amountCents: t.amount_cents,
+          date: t.date,
+          status: t.status,
+          transferGroupId: t.transfer_group_id,
+          statementPaymentId: t.statement_payment_id,
+        })),
+      }),
+    [plan, accountInputs, transactions],
+  );
+
+  const txInputs = useMemo(() => {
+    const effectiveTxs = filterTransactionsRespectingAccountBalanceDates(
+      transactions,
+      accountInputs,
+    );
+    const { budgetTransactions } = buildBudgetTransactionsWithCardStatements({
+      cards: creditCards.map((c) => ({
+        id: c.id,
+        name: c.name,
+        color: c.color,
+        limitCents: c.limit_cents,
+        personalLimitCents: c.personal_limit_cents,
+        closingDay: c.closing_day,
+        dueDay: c.due_day,
+        last4: c.last4,
+        isActive: c.is_active,
+      })),
+      transactions: effectiveTxs.map((t) => ({
         id: t.id,
+        creditCardId: t.credit_card_id,
+        statementMonth: t.statement_month,
         type: t.type,
         amountCents: t.amount_cents,
         date: t.date,
         status: t.status,
+        statementPaymentId: t.statement_payment_id,
+        notes: t.notes,
         isCltPayrollLoan: t.is_clt_payroll_loan,
         isNeutralTransferOrCardPayment: isNeutralForBudgetTotals(t),
         installmentTotal: t.installment_total,
       })),
-    [transactions],
-  );
+      statements: creditCardStatements.map((s) => ({
+        id: s.id,
+        creditCardId: s.credit_card_id,
+        statementMonth: s.statement_month,
+        status: s.status,
+        paidAmountCents: s.paid_amount_cents,
+        paidAt: s.paid_at,
+        paidAccountId: s.paid_account_id,
+      })),
+      referenceDateIso: todayIso,
+    });
+    return budgetTransactions;
+  }, [transactions, accountInputs, creditCards, creditCardStatements, todayIso]);
 
   const baselineForecast = useMemo(
     () =>
       calculateMonthlyForecast({
-        initialBalanceCents: plan.initial_balance_cents,
-        initialBalanceDate: plan.initial_balance_date,
+        initialBalanceCents: balanceBase.initialBalanceCents,
+        initialBalanceDate: balanceBase.initialBalanceDate,
         startMonth: currentMonth,
         endMonth: resolvedEndMonth,
         schedules: scheduleInputs,
@@ -322,7 +398,7 @@ export function PlanningHub({
         todayIso,
       }),
     [
-      plan,
+      balanceBase,
       currentMonth,
       resolvedEndMonth,
       scheduleInputs,
@@ -363,8 +439,8 @@ export function PlanningHub({
   const simulatedForecast = useMemo(() => {
     if (!hasSimulation) return null;
     return calculateMonthlyForecast({
-      initialBalanceCents: plan.initial_balance_cents,
-      initialBalanceDate: plan.initial_balance_date,
+      initialBalanceCents: balanceBase.initialBalanceCents,
+      initialBalanceDate: balanceBase.initialBalanceDate,
       startMonth: currentMonth,
       endMonth: resolvedEndMonth,
       schedules: scheduleInputs,
@@ -376,7 +452,7 @@ export function PlanningHub({
     });
   }, [
     hasSimulation,
-    plan,
+    balanceBase,
     currentMonth,
     resolvedEndMonth,
     scheduleInputs,

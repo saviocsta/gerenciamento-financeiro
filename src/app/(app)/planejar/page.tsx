@@ -34,7 +34,9 @@ export default async function PlanejarPage() {
       payEvents={financialData.payEvents}
       holidays={financialData.holidays}
       categories={financialData.categories}
+      accounts={financialData.accounts}
       creditCards={financialData.creditCards}
+      creditCardStatements={financialData.creditCardStatements}
       transactions={financialData.transactions}
       goals={goals}
     />

@@ -97,6 +97,99 @@ export interface AccountsOverview {
   totalProjectedBalanceCents: Cents;
 }
 
+export interface ResolvedPlanBalanceBase {
+  /** Saldo inicial efetivo para ciclos, previsão, Gastos e IA */
+  initialBalanceCents: Cents;
+  /** Data de início efetiva (menor balanceDate das contas ativas ou initial_balance_date do plano) */
+  initialBalanceDate: string;
+  /** Dinheiro em conta hoje (soma dos saldos atuais das contas ativas; ou fallback quando não há contas) */
+  inAccountsTodayCents: Cents;
+  /** True quando há pelo menos uma conta ativa (fonte única de verdade); false no fallback legado */
+  usesAccounts: boolean;
+  /** Resumo consolidado das contas ativas */
+  accountsOverview: AccountsOverview;
+}
+
+/**
+ * Resolve a base única de saldo inicial do planejamento a partir das contas ativas.
+ *
+ * Regras:
+ * - Quando existem contas ativas cadastradas, o saldo inicial do ciclo/previsão/Gastos
+ *   é a soma dos saldos iniciais das contas ativas (sem somar o campo legado do plano
+ *   novamente) e `inAccountsTodayCents` é a soma dos saldos atuais dessas contas.
+ * - Quando não existem contas cadastradas, faz fallback para `planInitialBalanceCents`.
+ */
+export function resolvePlanBalanceBase(params: {
+  planInitialBalanceCents: Cents;
+  planInitialBalanceDate: string;
+  accounts: readonly AccountInput[];
+  transactions: readonly AccountTransactionInput[];
+}): ResolvedPlanBalanceBase {
+  const activeAccounts = params.accounts.filter((a) => a.isActive);
+  const accountsOverview = computeAccountsOverview(
+    activeAccounts,
+    params.transactions,
+  );
+
+  if (activeAccounts.length === 0) {
+    return {
+      initialBalanceCents: assertSafeCents(params.planInitialBalanceCents),
+      initialBalanceDate: params.planInitialBalanceDate,
+      inAccountsTodayCents: assertSafeCents(params.planInitialBalanceCents),
+      usesAccounts: false,
+      accountsOverview,
+    };
+  }
+
+  let initialSum = 0;
+  let earliestDate = activeAccounts[0]!.balanceDate;
+  for (const acc of activeAccounts) {
+    initialSum = assertSafeCents(initialSum + acc.initialBalanceCents);
+    if (acc.balanceDate < earliestDate) {
+      earliestDate = acc.balanceDate;
+    }
+  }
+
+  return {
+    initialBalanceCents: initialSum,
+    initialBalanceDate: earliestDate,
+    inAccountsTodayCents: accountsOverview.totalCurrentBalanceCents,
+    usesAccounts: true,
+    accountsOverview,
+  };
+}
+
+/**
+ * Remove movimentações vinculadas a uma conta ativa cuja data é anterior à `balanceDate`
+ * daquela conta (pois esse histórico já está embutido no saldo inicial da conta).
+ * Evita contagem dupla quando existem contas com datas de início diferentes.
+ */
+export function filterTransactionsRespectingAccountBalanceDates<
+  T extends {
+    accountId?: string | null;
+    account_id?: string | null;
+    date: string;
+  },
+>(transactions: readonly T[], accounts: readonly AccountInput[]): T[] {
+  const balanceDateByAccountId = new Map<string, string>();
+  for (const acc of accounts) {
+    if (acc.isActive) {
+      balanceDateByAccountId.set(acc.id, acc.balanceDate);
+    }
+  }
+  if (balanceDateByAccountId.size === 0) {
+    return [...transactions];
+  }
+
+  return transactions.filter((tx) => {
+    const accId = tx.accountId ?? tx.account_id;
+    if (!accId) return true;
+    const minDate = balanceDateByAccountId.get(accId);
+    if (!minDate) return true;
+    return tx.date >= minDate;
+  });
+}
+
 /**
  * Retorna true quando a transação NÃO deve entrar nos totais globais de entradas/saídas
  * do planejamento (transferência entre contas, pagamento de fatura de cartão, ou compra

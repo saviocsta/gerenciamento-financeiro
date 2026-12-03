@@ -4,8 +4,13 @@
  * resultados exatos em centavos gerados pelo motor financeiro testado.
  */
 
-import { isNeutralForBudgetTotals } from "@/lib/finance/accounts";
+import {
+  filterTransactionsRespectingAccountBalanceDates,
+  isNeutralForBudgetTotals,
+  resolvePlanBalanceBase,
+} from "@/lib/finance/accounts";
 import { computeCategoryBudgetStatus } from "@/lib/finance/categories";
+import { buildBudgetTransactionsWithCardStatements } from "@/lib/finance/credit-cards";
 import {
   addYearMonths,
   calculateMonthlyForecast,
@@ -25,7 +30,10 @@ import {
 import { stripAccents } from "@/lib/import-export/parse";
 import { mapPayScheduleRowToResolved } from "@/lib/supabase/pay-schedule-mapper";
 import type {
+  AccountRow,
   CategoryRow,
+  CreditCardRow,
+  CreditCardStatementRow,
   GoalRow,
   HolidayRow,
   PayEventRow,
@@ -251,6 +259,9 @@ export function buildPlanFinancialDigest(params: {
   categories: CategoryRow[];
   transactions: TransactionRow[];
   goals: GoalRow[];
+  accounts?: AccountRow[];
+  creditCards?: CreditCardRow[];
+  creditCardStatements?: CreditCardStatementRow[];
 }): PlanFinancialDigest {
   const currentMonth = params.todayIso.slice(0, 7);
   const categoryNameById = new Map(params.categories.map((c) => [c.id, c.name]));
@@ -270,16 +281,76 @@ export function buildPlanFinancialDigest(params: {
     notes: e.notes,
   }));
 
-  const txInputs = params.transactions.map((t) => ({
-    id: t.id,
-    type: t.type,
-    amountCents: t.amount_cents,
-    date: t.date,
-    status: t.status,
-    isCltPayrollLoan: t.is_clt_payroll_loan,
-    isNeutralTransferOrCardPayment: isNeutralForBudgetTotals(t),
-    installmentTotal: t.installment_total,
+  const accountInputs = (params.accounts ?? []).map((a) => ({
+    id: a.id,
+    name: a.name,
+    color: a.color,
+    initialBalanceCents: a.initial_balance_cents,
+    balanceDate: a.balance_date,
+    isActive: a.is_active,
+    sortOrder: a.sort_order,
   }));
+
+  const balanceBase = resolvePlanBalanceBase({
+    planInitialBalanceCents: params.plan.initial_balance_cents,
+    planInitialBalanceDate: params.plan.initial_balance_date,
+    accounts: accountInputs,
+    transactions: params.transactions.map((t) => ({
+      id: t.id,
+      accountId: t.account_id,
+      creditCardId: t.credit_card_id,
+      type: t.type,
+      amountCents: t.amount_cents,
+      date: t.date,
+      status: t.status,
+      transferGroupId: t.transfer_group_id,
+      statementPaymentId: t.statement_payment_id,
+    })),
+  });
+
+  const effectiveTransactions = filterTransactionsRespectingAccountBalanceDates(
+    params.transactions,
+    accountInputs,
+  );
+
+  const { budgetTransactions: txInputs } =
+    buildBudgetTransactionsWithCardStatements({
+      cards: (params.creditCards ?? []).map((c) => ({
+        id: c.id,
+        name: c.name,
+        color: c.color,
+        limitCents: c.limit_cents,
+        personalLimitCents: c.personal_limit_cents,
+        closingDay: c.closing_day,
+        dueDay: c.due_day,
+        last4: c.last4,
+        isActive: c.is_active,
+      })),
+      transactions: effectiveTransactions.map((t) => ({
+        id: t.id,
+        creditCardId: t.credit_card_id,
+        statementMonth: t.statement_month,
+        type: t.type,
+        amountCents: t.amount_cents,
+        date: t.date,
+        status: t.status,
+        statementPaymentId: t.statement_payment_id,
+        notes: t.notes,
+        isCltPayrollLoan: t.is_clt_payroll_loan,
+        isNeutralTransferOrCardPayment: isNeutralForBudgetTotals(t),
+        installmentTotal: t.installment_total,
+      })),
+      statements: (params.creditCardStatements ?? []).map((s) => ({
+        id: s.id,
+        creditCardId: s.credit_card_id,
+        statementMonth: s.statement_month,
+        status: s.status,
+        paidAmountCents: s.paid_amount_cents,
+        paidAt: s.paid_at,
+        paidAccountId: s.paid_account_id,
+      })),
+      referenceDateIso: params.todayIso,
+    });
 
   const holidayInputs = params.holidays.map((h) => ({
     date: h.date,
@@ -289,8 +360,8 @@ export function buildPlanFinancialDigest(params: {
   }));
 
   const cycle = calculatePayCycleSummary({
-    initialBalanceCents: params.plan.initial_balance_cents,
-    initialBalanceDate: params.plan.initial_balance_date,
+    initialBalanceCents: balanceBase.initialBalanceCents,
+    initialBalanceDate: balanceBase.initialBalanceDate,
     referenceDate: params.todayIso,
     schedules: scheduleInputs,
     manualEvents: eventInputs,
@@ -300,8 +371,8 @@ export function buildPlanFinancialDigest(params: {
 
   // Projeção de 12 meses (usamos os 6 primeiros para forecast6m e todos para monthlyBreakdown)
   const forecast12m = calculateMonthlyForecast({
-    initialBalanceCents: params.plan.initial_balance_cents,
-    initialBalanceDate: params.plan.initial_balance_date,
+    initialBalanceCents: balanceBase.initialBalanceCents,
+    initialBalanceDate: balanceBase.initialBalanceDate,
     startMonth: currentMonth,
     endMonth: addYearMonths(currentMonth, 11),
     schedules: scheduleInputs,
@@ -321,7 +392,7 @@ export function buildPlanFinancialDigest(params: {
     null,
   );
   const finalBalance6m =
-    first6Months.at(-1)?.closingBalanceCents ?? params.plan.initial_balance_cents;
+    first6Months.at(-1)?.closingBalanceCents ?? balanceBase.initialBalanceCents;
 
   // Entradas automáticas do mês atual (salário + 13º + férias + extras)
   const currentMonthPayEvents = buildEffectivePayEvents(

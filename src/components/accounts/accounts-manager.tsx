@@ -3,6 +3,7 @@
 import { useActionState, useMemo, useState, useTransition } from "react";
 import {
   ArrowLeftRight,
+  ChevronRight,
   Landmark,
   Link2,
   Pencil,
@@ -32,7 +33,20 @@ import {
   type AccountBalanceSummary,
 } from "@/lib/finance/accounts";
 import { formatIsoDateBr } from "@/lib/finance/dates";
-import type { AccountRow, TransactionRow } from "@/lib/supabase/types";
+import { parseYearMonth } from "@/lib/finance/forecast";
+import { sumCents } from "@/lib/finance/money";
+import {
+  buildEffectivePayEvents,
+  isUnconfirmedPastExpectedEvent,
+} from "@/lib/finance/pay-cycles";
+import { mapPayScheduleRowToResolved } from "@/lib/supabase/pay-schedule-mapper";
+import type {
+  AccountRow,
+  HolidayRow,
+  PayEventRow,
+  PayScheduleRow,
+  TransactionRow,
+} from "@/lib/supabase/types";
 
 function centsToInput(cents: number): string {
   const sign = cents < 0 ? "-" : "";
@@ -58,6 +72,9 @@ interface AccountsManagerProps {
   todayIso: string;
   accounts: AccountRow[];
   transactions: TransactionRow[];
+  paySchedules?: PayScheduleRow[];
+  payEvents?: PayEventRow[];
+  holidays?: HolidayRow[];
   openNewOnMount?: boolean;
 }
 
@@ -66,11 +83,17 @@ export function AccountsManager({
   todayIso,
   accounts,
   transactions,
+  paySchedules = [],
+  payEvents = [],
+  holidays = [],
   openNewOnMount = false,
 }: AccountsManagerProps) {
   const { formatMoney } = usePrivacy();
   const [isPending, startTransition] = useTransition();
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [pendingDetailTarget, setPendingDetailTarget] = useState<
+    "all" | string | null
+  >(null);
 
   const [showAccountModal, setShowAccountModal] = useState(openNewOnMount);
   const [editingAccount, setEditingAccount] = useState<AccountRow | null>(null);
@@ -147,6 +170,67 @@ export function AccountsManager({
     );
   }, [accounts, transactions]);
 
+  const currentMonth = todayIso.slice(0, 7);
+
+  // Detalhamento exato de todas as pendências vinculadas a cada conta ativa (respeitando balance_date)
+  const pendingItemsByAccount = useMemo(() => {
+    const balanceDateById = new Map(
+      accounts.filter((a) => a.is_active).map((a) => [a.id, a.balance_date]),
+    );
+    const map = new Map<string, TransactionRow[]>();
+    for (const tx of transactions) {
+      if (!tx.account_id) continue;
+      if (tx.credit_card_id && !tx.statement_payment_id) continue;
+      if (tx.status !== "pending") continue;
+      const minDate = balanceDateById.get(tx.account_id);
+      if (!minDate || tx.date < minDate) continue;
+      const list = map.get(tx.account_id);
+      if (list) list.push(tx);
+      else map.set(tx.account_id, [tx]);
+    }
+    for (const list of map.values()) {
+      list.sort((a, b) => a.date.localeCompare(b.date));
+    }
+    return map;
+  }, [accounts, transactions]);
+
+  // Entradas previstas no planejamento no mês atual (Salário, 13º, extras) para dar contexto honesto ao usuário
+  const expectedIncomesCurrentMonth = useMemo(() => {
+    const effective = buildEffectivePayEvents(
+      paySchedules.map(mapPayScheduleRowToResolved),
+      payEvents.map((e) => ({
+        id: e.id,
+        payScheduleId: e.pay_schedule_id,
+        referenceMonth: e.reference_month,
+        eventType: e.event_type,
+        label: e.label,
+        scheduledDate: e.scheduled_date,
+        adjustedDate: e.adjusted_date,
+        amountCents: e.amount_cents,
+        status: e.status,
+        notes: e.notes,
+      })),
+      [parseYearMonth(currentMonth)],
+      holidays.map((h) => ({
+        date: h.date,
+        name: h.name,
+        scope: h.scope,
+        isRecurringAnnual: h.is_recurring_annual,
+      })),
+    );
+    return effective.filter(
+      (ev) =>
+        ev.amountCents > 0 &&
+        ev.adjustedDate.slice(0, 7) === currentMonth &&
+        !isUnconfirmedPastExpectedEvent(ev, todayIso),
+    );
+  }, [paySchedules, payEvents, holidays, currentMonth, todayIso]);
+
+  const expectedIncomesCurrentMonthCents = useMemo(
+    () => sumCents(expectedIncomesCurrentMonth.map((ev) => ev.amountCents)),
+    [expectedIncomesCurrentMonth],
+  );
+
   const unlinkedTransactions = useMemo(
     () =>
       transactions
@@ -216,7 +300,7 @@ export function AccountsManager({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-[12px] font-normal text-[var(--fg-muted)]">
-              Total nas contas ({overview.summaries.length})
+              Em conta hoje ({overview.summaries.length})
             </p>
             <p className="mt-1 text-[28px] font-medium leading-tight tracking-tight tabular-nums text-[var(--fg)]">
               <MoneyValue
@@ -225,14 +309,27 @@ export function AccountsManager({
             </p>
             {overview.totalProjectedBalanceCents !==
               overview.totalCurrentBalanceCents && (
-              <p className="mt-1 text-[12px] font-normal text-[var(--fg-muted)]">
-                Projetado com pendentes:{" "}
-                <span className="font-medium text-[var(--fg)]">
-                  <MoneyValue
-                    cents={overview.totalProjectedBalanceCents}
-                  />
+              <button
+                type="button"
+                onClick={() => setPendingDetailTarget("all")}
+                className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-[var(--bg)] px-2.5 py-1 text-[12px] font-normal text-[var(--fg-muted)] transition-colors hover:text-[var(--fg)]"
+              >
+                <span>
+                  Se nada entrar:{" "}
+                  <span
+                    className={`font-medium tabular-nums ${
+                      overview.totalProjectedBalanceCents < 0
+                        ? "text-[var(--danger)]"
+                        : "text-[var(--fg)]"
+                    }`}
+                  >
+                    <MoneyValue
+                      cents={overview.totalProjectedBalanceCents}
+                    />
+                  </span>
                 </span>
-              </p>
+                <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
             )}
           </div>
 
@@ -306,7 +403,7 @@ export function AccountsManager({
                   </div>
                   <div className="shrink-0 text-right tabular-nums">
                     <span className="block text-[10px] font-normal uppercase tracking-wider text-[var(--fg-muted)]">
-                      Saldo atual
+                      Em conta hoje
                     </span>
                     <p
                       className={`text-[16px] font-medium ${
@@ -320,20 +417,27 @@ export function AccountsManager({
                       />
                     </p>
                     {summary.pendingNetCents !== 0 && (
-                      <p className="mt-0.5 text-[12px] font-normal text-[var(--fg-muted)]">
-                        Previsto:{" "}
-                        <span
-                          className={`font-medium ${
-                            summary.projectedBalanceCents < 0
-                              ? "text-[var(--danger)]"
-                              : "text-[var(--success)]"
-                          }`}
-                        >
-                          <MoneyValue
-                            cents={summary.projectedBalanceCents}
-                          />
+                      <button
+                        type="button"
+                        onClick={() => setPendingDetailTarget(summary.account.id)}
+                        className="mt-0.5 inline-flex items-center gap-0.5 text-[12px] font-normal text-[var(--fg-muted)] transition-colors hover:text-[var(--fg)]"
+                      >
+                        <span>
+                          Se nada entrar:{" "}
+                          <span
+                            className={`font-medium ${
+                              summary.projectedBalanceCents < 0
+                                ? "text-[var(--danger)]"
+                                : "text-[var(--success)]"
+                            }`}
+                          >
+                            <MoneyValue
+                              cents={summary.projectedBalanceCents}
+                            />
+                          </span>
                         </span>
-                      </p>
+                        <ChevronRight className="h-3 w-3" aria-hidden="true" />
+                      </button>
                     )}
                   </div>
                 </div>
@@ -871,6 +975,236 @@ export function AccountsManager({
                   className="h-11 flex-1 rounded-full bg-[var(--fab-bg)] text-[14px] font-medium text-[var(--fab-fg)] transition-opacity hover:brightness-110 disabled:opacity-50"
                 >
                   Vincular ({selectedLegacyIds.length})
+                </button>
+              </div>
+            </>
+          );
+        })()}
+      </MotionSheet>
+
+      {/* Modal Detalhamento "Se nada entrar" (pendências vinculadas à conta + entradas previstas) */}
+      <MotionSheet
+        open={Boolean(pendingDetailTarget)}
+        onClose={() => setPendingDetailTarget(null)}
+        ariaLabelledBy="pending-detail-title"
+        maxWidthClass="max-w-lg"
+        panelClassName="!bg-[var(--bg)] !border-[0.5px] !border-[var(--border)] !backdrop-blur-none"
+      >
+        {(() => {
+          const targetSummary =
+            pendingDetailTarget && pendingDetailTarget !== "all"
+              ? overview.summaries.find(
+                  (s) => s.account.id === pendingDetailTarget,
+                ) ?? null
+              : null;
+
+          const items = targetSummary
+            ? (pendingItemsByAccount.get(targetSummary.account.id) ?? [])
+            : Array.from(pendingItemsByAccount.values())
+                .flat()
+                .sort((a, b) => a.date.localeCompare(b.date));
+
+          const currentMonthItems = items.filter(
+            (t) => t.date.slice(0, 7) === currentMonth,
+          );
+          const futureMonthItems = items.filter(
+            (t) => t.date.slice(0, 7) > currentMonth,
+          );
+          const pastMonthItems = items.filter(
+            (t) => t.date.slice(0, 7) < currentMonth,
+          );
+
+          const currentBalance = targetSummary
+            ? targetSummary.currentBalanceCents
+            : overview.totalCurrentBalanceCents;
+          const projectedIfNothingEnters = targetSummary
+            ? targetSummary.projectedBalanceCents
+            : overview.totalProjectedBalanceCents;
+          const sumSigned = (list: TransactionRow[]) =>
+            list.reduce(
+              (acc, t) =>
+                acc + (t.type === "income" ? t.amount_cents : -t.amount_cents),
+              0,
+            );
+          const currentMonthDelta = sumSigned(currentMonthItems);
+          const futureMonthsDelta = sumSigned(futureMonthItems);
+          const pastMonthsDelta = sumSigned(pastMonthItems);
+          const monthIfNothingEnters =
+            currentBalance + pastMonthsDelta + currentMonthDelta;
+
+          return (
+            <>
+              <div className="flex shrink-0 items-center justify-between border-b-[0.5px] border-[var(--border)] px-5 pb-3.5 pt-3 sm:px-6 sm:pt-4">
+                <div className="min-w-0">
+                  <h2
+                    id="pending-detail-title"
+                    className="truncate text-[16px] font-medium text-[var(--fg)]"
+                  >
+                    {targetSummary
+                      ? `Detalhe · ${targetSummary.account.name}`
+                      : "Detalhe das contas"}
+                  </h2>
+                  <p className="text-[12px] font-normal text-[var(--fg-muted)]">
+                    Tudo o que está somando em &ldquo;Se nada entrar&rdquo;
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPendingDetailTarget(null)}
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                  aria-label="Fechar detalhamento"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="panel-scroll-body space-y-4 px-5 py-4 text-[13px] sm:px-6">
+                {/* Resumo numérico direto */}
+                <div className="space-y-2 rounded-[18px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] p-4 tabular-nums">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[var(--fg-muted)]">Em conta hoje</span>
+                    <span className="font-medium text-[var(--fg)]">
+                      <MoneyValue cents={currentBalance} />
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[var(--fg-muted)]">
+                      Pendências neste mês ({currentMonthItems.length})
+                    </span>
+                    <span className="font-medium text-[var(--danger)]">
+                      <MoneyValue cents={currentMonthDelta} />
+                    </span>
+                  </div>
+                  {futureMonthItems.length > 0 && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[var(--fg-muted)]">
+                        Pendências em meses futuros ({futureMonthItems.length})
+                      </span>
+                      <span className="font-medium text-[var(--danger)]">
+                        <MoneyValue cents={futureMonthsDelta} />
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between gap-2 border-t-[0.5px] border-[var(--border)] pt-2">
+                    <span className="font-medium text-[var(--fg)]">
+                      Se nada entrar (todos os meses)
+                    </span>
+                    <span
+                      className={`font-medium ${
+                        projectedIfNothingEnters < 0
+                          ? "text-[var(--danger)]"
+                          : "text-[var(--success)]"
+                      }`}
+                    >
+                      <MoneyValue cents={projectedIfNothingEnters} />
+                    </span>
+                  </div>
+                  {futureMonthItems.length > 0 && (
+                    <div className="flex items-center justify-between gap-2 text-[12px]">
+                      <span className="text-[var(--fg-muted)]">
+                        Apenas este mês (se nada entrar)
+                      </span>
+                      <span
+                        className={`font-medium ${
+                          monthIfNothingEnters < 0
+                            ? "text-[var(--danger)]"
+                            : "text-[var(--fg)]"
+                        }`}
+                      >
+                        <MoneyValue cents={monthIfNothingEnters} />
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Entradas previstas no mês (contexto do Salário/13º) */}
+                {expectedIncomesCurrentMonth.length > 0 && (
+                  <div className="space-y-1.5 rounded-[18px] border-[0.5px] border-[var(--success)]/30 bg-[var(--success)]/10 p-3.5 text-[12px]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-medium text-[var(--fg)]">
+                        Entradas previstas neste mês (Salário / extras)
+                      </span>
+                      <span className="font-medium tabular-nums text-[var(--success)]">
+                        <MoneyValue
+                          cents={expectedIncomesCurrentMonthCents}
+                          prefix="+"
+                        />
+                      </span>
+                    </div>
+                    <ul className="space-y-1 pt-1 text-[var(--fg-muted)]">
+                      {expectedIncomesCurrentMonth.map((ev) => (
+                        <li
+                          key={ev.id}
+                          className="flex items-center justify-between gap-2 tabular-nums"
+                        >
+                          <span className="truncate">
+                            {ev.label} · {formatIsoDateBr(ev.adjustedDate)}
+                          </span>
+                          <span className="shrink-0 font-medium text-[var(--success)]">
+                            <MoneyValue cents={ev.amountCents} prefix="+" />
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="pt-1 text-[11px] text-[var(--fg-muted)]">
+                      Essas entradas já aparecem em Início, Gastos e Previsão, mas só entram no saldo da conta quando você registrar o recebimento.
+                    </p>
+                  </div>
+                )}
+
+                {/* Lista detalhada das pendências vinculadas à conta */}
+                <div className="space-y-2">
+                  <p className="text-[12px] font-medium text-[var(--fg-muted)]">
+                    Lançamentos pendentes vinculados ({items.length})
+                  </p>
+                  {items.length === 0 ? (
+                    <p className="text-[12px] text-[var(--fg-muted)]">
+                      Nenhuma pendência vinculada.
+                    </p>
+                  ) : (
+                    <ul className="divide-y-[0.5px] divide-[var(--border)] rounded-[16px] border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-3.5">
+                      {items.map((tx) => (
+                        <li
+                          key={tx.id}
+                          className="flex items-center justify-between gap-3 py-2.5 text-[12px]"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate font-medium text-[var(--fg)]">
+                              {tx.description}
+                            </p>
+                            <p className="tabular-nums text-[var(--fg-muted)]">
+                              {formatIsoDateBr(tx.date)}
+                              {tx.date.slice(0, 7) > currentMonth
+                                ? " · mês futuro"
+                                : ""}
+                            </p>
+                          </div>
+                          <span
+                            className={`shrink-0 font-medium tabular-nums ${
+                              tx.type === "income"
+                                ? "text-[var(--success)]"
+                                : "text-[var(--danger)]"
+                            }`}
+                          >
+                            <MoneyValue
+                              cents={tx.amount_cents}
+                              prefix={tx.type === "income" ? "+" : "-"}
+                            />
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex shrink-0 justify-end border-t-[0.5px] border-[var(--border)] bg-[var(--bg)] px-5 py-3 sm:px-6">
+                <button
+                  type="button"
+                  onClick={() => setPendingDetailTarget(null)}
+                  className="h-10 rounded-full border-[0.5px] border-[var(--border)] bg-[var(--surface)] px-5 text-[13px] font-medium text-[var(--fg)]"
+                >
+                  Fechar
                 </button>
               </div>
             </>

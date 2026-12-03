@@ -495,6 +495,37 @@ export function calculatePreviousMonthsCarryoverCents(params: {
   return balance;
 }
 
+/**
+ * Calcula o saldo de abertura de `targetMonth` para a tela de Gastos e o Calendário:
+ * - Para meses posteriores a `initialBalanceDate`, retorna o carryover acumulado de todos os meses anteriores (já incluindo `initialBalanceCents`).
+ * - Quando `initialBalanceDate` cai dentro do próprio `targetMonth` (ex.: conta criada em 01/12/2026 visualizando dez/26),
+ *   retorna `initialBalanceCents` para que Gastos, Calendário, Início e Previsão partam exatamente do mesmo saldo em conta.
+ */
+export function calculateMonthOpeningBalanceCents(params: {
+  targetMonth: string; // YYYY-MM
+  initialBalanceCents: Cents;
+  initialBalanceDate: string; // YYYY-MM-DD
+  schedules: readonly ResolvedPayScheduleInput[];
+  manualEvents: readonly PayEventItem[];
+  transactions: readonly (CycleTransactionItem & {
+    installmentTotal?: number | null;
+  })[];
+  customHolidays?: readonly HolidayEntry[];
+  todayIso?: string;
+}): Cents {
+  if (!/^\d{4}-\d{2}$/.test(params.targetMonth)) return 0;
+
+  const targetMonthStartIso = `${params.targetMonth}-01`;
+  if (params.initialBalanceDate.slice(0, 7) === params.targetMonth) {
+    return assertSafeCents(params.initialBalanceCents);
+  }
+  if (params.initialBalanceDate > targetMonthStartIso) {
+    return 0;
+  }
+
+  return calculatePreviousMonthsCarryoverCents(params);
+}
+
 export interface GoalProgressResult {
   progressPct: number;
   remainingCents: Cents;

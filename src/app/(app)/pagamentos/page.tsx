@@ -2,7 +2,11 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { PaymentsManager } from "@/components/payments/payments-manager";
 import { NoActivePlanState } from "@/components/plans/no-plan-empty";
-import { isNeutralForBudgetTotals } from "@/lib/finance/accounts";
+import {
+  filterTransactionsRespectingAccountBalanceDates,
+  isNeutralForBudgetTotals,
+  resolvePlanBalanceBase,
+} from "@/lib/finance/accounts";
 import { buildBudgetTransactionsWithCardStatements } from "@/lib/finance/credit-cards";
 import { todayIsoInSaoPaulo } from "@/lib/finance/dates";
 import { calculatePayCycleSummary } from "@/lib/finance/pay-cycles";
@@ -42,6 +46,38 @@ export default async function PagamentosPage({
   );
   const todayIso = todayIsoInSaoPaulo();
 
+  const accountInputs = data.accounts.map((a) => ({
+    id: a.id,
+    name: a.name,
+    color: a.color,
+    initialBalanceCents: a.initial_balance_cents,
+    balanceDate: a.balance_date,
+    isActive: a.is_active,
+    sortOrder: a.sort_order,
+  }));
+
+  const balanceBase = resolvePlanBalanceBase({
+    planInitialBalanceCents: context.activePlan.initial_balance_cents,
+    planInitialBalanceDate: context.activePlan.initial_balance_date,
+    accounts: accountInputs,
+    transactions: data.transactions.map((t) => ({
+      id: t.id,
+      accountId: t.account_id,
+      creditCardId: t.credit_card_id,
+      type: t.type,
+      amountCents: t.amount_cents,
+      date: t.date,
+      status: t.status,
+      transferGroupId: t.transfer_group_id,
+      statementPaymentId: t.statement_payment_id,
+    })),
+  });
+
+  const effectiveTransactions = filterTransactionsRespectingAccountBalanceDates(
+    data.transactions,
+    accountInputs,
+  );
+
   const { budgetTransactions } = buildBudgetTransactionsWithCardStatements({
     cards: data.creditCards.map((c) => ({
       id: c.id,
@@ -54,7 +90,7 @@ export default async function PagamentosPage({
       last4: c.last4,
       isActive: c.is_active,
     })),
-    transactions: data.transactions.map((t) => ({
+    transactions: effectiveTransactions.map((t) => ({
       id: t.id,
       creditCardId: t.credit_card_id,
       statementMonth: t.statement_month,
@@ -81,8 +117,8 @@ export default async function PagamentosPage({
   });
 
   const cycleSummary = calculatePayCycleSummary({
-    initialBalanceCents: context.activePlan.initial_balance_cents,
-    initialBalanceDate: context.activePlan.initial_balance_date,
+    initialBalanceCents: balanceBase.initialBalanceCents,
+    initialBalanceDate: balanceBase.initialBalanceDate,
     referenceDate: todayIso,
     schedules: data.paySchedules.map(mapPayScheduleRowToResolved),
     manualEvents: data.payEvents.map((e) => ({

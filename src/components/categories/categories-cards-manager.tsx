@@ -83,6 +83,9 @@ import type {
   CategoryRow,
   CreditCardRow,
   CreditCardStatementRow,
+  HolidayRow,
+  PayEventRow,
+  PayScheduleRow,
   TransactionRow,
 } from "@/lib/supabase/types";
 
@@ -97,6 +100,9 @@ interface CategoriesCardsManagerProps {
   creditCards: CreditCardRow[];
   creditCardStatements: CreditCardStatementRow[];
   transactions: TransactionRow[];
+  paySchedules?: PayScheduleRow[];
+  payEvents?: PayEventRow[];
+  holidays?: HolidayRow[];
 }
 
 function centsToInput(cents: number | null): string {
@@ -327,6 +333,9 @@ export function CategoriesCardsManager({
   creditCards,
   creditCardStatements,
   transactions,
+  paySchedules = [],
+  payEvents = [],
+  holidays = [],
 }: CategoriesCardsManagerProps) {
   const { formatMoney } = usePrivacy();
   const reducedMotion = useAppReducedMotion();
@@ -675,6 +684,9 @@ export function CategoriesCardsManager({
           todayIso={todayIso}
           accounts={accounts}
           transactions={transactions}
+          paySchedules={paySchedules}
+          payEvents={payEvents}
+          holidays={holidays}
           openNewOnMount={openNewAccountOnMount}
         />
       ) : tab === "categories" ? (

@@ -169,6 +169,9 @@ export async function POST(request: NextRequest) {
       categories: financial.categories,
       transactions: financial.transactions,
       goals: goalsData.goals,
+      accounts: financial.accounts,
+      creditCards: financial.creditCards,
+      creditCardStatements: financial.creditCardStatements,
     });
 
     const isInvestmentQuery = containsInvestmentAdviceRequest(

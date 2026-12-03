@@ -51,6 +51,9 @@ export default async function CategoriasPage({
       creditCards={data.creditCards}
       creditCardStatements={data.creditCardStatements}
       transactions={data.transactions}
+      paySchedules={data.paySchedules}
+      payEvents={data.payEvents}
+      holidays={data.holidays}
     />
   );
 }

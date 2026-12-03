@@ -22,7 +22,11 @@ import { FirstUseWizard } from "@/components/onboarding/first-use-wizard";
 import { MoneyValue } from "@/components/privacy/privacy-provider";
 import { Alert } from "@/components/ui/alert";
 import { EmptyState } from "@/components/ui/empty-state";
-import { isNeutralForBudgetTotals } from "@/lib/finance/accounts";
+import {
+  filterTransactionsRespectingAccountBalanceDates,
+  isNeutralForBudgetTotals,
+  resolvePlanBalanceBase,
+} from "@/lib/finance/accounts";
 import {
   buildBudgetTransactionsWithCardStatements,
   computeCardStatementSummary,
@@ -125,6 +129,38 @@ export default async function InicioPage({
     status: e.status,
     notes: e.notes,
   }));
+  const accountInputs = data.accounts.map((a) => ({
+    id: a.id,
+    name: a.name,
+    color: a.color,
+    initialBalanceCents: a.initial_balance_cents,
+    balanceDate: a.balance_date,
+    isActive: a.is_active,
+    sortOrder: a.sort_order,
+  }));
+
+  const balanceBase = resolvePlanBalanceBase({
+    planInitialBalanceCents: activePlan.initial_balance_cents,
+    planInitialBalanceDate: activePlan.initial_balance_date,
+    accounts: accountInputs,
+    transactions: data.transactions.map((t) => ({
+      id: t.id,
+      accountId: t.account_id,
+      creditCardId: t.credit_card_id,
+      type: t.type,
+      amountCents: t.amount_cents,
+      date: t.date,
+      status: t.status,
+      transferGroupId: t.transfer_group_id,
+      statementPaymentId: t.statement_payment_id,
+    })),
+  });
+
+  const effectiveTransactions = filterTransactionsRespectingAccountBalanceDates(
+    data.transactions,
+    accountInputs,
+  );
+
   const cardInputs = data.creditCards.map((c) => ({
     id: c.id,
     name: c.name,
@@ -151,7 +187,7 @@ export default async function InicioPage({
   const { budgetTransactions: txInputs, statementBills } =
     buildBudgetTransactionsWithCardStatements({
       cards: cardInputs,
-      transactions: data.transactions.map((t) => ({
+      transactions: effectiveTransactions.map((t) => ({
         id: t.id,
         creditCardId: t.credit_card_id,
         statementMonth: t.statement_month,
@@ -186,8 +222,8 @@ export default async function InicioPage({
   }));
 
   const cycleSummary = calculatePayCycleSummary({
-    initialBalanceCents: activePlan.initial_balance_cents,
-    initialBalanceDate: activePlan.initial_balance_date,
+    initialBalanceCents: balanceBase.initialBalanceCents,
+    initialBalanceDate: balanceBase.initialBalanceDate,
     referenceDate: todayIso,
     schedules: scheduleInputs,
     manualEvents: eventInputs,
@@ -197,7 +233,7 @@ export default async function InicioPage({
 
   // Pendências já descontadas dentro do ciclo atual até o próximo pagamento
   // (contas fora do cartão + faturas consolidadas que vencem no ciclo)
-  const pendingNonCardInCycle = data.transactions.filter(
+  const pendingNonCardInCycle = effectiveTransactions.filter(
     (t) =>
       t.type === "expense" &&
       !(t.credit_card_id && registeredCardIds.has(t.credit_card_id)) &&
@@ -222,8 +258,8 @@ export default async function InicioPage({
 
   // Previsão de 6 meses para aviso de mês negativo
   const forecast6m = calculateMonthlyForecast({
-    initialBalanceCents: activePlan.initial_balance_cents,
-    initialBalanceDate: activePlan.initial_balance_date,
+    initialBalanceCents: balanceBase.initialBalanceCents,
+    initialBalanceDate: balanceBase.initialBalanceDate,
     startMonth: currentMonth,
     endMonth: addYearMonths(currentMonth, 5),
     schedules: scheduleInputs,
@@ -354,28 +390,49 @@ export default async function InicioPage({
   const cycleBlock = (
     <section className="space-y-4">
       <div className="mb-card p-5">
-        {/* Valor principal (36px) + botão "Posso comprar?" ao lado */}
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-[12px] font-normal text-[var(--fg-muted)]">
-              Disponível por dia
-            </p>
-            <p
-              className={`mt-1 text-[36px] font-medium leading-[1.08] tracking-tight ${availablePerDayColor}`}
+        {/* Em conta hoje acima do Disponível por dia (mesma fonte das Contas) */}
+        <div className="mb-3 flex items-center justify-between gap-2 border-b-[0.5px] border-[var(--border)] pb-3">
+          <Link
+            href="/categorias?aba=contas"
+            className="inline-flex items-baseline gap-2 transition-opacity hover:opacity-85"
+          >
+            <span className="text-[12px] font-normal text-[var(--fg-muted)]">
+              Em conta hoje
+            </span>
+            <span
+              className={`text-[15px] font-medium tabular-nums ${
+                balanceBase.inAccountsTodayCents < 0
+                  ? "text-[var(--danger)]"
+                  : balanceBase.inAccountsTodayCents > 0
+                    ? "text-[var(--fg)]"
+                    : "text-[var(--fg-muted)]"
+              }`}
             >
-              <MoneyValue cents={cycleSummary.availablePerDayCents} />
-            </p>
-          </div>
+              <MoneyValue cents={balanceBase.inAccountsTodayCents} />
+            </span>
+          </Link>
 
           <CanIBuyButton
-            initialBalanceCents={activePlan.initial_balance_cents}
-            initialBalanceDate={activePlan.initial_balance_date}
+            initialBalanceCents={balanceBase.initialBalanceCents}
+            initialBalanceDate={balanceBase.initialBalanceDate}
             referenceDate={todayIso}
             schedules={scheduleInputs}
             manualEvents={eventInputs}
             transactions={txInputs}
             customHolidays={holidayInputs}
           />
+        </div>
+
+        {/* Valor principal (36px) */}
+        <div className="min-w-0">
+          <p className="text-[12px] font-normal text-[var(--fg-muted)]">
+            Disponível por dia
+          </p>
+          <p
+            className={`mt-1 text-[36px] font-medium leading-[1.08] tracking-tight ${availablePerDayColor}`}
+          >
+            <MoneyValue cents={cycleSummary.availablePerDayCents} />
+          </p>
         </div>
 
         {/* Sobra no ciclo logo embaixo */}

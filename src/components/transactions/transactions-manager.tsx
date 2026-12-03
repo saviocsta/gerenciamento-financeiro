@@ -56,6 +56,7 @@ import {
 import { MoneyValue, usePrivacy } from "@/components/privacy/privacy-provider";
 import { EmptyState } from "@/components/ui/empty-state";
 import {
+  filterTransactionsRespectingAccountBalanceDates,
   isCreditCardPaymentMethod,
   isNeutralForBudgetTotals,
   PAYMENT_METHOD_LABELS,
@@ -84,7 +85,7 @@ import {
 } from "@/lib/finance/bank-visuals";
 import {
   addYearMonths,
-  calculatePreviousMonthsCarryoverCents,
+  calculateMonthOpeningBalanceCents,
   parseYearMonth,
 } from "@/lib/finance/forecast";
 import { isAnyModalOpen } from "@/lib/hooks/use-body-scroll-lock";
@@ -138,6 +139,7 @@ interface TransactionsManagerProps {
   planId: string;
   initialBalanceCents?: number;
   initialBalanceDate?: string;
+  inAccountsTodayCents?: number;
   todayIso: string;
   initialMonth?: string;
   initialCategoryId?: string;
@@ -166,6 +168,7 @@ export function TransactionsManager({
   planId,
   initialBalanceCents = 0,
   initialBalanceDate,
+  inAccountsTodayCents,
   todayIso,
   initialMonth,
   initialCategoryId,
@@ -812,46 +815,28 @@ export function TransactionsManager({
     searchQuery,
   ]);
 
-  const totals = useMemo(() => {
-    const manualIncome = sumCents(
-      filteredTransactions
-        .filter((t) => t.type === "income" && !isNeutralForBudgetTotals(t))
-        .map((t) => t.amount_cents),
-    );
-    const autoIncome = sumCents(automaticIncomeEvents.map((ev) => ev.amountCents));
-    const income = manualIncome + autoIncome;
-    const expense = sumCents(
-      filteredTransactions
-        .filter(
-          (t) =>
-            t.type === "expense" &&
-            !t.is_clt_payroll_loan &&
-            !isNeutralForBudgetTotals(t),
-        )
-        .map((t) => t.amount_cents),
-    );
-    const payrollLoanTotal = sumCents(
-      filteredTransactions
-        .filter((t) => t.type === "expense" && t.is_clt_payroll_loan)
-        .map((t) => t.amount_cents),
-    );
-    const savings = sumCents(
-      filteredTransactions
-        .filter((t) => t.type === "savings" && !isNeutralForBudgetTotals(t))
-        .map((t) => t.amount_cents),
-    );
-    return {
-      income,
-      autoIncome,
-      expense,
-      payrollLoanTotal,
-      savings,
-      net: income - expense - savings,
-    };
-  }, [filteredTransactions, automaticIncomeEvents]);
+  const activeFiltersCount = countActiveTransactionFilters({
+    typeFilter,
+    statusFilter,
+    categoryFilter,
+    mandatoryOnly,
+  });
 
-  // Faturas consolidadas e lançamentos orçamentários compartilhados entre o saldo acumulado e o calendário
+  // Faturas consolidadas e lançamentos orçamentários compartilhados entre totais, saldo acumulado e calendário
   const budgetCardsData = useMemo(() => {
+    const accountInputs = accounts.map((a) => ({
+      id: a.id,
+      name: a.name,
+      color: a.color,
+      initialBalanceCents: a.initial_balance_cents,
+      balanceDate: a.balance_date,
+      isActive: a.is_active,
+      sortOrder: a.sort_order,
+    }));
+    const effectiveTxs = filterTransactionsRespectingAccountBalanceDates(
+      transactions,
+      accountInputs,
+    );
     return buildBudgetTransactionsWithCardStatements({
       cards: creditCards.map((c) => ({
         id: c.id,
@@ -864,7 +849,7 @@ export function TransactionsManager({
         last4: c.last4,
         isActive: c.is_active,
       })),
-      transactions: transactions.map((t) => ({
+      transactions: effectiveTxs.map((t) => ({
         id: t.id,
         creditCardId: t.credit_card_id,
         statementMonth: t.statement_month,
@@ -889,9 +874,68 @@ export function TransactionsManager({
       })),
       referenceDateIso: todayIso,
     });
-  }, [creditCards, transactions, creditCardStatements, todayIso]);
+  }, [accounts, creditCards, transactions, creditCardStatements, todayIso]);
 
-  // Saldo acumulado vindo do mês anterior (usado quando o usuário ativa a opção "+ Somar mês anterior" e no calendário)
+  const useConsolidatedMonthBudgetTotals =
+    Boolean(monthFilter) && activeFiltersCount === 0 && !searchQuery.trim();
+
+  const totals = useMemo(() => {
+    const manualIncome = sumCents(
+      filteredTransactions
+        .filter((t) => t.type === "income" && !isNeutralForBudgetTotals(t))
+        .map((t) => t.amount_cents),
+    );
+    const autoIncome = sumCents(automaticIncomeEvents.map((ev) => ev.amountCents));
+    const income = manualIncome + autoIncome;
+    const expense = useConsolidatedMonthBudgetTotals
+      ? sumCents(
+          budgetCardsData.budgetTransactions
+            .filter(
+              (t) =>
+                t.date.slice(0, 7) === monthFilter &&
+                t.type === "expense" &&
+                !t.isCltPayrollLoan &&
+                !t.isNeutralTransferOrCardPayment,
+            )
+            .map((t) => t.amountCents),
+        )
+      : sumCents(
+          filteredTransactions
+            .filter(
+              (t) =>
+                t.type === "expense" &&
+                !t.is_clt_payroll_loan &&
+                !isNeutralForBudgetTotals(t),
+            )
+            .map((t) => t.amount_cents),
+        );
+    const payrollLoanTotal = sumCents(
+      filteredTransactions
+        .filter((t) => t.type === "expense" && t.is_clt_payroll_loan)
+        .map((t) => t.amount_cents),
+    );
+    const savings = sumCents(
+      filteredTransactions
+        .filter((t) => t.type === "savings" && !isNeutralForBudgetTotals(t))
+        .map((t) => t.amount_cents),
+    );
+    return {
+      income,
+      autoIncome,
+      expense,
+      payrollLoanTotal,
+      savings,
+      net: income - expense - savings,
+    };
+  }, [
+    filteredTransactions,
+    automaticIncomeEvents,
+    useConsolidatedMonthBudgetTotals,
+    budgetCardsData.budgetTransactions,
+    monthFilter,
+  ]);
+
+  // Saldo de abertura do mês (inclui o saldo inicial das contas + saldo acumulado dos meses anteriores)
   const previousMonthCarryCents = useMemo(() => {
     const targetYm =
       monthFilter && /^\d{4}-\d{2}$/.test(monthFilter)
@@ -900,7 +944,7 @@ export function TransactionsManager({
     if (!includePreviousBalance && displayMode !== "calendar") {
       return 0;
     }
-    return calculatePreviousMonthsCarryoverCents({
+    return calculateMonthOpeningBalanceCents({
       targetMonth: targetYm,
       todayIso,
       initialBalanceCents,
@@ -938,13 +982,6 @@ export function TransactionsManager({
     budgetCardsData.budgetTransactions,
     holidays,
   ]);
-
-  const activeFiltersCount = countActiveTransactionFilters({
-    typeFilter,
-    statusFilter,
-    categoryFilter,
-    mandatoryOnly,
-  });
 
   const applyPreviousBalance =
     includePreviousBalance &&
@@ -1576,8 +1613,19 @@ export function TransactionsManager({
 
             {applyPreviousBalance ? (
               <p className="mt-1.5 text-[12px] font-normal tabular-nums text-[var(--fg-muted)]">
-                Mês anterior: <MoneyValue cents={previousMonthCarryCents} /> · Este mês:{" "}
+                {initialBalanceDate?.slice(0, 7) === monthFilter
+                  ? "Em conta (saldo inicial)"
+                  : "Saldo anterior"}
+                : <MoneyValue cents={previousMonthCarryCents} /> · Este mês:{" "}
                 <MoneyValue cents={totals.net} />
+                {inAccountsTodayCents !== undefined &&
+                  accounts.some((a) => a.is_active) &&
+                  initialBalanceDate?.slice(0, 7) !== monthFilter && (
+                    <>
+                      {" · "}Em conta hoje:{" "}
+                      <MoneyValue cents={inAccountsTodayCents} />
+                    </>
+                  )}
               </p>
             ) : effectiveNetCents < 0 ? (
               <p className="mt-1.5 text-[12px] font-normal text-[var(--danger)]">

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { NoActivePlanState } from "@/components/plans/no-plan-empty";
 import { TransactionsManager } from "@/components/transactions/transactions-manager";
+import { resolvePlanBalanceBase } from "@/lib/finance/accounts";
 import { todayIsoInSaoPaulo } from "@/lib/finance/dates";
 import { getPlanFinancialData } from "@/lib/supabase/etapa3-queries";
 import { getUserPlansContext } from "@/lib/supabase/plans-queries";
@@ -43,11 +44,37 @@ export default async function LancamentosPage({
       ? params.categoria
       : undefined;
 
+  const balanceBase = resolvePlanBalanceBase({
+    planInitialBalanceCents: context.activePlan.initial_balance_cents,
+    planInitialBalanceDate: context.activePlan.initial_balance_date,
+    accounts: data.accounts.map((a) => ({
+      id: a.id,
+      name: a.name,
+      color: a.color,
+      initialBalanceCents: a.initial_balance_cents,
+      balanceDate: a.balance_date,
+      isActive: a.is_active,
+      sortOrder: a.sort_order,
+    })),
+    transactions: data.transactions.map((t) => ({
+      id: t.id,
+      accountId: t.account_id,
+      creditCardId: t.credit_card_id,
+      type: t.type,
+      amountCents: t.amount_cents,
+      date: t.date,
+      status: t.status,
+      transferGroupId: t.transfer_group_id,
+      statementPaymentId: t.statement_payment_id,
+    })),
+  });
+
   return (
     <TransactionsManager
       planId={context.activePlan.id}
-      initialBalanceCents={context.activePlan.initial_balance_cents}
-      initialBalanceDate={context.activePlan.initial_balance_date}
+      initialBalanceCents={balanceBase.initialBalanceCents}
+      initialBalanceDate={balanceBase.initialBalanceDate}
+      inAccountsTodayCents={balanceBase.inAccountsTodayCents}
       todayIso={todayIsoInSaoPaulo()}
       initialMonth={initialMonth}
       initialCategoryId={initialCategoryId}

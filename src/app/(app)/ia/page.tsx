@@ -78,6 +78,9 @@ export default async function IaPage() {
     categories: financial.categories,
     transactions: financial.transactions,
     goals: goalsData.goals,
+    accounts: financial.accounts,
+    creditCards: financial.creditCards,
+    creditCardStatements: financial.creditCardStatements,
   });
 
   const reqHeaders = await headers();
