@@ -8,6 +8,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import Link from "next/link";
+import { NativeOAuthHashBridge } from "@/components/auth/native-oauth-hash-bridge";
 import { Logo } from "@/components/brand/logo";
 import { getSupabasePublicConfig } from "@/lib/supabase/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -58,6 +59,7 @@ export default async function HomePage() {
 
   return (
     <div className="flex min-h-dvh flex-col bg-[var(--bg)] text-[var(--fg)]">
+      <NativeOAuthHashBridge />
       <header className="sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--surface)]/90 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
           <Logo href="/" />
