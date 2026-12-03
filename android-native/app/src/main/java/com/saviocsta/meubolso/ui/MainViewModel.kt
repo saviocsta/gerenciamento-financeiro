@@ -20,6 +20,9 @@ import com.saviocsta.meubolso.data.sync.SyncStatus
 import com.saviocsta.meubolso.domain.finance.AccountAndCycleEngine
 import com.saviocsta.meubolso.domain.finance.CreditCardEngine
 import com.saviocsta.meubolso.domain.finance.MoneyAndDates
+import com.saviocsta.meubolso.nativefeatures.AppUpdateState
+import com.saviocsta.meubolso.nativefeatures.AppUpdater
+import com.saviocsta.meubolso.nativefeatures.RemoteAndroidVersion
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -80,6 +83,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
+
+    private val _updateState = MutableStateFlow<AppUpdateState>(AppUpdateState.Idle)
+    val updateState: StateFlow<AppUpdateState> = _updateState.asStateFlow()
 
     val activePlan: StateFlow<PlanEntity?> = combine(plans, sessionManager.activePlanId) { list, activeId ->
         list.firstOrNull { it.id == activeId } ?: list.firstOrNull()
@@ -189,6 +195,64 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (sessionManager.session.value != null) {
                 syncEngine.syncNow()
             }
+        }
+        viewModelScope.launch {
+            AppUpdater.checkForUpdate().onSuccess { release ->
+                if (release != null) {
+                    _updateState.value = AppUpdateState.Available(release)
+                }
+            }
+        }
+    }
+
+    fun checkForAppUpdate() {
+        viewModelScope.launch {
+            _updateState.value = AppUpdateState.Checking
+            AppUpdater.checkForUpdate()
+                .onSuccess { release ->
+                    _updateState.value = if (release != null) {
+                        AppUpdateState.Available(release)
+                    } else {
+                        AppUpdateState.UpToDate
+                    }
+                }
+                .onFailure { err ->
+                    _updateState.value = AppUpdateState.Error(err.message ?: "Erro ao verificar atualizações.")
+                }
+        }
+    }
+
+    fun downloadAndInstallUpdate(release: RemoteAndroidVersion) {
+        viewModelScope.launch {
+            _updateState.value = AppUpdateState.Downloading(release, 0f)
+            val res = AppUpdater.downloadApk(app, release) { pct ->
+                _updateState.value = AppUpdateState.Downloading(release, pct)
+            }
+            res.onSuccess { file ->
+                _updateState.value = AppUpdateState.ReadyToInstall(release, file)
+                val opened = AppUpdater.installApk(app, file)
+                if (!opened) {
+                    showToast("Permita instalar atualizações do Meu Bolso e toque em Instalar.")
+                }
+            }.onFailure { err ->
+                _updateState.value = AppUpdateState.Error(err.message ?: "Falha ao baixar atualização.")
+            }
+        }
+    }
+
+    fun triggerInstallReadyApk() {
+        val state = _updateState.value
+        if (state is AppUpdateState.ReadyToInstall) {
+            val opened = AppUpdater.installApk(app, state.apkFile)
+            if (!opened) {
+                showToast("Ative 'Permitir desta fonte' e toque novamente em Instalar.")
+            }
+        }
+    }
+
+    fun dismissUpdateBanner() {
+        if (_updateState.value is AppUpdateState.Available) {
+            _updateState.value = AppUpdateState.Idle
         }
     }
 

@@ -33,7 +33,7 @@ export interface AppVersionApiResponse {
   checkedAt: string;
 }
 
-export const CURRENT_APP_VERSION = "2.0.0";
+export const CURRENT_APP_VERSION = "2.1.0";
 
 export const ANDROID_RELEASE_TAG = "android-latest";
 export const ANDROID_REPO_SLUG = "saviocsta/gerenciamento-financeiro";
@@ -47,6 +47,17 @@ export const DISMISSED_ANDROID_BUILD_STORAGE_KEY =
 export const OPEN_WHATS_NEW_EVENT = "meubolso:open-whats-new";
 
 export const APP_CHANGELOG: readonly AppReleaseEntry[] = [
+  {
+    version: "2.1.0",
+    date: "2026-12-03",
+    title: "Design refinado, correções visuais, animações 120fps e atualizador nativo",
+    highlights: [
+      "Visual mais profundo e contrastado: cards hero com gradiente sutil, cartões de crédito com cor e brilho da bandeira/banco, busca compacta alinhada e correção dos ícones da barra de status e posição do botão '+' sobre a navegação por gestos.",
+      "Animações e transições nativas em 60/120fps: transição direcional inteligente entre as 5 abas, pílula deslizante em mola na barra inferior e nos seletores (Contas/Cartões, 6/12 meses), números financeiros com contagem fluida e retorno tátil (haptic).",
+      "Gráfico de Previsão desenhado com curva suave animada, cards mensais com expansão fluida, troca de mês deslizante, ícone de sincronização girando ao vivo e ripple arredondado perfeito em todos os cards.",
+      "Atualizador 100% nativo dentro do app: baixa futuras versões com barra de progresso real e abre direto o instalador do Android sem depender do Chrome.",
+    ],
+  },
   {
     version: "2.0.0",
     date: "2026-12-03",

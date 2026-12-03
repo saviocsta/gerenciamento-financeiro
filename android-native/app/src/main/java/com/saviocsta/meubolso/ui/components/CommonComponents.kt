@@ -76,15 +76,32 @@ fun MbCard(
     containerColor: Color = MbColors.Surface,
     borderColor: Color = MbColors.Border,
     contentPadding: Dp = 16.dp,
+    onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(cornerRadius),
-        color = containerColor,
-        border = BorderStroke(0.5.dp, borderColor),
-    ) {
-        Column(modifier = Modifier.padding(contentPadding), content = content)
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            modifier = modifier
+                .fillMaxWidth()
+                .bounceClick(0.985f),
+            shape = RoundedCornerShape(cornerRadius),
+            color = containerColor,
+            border = BorderStroke(0.6.dp, borderColor),
+            shadowElevation = 2.dp,
+        ) {
+            Column(modifier = Modifier.padding(contentPadding), content = content)
+        }
+    } else {
+        Surface(
+            modifier = modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(cornerRadius),
+            color = containerColor,
+            border = BorderStroke(0.6.dp, borderColor),
+            shadowElevation = 2.dp,
+        ) {
+            Column(modifier = Modifier.padding(contentPadding), content = content)
+        }
     }
 }
 

@@ -56,8 +56,12 @@ import com.saviocsta.meubolso.core.theme.MbColors
 import com.saviocsta.meubolso.domain.finance.AccountAndCycleEngine
 import com.saviocsta.meubolso.domain.finance.MoneyAndDates
 import com.saviocsta.meubolso.ui.ComputedDashboardState
+import com.saviocsta.meubolso.ui.components.AnimatedBrlText
+import com.saviocsta.meubolso.ui.components.AnimatedMonthLabel
 import com.saviocsta.meubolso.ui.components.MbCard
+import com.saviocsta.meubolso.ui.components.MbHeroCard
 import com.saviocsta.meubolso.ui.components.StatusPill
+import com.saviocsta.meubolso.ui.components.bounceClick
 import com.saviocsta.meubolso.ui.components.mbTextFieldColors
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -94,7 +98,7 @@ fun SalaryScreen(
         // Resumo do ciclo atual de pagamento (100% consistente com Início)
         if (cycle != null) {
             item {
-                MbCard(cornerRadius = 22.dp, contentPadding = 18.dp) {
+                MbHeroCard(cornerRadius = 24.dp, contentPadding = 18.dp) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -106,13 +110,13 @@ fun SalaryScreen(
                             Text(
                                 "${MoneyAndDates.formatIsoBr(cycle.cycleStartDate)} → ${MoneyAndDates.formatIsoBr(cycle.nextPayDate)}",
                                 fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = FontWeight.SemiBold,
                                 color = MbColors.Fg,
                             )
                         }
                         StatusPill(
                             text = "Faltam ${cycle.remainingDays} ${if (cycle.remainingDays == 1) "dia" else "dias"}",
-                            color = MbColors.Accent,
+                            color = MbColors.AccentBright,
                         )
                     }
                     Spacer(Modifier.height(12.dp))
@@ -122,20 +126,22 @@ fun SalaryScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Disponível/dia", fontSize = 11.sp, color = MbColors.FgMuted)
                             Spacer(Modifier.height(3.dp))
-                            Text(
-                                MoneyAndDates.formatBrl(cycle.availablePerDayCents, hideValues = hideValues),
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.Medium,
+                            AnimatedBrlText(
+                                cents = cycle.availablePerDayCents,
+                                hideValues = hideValues,
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.SemiBold,
                                 color = if (cycle.availablePerDayCents < 0L) MbColors.Danger else MbColors.Success,
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Sobra no ciclo", fontSize = 11.sp, color = MbColors.FgMuted)
                             Spacer(Modifier.height(3.dp))
-                            Text(
-                                MoneyAndDates.formatBrl(cycle.remainingCents, hideValues = hideValues),
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.Medium,
+                            AnimatedBrlText(
+                                cents = cycle.remainingCents,
+                                hideValues = hideValues,
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.SemiBold,
                                 color = if (cycle.remainingCents < 0L) MbColors.Danger else MbColors.Fg,
                             )
                         }
@@ -144,7 +150,7 @@ fun SalaryScreen(
             }
         }
 
-        // Navegador de mês + botão de adicionar evento (13º, Férias, Extra)
+        // Navegador de mês animado + botão de adicionar evento (13º, Férias, Extra)
         item {
             MbCard(cornerRadius = 20.dp, contentPadding = 16.dp) {
                 Row(
@@ -156,11 +162,10 @@ fun SalaryScreen(
                         Icon(Icons.Rounded.ChevronLeft, contentDescription = "Mês anterior", tint = MbColors.Fg)
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            MoneyAndDates.formatMonthLabel(selectedMonth).replaceFirstChar { it.uppercase() },
+                        AnimatedMonthLabel(
+                            yearMonth = selectedMonth,
+                            text = MoneyAndDates.formatMonthLabel(selectedMonth).replaceFirstChar { it.uppercase() },
                             fontSize = 16.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MbColors.Fg,
                         )
                         Text(
                             "Total previsto: ${MoneyAndDates.formatBrl(totalMonthPayCents, hideValues = hideValues)}",
@@ -176,16 +181,16 @@ fun SalaryScreen(
                 Spacer(Modifier.height(10.dp))
                 Button(
                     onClick = { showAddEventModal = true },
-                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                    modifier = Modifier.fillMaxWidth().height(44.dp).bounceClick(0.97f),
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MbColors.ActiveSurface,
-                        contentColor = MbColors.Accent,
+                        contentColor = MbColors.AccentBright,
                     ),
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Adicionar 13º, férias ou renda extra", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text("Adicionar 13º, férias ou renda extra", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

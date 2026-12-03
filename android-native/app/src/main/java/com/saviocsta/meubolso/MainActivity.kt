@@ -3,23 +3,48 @@ package com.saviocsta.meubolso
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -30,6 +55,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Payments
@@ -41,8 +68,8 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
@@ -60,8 +87,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -72,10 +103,13 @@ import com.saviocsta.meubolso.core.theme.MeuBolsoTheme
 import com.saviocsta.meubolso.data.local.TransactionEntity
 import com.saviocsta.meubolso.data.sync.SyncStatus
 import com.saviocsta.meubolso.domain.finance.ParsedQuickEntry
+import com.saviocsta.meubolso.nativefeatures.AppUpdateState
 import com.saviocsta.meubolso.nativefeatures.BiometricLockManager
 import com.saviocsta.meubolso.ui.MainViewModel
+import com.saviocsta.meubolso.ui.components.AnimatedProgressBar
 import com.saviocsta.meubolso.ui.components.QuickEntryBottomSheet
 import com.saviocsta.meubolso.ui.components.TransactionFormBottomSheet
+import com.saviocsta.meubolso.ui.components.bounceClick
 import com.saviocsta.meubolso.ui.screens.AccountsCardsScreen
 import com.saviocsta.meubolso.ui.screens.ForecastScreen
 import com.saviocsta.meubolso.ui.screens.HomeScreen
@@ -104,7 +138,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // Garante ícones claros na status bar e navigation bar escuras em todos os Androids
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
         handleIncomingIntent(intent)
 
         setContent {
@@ -185,19 +223,20 @@ private fun MeuBolsoRoot(
     val dashboard by viewModel.dashboard.collectAsState()
     val pendingBankDrafts by viewModel.pendingBankDrafts.collectAsState()
     val toastMessage by viewModel.toastMessage.collectAsState()
+    val updateState by viewModel.updateState.collectAsState()
     val newTxTrigger by openNewTxSignal.collectAsState()
+    val haptic = LocalHapticFeedback.current
 
     var unlocked by remember(session?.userId, biometricEnabled) {
         mutableStateOf(!biometricEnabled || session == null)
     }
 
-    // Dispara prompt biométrico automaticamente ao abrir se ativado
     LaunchedEffect(session?.userId, biometricEnabled, unlocked) {
         if (session != null && biometricEnabled && !unlocked) {
             BiometricLockManager.authenticate(
                 activity = activity,
                 onSuccess = { unlocked = true },
-                onError = { /* usuário pode tocar no botão para tentar novamente */ },
+                onError = { },
             )
         }
     }
@@ -224,16 +263,16 @@ private fun MeuBolsoRoot(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(72.dp)
+                        .size(76.dp)
                         .clip(CircleShape)
-                        .background(MbColors.ActiveSurface),
+                        .background(MbColors.HeroGradient),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         Icons.Rounded.Fingerprint,
                         contentDescription = null,
-                        tint = MbColors.Accent,
-                        modifier = Modifier.size(40.dp),
+                        tint = MbColors.AccentBright,
+                        modifier = Modifier.size(42.dp),
                     )
                 }
                 Text("Meu Bolso bloqueado", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
@@ -255,8 +294,9 @@ private fun MeuBolsoRoot(
                         containerColor = MbColors.Accent,
                         contentColor = MbColors.AccentFg,
                     ),
+                    modifier = Modifier.bounceClick(0.95f),
                 ) {
-                    Text("Desbloquear agora", fontWeight = FontWeight.Medium)
+                    Text("Desbloquear agora", fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -274,6 +314,25 @@ private fun MeuBolsoRoot(
     var quickPresetForForm by remember { mutableStateOf<ParsedQuickEntry?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
+
+    // Animação contínua de rotação do ícone de Sync quando sincronizando
+    val syncInfinite = rememberInfiniteTransition(label = "syncSpin")
+    val syncSpinAngle by syncInfinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "syncAngle",
+    )
+
+    // Rotação suave do ícone "+" no FAB quando o formulário está aberto
+    val fabRotation by animateFloatAsState(
+        targetValue = if (showTxForm) 45f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "fabRot",
+    )
 
     LaunchedEffect(toastMessage) {
         val msg = toastMessage
@@ -303,7 +362,9 @@ private fun MeuBolsoRoot(
         snackbarHost = {
             SnackbarHost(
                 hostState = snackbarHostState,
-                modifier = Modifier.padding(bottom = 84.dp),
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .padding(bottom = 86.dp),
             )
         },
         topBar = {
@@ -313,94 +374,200 @@ private fun MeuBolsoRoot(
                     .fillMaxWidth()
                     .statusBarsPadding(),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (showSettings) {
-                        IconButton(onClick = { showSettings = false }) {
-                            Icon(Icons.Rounded.ArrowBack, contentDescription = "Voltar", tint = MbColors.Fg)
-                        }
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = "Configurações",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MbColors.Fg,
-                            modifier = Modifier.weight(1f),
-                        )
-                    } else {
-                        Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (showSettings) {
+                            IconButton(onClick = { showSettings = false }) {
+                                Icon(Icons.Rounded.ArrowBack, contentDescription = "Voltar", tint = MbColors.Fg)
+                            }
+                            Spacer(Modifier.width(4.dp))
                             Text(
-                                text = currentTab.label,
+                                text = "Configurações",
                                 fontSize = 19.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MbColors.Fg,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
                             )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                val dotColor = when {
-                                    syncStatus is SyncStatus.Syncing -> MbColors.Accent
-                                    pendingSyncCount > 0 || syncStatus is SyncStatus.Error -> MbColors.Warning
-                                    else -> MbColors.Success
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(dotColor),
-                                )
-                                Text(
-                                    text = buildString {
-                                        append(activePlan?.name ?: "Meu Bolso")
-                                        if (pendingSyncCount > 0) append(" · $pendingSyncCount offline")
+                        } else {
+                            Column(modifier = Modifier.weight(1f)) {
+                                AnimatedContent(
+                                    targetState = currentTab.label,
+                                    transitionSpec = {
+                                        fadeIn(tween(180)) togetherWith fadeOut(tween(120))
                                     },
-                                    fontSize = 12.sp,
-                                    color = MbColors.FgMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                    label = "topBarTitle",
+                                ) { title ->
+                                    Text(
+                                        text = title,
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MbColors.Fg,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    val dotColor by animateColorAsState(
+                                        targetValue = when {
+                                            syncStatus is SyncStatus.Syncing -> MbColors.AccentBright
+                                            pendingSyncCount > 0 || syncStatus is SyncStatus.Error -> MbColors.Warning
+                                            else -> MbColors.Success
+                                        },
+                                        label = "syncDot",
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(dotColor),
+                                    )
+                                    Text(
+                                        text = buildString {
+                                            append(activePlan?.name ?: "Meu Bolso")
+                                            if (pendingSyncCount > 0) append(" · $pendingSyncCount offline")
+                                        },
+                                        fontSize = 12.sp,
+                                        color = MbColors.FgMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
-                        }
 
-                        IconButton(onClick = { viewModel.toggleHideValues() }) {
-                            Icon(
-                                imageVector = if (hideValues) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                contentDescription = if (hideValues) "Mostrar valores" else "Ocultar valores",
-                                tint = MbColors.FgMuted,
-                            )
-                        }
-                        IconButton(
-                            onClick = { viewModel.syncNow() },
-                            enabled = syncStatus !is SyncStatus.Syncing,
-                        ) {
-                            if (syncStatus is SyncStatus.Syncing) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MbColors.Accent,
+                            IconButton(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    viewModel.toggleHideValues()
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = if (hideValues) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = if (hideValues) "Mostrar valores" else "Ocultar valores",
+                                    tint = if (hideValues) MbColors.AccentBright else MbColors.FgMuted,
                                 )
-                            } else {
-                                Icon(Icons.Rounded.Sync, contentDescription = "Sincronizar", tint = MbColors.FgMuted)
+                            }
+                            IconButton(
+                                onClick = { viewModel.syncNow() },
+                                enabled = syncStatus !is SyncStatus.Syncing,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Sync,
+                                    contentDescription = "Sincronizar",
+                                    tint = if (syncStatus is SyncStatus.Syncing) MbColors.AccentBright else MbColors.FgMuted,
+                                    modifier = Modifier.rotate(if (syncStatus is SyncStatus.Syncing) syncSpinAngle else 0f),
+                                )
+                            }
+                            IconButton(onClick = { showSettings = true }) {
+                                Icon(Icons.Rounded.Settings, contentDescription = "Configurações", tint = MbColors.FgMuted)
                             }
                         }
-                        IconButton(onClick = { showSettings = true }) {
-                            Icon(Icons.Rounded.Settings, contentDescription = "Configurações", tint = MbColors.FgMuted)
+                    }
+
+                    // Banner animado de atualização nativa in-app (aparece apenas quando houver nova versão)
+                    val showBanner = !showSettings && (
+                        updateState is AppUpdateState.Available ||
+                            updateState is AppUpdateState.Downloading ||
+                            updateState is AppUpdateState.ReadyToInstall
+                        )
+                    AnimatedVisibility(
+                        visible = showBanner,
+                        enter = expandVertically(tween(240)) + fadeIn(tween(200)),
+                        exit = shrinkVertically(tween(200)) + fadeOut(tween(160)),
+                    ) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                            shape = RoundedCornerShape(16.dp),
+                            color = MbColors.ActiveSurface,
+                            border = BorderStroke(0.75.dp, MbColors.Accent.copy(alpha = 0.55f)),
+                        ) {
+                            when (val st = updateState) {
+                                is AppUpdateState.Available -> {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(Icons.Rounded.Download, contentDescription = null, tint = MbColors.AccentBright, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("Nova versão v${st.release.versionName}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
+                                            Text("Baixa e instala direto no app", fontSize = 11.sp, color = MbColors.FgMuted)
+                                        }
+                                        Button(
+                                            onClick = { viewModel.downloadAndInstallUpdate(st.release) },
+                                            shape = RoundedCornerShape(50),
+                                            colors = ButtonDefaults.buttonColors(containerColor = MbColors.Accent, contentColor = MbColors.AccentFg),
+                                            modifier = Modifier.height(34.dp),
+                                        ) {
+                                            Text("Atualizar", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        }
+                                        IconButton(onClick = { viewModel.dismissUpdateBanner() }, modifier = Modifier.size(28.dp)) {
+                                            Icon(Icons.Rounded.Close, contentDescription = "Fechar", tint = MbColors.FgMuted, modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                }
+
+                                is AppUpdateState.Downloading -> {
+                                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                                        Text(
+                                            "Baixando v${st.release.versionName}... ${(st.progress * 100).toInt()}%",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MbColors.AccentBright,
+                                        )
+                                        Spacer(Modifier.height(6.dp))
+                                        AnimatedProgressBar(progress = st.progress, color = MbColors.AccentBright, height = 6.dp)
+                                    }
+                                }
+
+                                is AppUpdateState.ReadyToInstall -> {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            "v${st.release.versionName} pronta!",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MbColors.Success,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Button(
+                                            onClick = { viewModel.triggerInstallReadyApk() },
+                                            shape = RoundedCornerShape(50),
+                                            colors = ButtonDefaults.buttonColors(containerColor = MbColors.Accent, contentColor = MbColors.AccentFg),
+                                            modifier = Modifier.height(34.dp),
+                                        ) {
+                                            Text("Instalar", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                }
+
+                                else -> Unit
+                            }
                         }
                     }
                 }
             }
         },
         floatingActionButton = {
-            if (!showSettings) {
+            AnimatedVisibility(
+                visible = !showSettings,
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(120)),
+            ) {
                 FloatingActionButton(
                     onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         editingTx = null
                         quickPresetForForm = null
                         presetTxDate = dashboard.todayIso
@@ -409,9 +576,19 @@ private fun MeuBolsoRoot(
                     shape = CircleShape,
                     containerColor = MbColors.Accent,
                     contentColor = MbColors.AccentFg,
-                    modifier = Modifier.padding(bottom = 72.dp),
+                    elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 8.dp),
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .padding(bottom = 82.dp)
+                        .bounceClick(0.92f),
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Novo lançamento")
+                    Icon(
+                        Icons.Rounded.Add,
+                        contentDescription = "Novo lançamento",
+                        modifier = Modifier
+                            .size(26.dp)
+                            .rotate(fabRotation),
+                    )
                 }
             }
         },
@@ -421,153 +598,243 @@ private fun MeuBolsoRoot(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            if (showSettings) {
-                SettingsScreen(
-                    email = session?.email.orEmpty(),
-                    plans = plans,
-                    activePlan = activePlan,
-                    syncStatus = syncStatus,
-                    pendingSyncCount = pendingSyncCount,
-                    lastSyncAtMs = lastSyncAtMs,
-                    hideValues = hideValues,
-                    biometricEnabled = biometricEnabled,
-                    onSelectPlan = { viewModel.selectPlan(it) },
-                    onSyncNow = { viewModel.syncNow() },
-                    onToggleHideValues = { viewModel.toggleHideValues() },
-                    onSetBiometricEnabled = { viewModel.setBiometricEnabled(it) },
-                    onSignOut = {
-                        showSettings = false
-                        viewModel.signOut()
-                    },
-                )
-            } else {
-                when (currentTab) {
-                    MainTab.HOME -> HomeScreen(
-                        dashboard = dashboard,
+            // Transição lateral nativa entre tela principal e Configurações
+            AnimatedContent(
+                targetState = showSettings,
+                transitionSpec = {
+                    if (targetState) {
+                        (slideInHorizontally(tween(240)) { it / 2 } + fadeIn(tween(200))) togetherWith
+                            (slideOutHorizontally(tween(200)) { -it / 4 } + fadeOut(tween(160)))
+                    } else {
+                        (slideInHorizontally(tween(240)) { -it / 4 } + fadeIn(tween(200))) togetherWith
+                            (slideOutHorizontally(tween(200)) { it / 2 } + fadeOut(tween(160)))
+                    }
+                },
+                label = "settingsTransition",
+            ) { inSettings ->
+                if (inSettings) {
+                    SettingsScreen(
+                        email = session?.email.orEmpty(),
+                        plans = plans,
+                        activePlan = activePlan,
+                        syncStatus = syncStatus,
+                        pendingSyncCount = pendingSyncCount,
+                        lastSyncAtMs = lastSyncAtMs,
                         hideValues = hideValues,
-                        pendingBankDrafts = pendingBankDrafts,
-                        onOpenAccounts = {
-                            accountsSubTab = "accounts"
-                            currentTab = MainTab.ACCOUNTS
-                        },
-                        onOpenCards = {
-                            accountsSubTab = "cards"
-                            currentTab = MainTab.ACCOUNTS
-                        },
-                        onOpenTransactions = { currentTab = MainTab.TRANSACTIONS },
-                        onOpenQuickEntry = { showQuickEntry = true },
-                        onToggleBillPaid = { viewModel.toggleTransactionStatus(it) },
-                        onApproveBankDraft = { viewModel.approveBankDraft(it) },
-                        onDismissBankDraft = { viewModel.dismissBankDraft(it) },
-                    )
-
-                    MainTab.SALARY -> SalaryScreen(
-                        dashboard = dashboard,
-                        hideValues = hideValues,
-                        onSavePayEvent = { label, type, dateIso, cents ->
-                            viewModel.savePayEvent(label, type, dateIso, cents)
+                        biometricEnabled = biometricEnabled,
+                        updateState = updateState,
+                        onSelectPlan = { viewModel.selectPlan(it) },
+                        onSyncNow = { viewModel.syncNow() },
+                        onToggleHideValues = { viewModel.toggleHideValues() },
+                        onSetBiometricEnabled = { viewModel.setBiometricEnabled(it) },
+                        onCheckUpdate = { viewModel.checkForAppUpdate() },
+                        onDownloadUpdate = { viewModel.downloadAndInstallUpdate(it) },
+                        onInstallReadyUpdate = { viewModel.triggerInstallReadyApk() },
+                        onSignOut = {
+                            showSettings = false
+                            viewModel.signOut()
                         },
                     )
-
-                    MainTab.TRANSACTIONS -> TransactionsScreen(
-                        dashboard = dashboard,
-                        hideValues = hideValues,
-                        onOpenQuickEntry = { showQuickEntry = true },
-                        onOpenNewForDate = { iso ->
-                            editingTx = null
-                            quickPresetForForm = null
-                            presetTxDate = iso
-                            showTxForm = true
+                } else {
+                    // Transição direcional inteligente entre as 5 abas (segue a ordem da barra inferior!)
+                    AnimatedContent(
+                        targetState = currentTab,
+                        transitionSpec = {
+                            val forward = targetState.ordinal >= initialState.ordinal
+                            if (forward) {
+                                (slideInHorizontally(tween(220)) { it / 5 } + fadeIn(tween(190))) togetherWith
+                                    (slideOutHorizontally(tween(180)) { -it / 5 } + fadeOut(tween(140)))
+                            } else {
+                                (slideInHorizontally(tween(220)) { -it / 5 } + fadeIn(tween(190))) togetherWith
+                                    (slideOutHorizontally(tween(180)) { it / 5 } + fadeOut(tween(140)))
+                            }
                         },
-                        onEditTransaction = { tx ->
-                            editingTx = tx
-                            quickPresetForForm = null
-                            presetTxDate = tx.date
-                            showTxForm = true
-                        },
-                        onToggleStatus = { viewModel.toggleTransactionStatus(it) },
-                    )
-
-                    MainTab.ACCOUNTS -> AccountsCardsScreen(
-                        dashboard = dashboard,
-                        hideValues = hideValues,
-                        initialSubTab = accountsSubTab,
-                        onSaveAccount = { name, cents, dateIso ->
-                            viewModel.saveAccount(
-                                name = name,
-                                initialBalanceCents = cents,
-                                balanceDate = dateIso,
-                                color = "#3FB6A0",
+                        label = "tabTransition",
+                    ) { tab ->
+                        when (tab) {
+                            MainTab.HOME -> HomeScreen(
+                                dashboard = dashboard,
+                                hideValues = hideValues,
+                                pendingBankDrafts = pendingBankDrafts,
+                                onOpenAccounts = {
+                                    accountsSubTab = "accounts"
+                                    currentTab = MainTab.ACCOUNTS
+                                },
+                                onOpenCards = {
+                                    accountsSubTab = "cards"
+                                    currentTab = MainTab.ACCOUNTS
+                                },
+                                onOpenTransactions = { currentTab = MainTab.TRANSACTIONS },
+                                onOpenQuickEntry = { showQuickEntry = true },
+                                onToggleBillPaid = { viewModel.toggleTransactionStatus(it) },
+                                onApproveBankDraft = { viewModel.approveBankDraft(it) },
+                                onDismissBankDraft = { viewModel.dismissBankDraft(it) },
                             )
-                        },
-                        onSaveCard = { name, limitCents, closingDay, dueDay ->
-                            viewModel.saveCreditCard(
-                                name = name,
-                                limitCents = limitCents,
-                                closingDay = closingDay,
-                                dueDay = dueDay,
-                                color = "#8B5CF6",
-                            )
-                        },
-                        onPayStatement = { card, stmtYm, paidCents, accId ->
-                            viewModel.payCardStatement(card, stmtYm, paidCents, accId)
-                        },
-                        onSaveCardCredit = { card, stmtYm, desc, cents ->
-                            viewModel.saveCardCredit(card, stmtYm, desc, cents)
-                        },
-                    )
 
-                    MainTab.FORECAST -> ForecastScreen(
-                        dashboard = dashboard,
-                        hideValues = hideValues,
-                    )
+                            MainTab.SALARY -> SalaryScreen(
+                                dashboard = dashboard,
+                                hideValues = hideValues,
+                                onSavePayEvent = { label, type, dateIso, cents ->
+                                    viewModel.savePayEvent(label, type, dateIso, cents)
+                                },
+                            )
+
+                            MainTab.TRANSACTIONS -> TransactionsScreen(
+                                dashboard = dashboard,
+                                hideValues = hideValues,
+                                onOpenQuickEntry = { showQuickEntry = true },
+                                onOpenNewForDate = { iso ->
+                                    editingTx = null
+                                    quickPresetForForm = null
+                                    presetTxDate = iso
+                                    showTxForm = true
+                                },
+                                onEditTransaction = { tx ->
+                                    editingTx = tx
+                                    quickPresetForForm = null
+                                    presetTxDate = tx.date
+                                    showTxForm = true
+                                },
+                                onToggleStatus = { viewModel.toggleTransactionStatus(it) },
+                            )
+
+                            MainTab.ACCOUNTS -> AccountsCardsScreen(
+                                dashboard = dashboard,
+                                hideValues = hideValues,
+                                initialSubTab = accountsSubTab,
+                                onSaveAccount = { name, cents, dateIso ->
+                                    viewModel.saveAccount(
+                                        name = name,
+                                        initialBalanceCents = cents,
+                                        balanceDate = dateIso,
+                                        color = "#3FB6A0",
+                                    )
+                                },
+                                onSaveCard = { name, limitCents, closingDay, dueDay ->
+                                    viewModel.saveCreditCard(
+                                        name = name,
+                                        limitCents = limitCents,
+                                        closingDay = closingDay,
+                                        dueDay = dueDay,
+                                        color = "#8B5CF6",
+                                    )
+                                },
+                                onPayStatement = { card, stmtYm, paidCents, accId ->
+                                    viewModel.payCardStatement(card, stmtYm, paidCents, accId)
+                                },
+                                onSaveCardCredit = { card, stmtYm, desc, cents ->
+                                    viewModel.saveCardCredit(card, stmtYm, desc, cents)
+                                },
+                            )
+
+                            MainTab.FORECAST -> ForecastScreen(
+                                dashboard = dashboard,
+                                hideValues = hideValues,
+                            )
+                        }
+                    }
                 }
+            }
 
-                // Bottom Navigation flutuante estilo pílula (troca instantânea em 0ms)
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+            // Bottom Navigation flutuante com pílula deslizante em mola (120fps)
+            AnimatedVisibility(
+                visible = !showSettings,
+                enter = fadeIn(tween(200)),
+                exit = fadeOut(tween(150)),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(32.dp),
+                    color = MbColors.Surface.copy(alpha = 0.96f),
+                    border = BorderStroke(0.75.dp, MbColors.BorderStrong),
+                    shadowElevation = 14.dp,
                 ) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(32.dp),
-                        color = MbColors.Surface.copy(alpha = 0.96f),
-                        border = BorderStroke(0.5.dp, MbColors.Border),
-                        shadowElevation = 10.dp,
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(62.dp)
+                            .padding(6.dp),
                     ) {
-                        Row(
+                        val tabs = MainTab.entries
+                        val slotWidth = maxWidth / tabs.size
+                        val pillOffset by animateDpAsState(
+                            targetValue = slotWidth * currentTab.ordinal,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMedium,
+                            ),
+                            label = "navPillOffset",
+                        )
+
+                        // Pílula deslizante do item ativo
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 6.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
+                                .offset(x = pillOffset)
+                                .width(slotWidth)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(MbColors.ActiveSurface),
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            MainTab.entries.forEach { tab ->
+                            tabs.forEach { tab ->
                                 val selected = currentTab == tab
+                                val iconScale by animateFloatAsState(
+                                    targetValue = if (selected) 1.1f else 1f,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                        stiffness = Spring.StiffnessMedium,
+                                    ),
+                                    label = "tabScale",
+                                )
+                                val contentColor by animateColorAsState(
+                                    targetValue = if (selected) MbColors.AccentBright else MbColors.FgMuted,
+                                    animationSpec = tween(180),
+                                    label = "tabColor",
+                                )
+
                                 Column(
                                     modifier = Modifier
                                         .weight(1f)
+                                        .fillMaxHeight()
                                         .clip(RoundedCornerShape(24.dp))
-                                        .background(if (selected) MbColors.ActiveSurface else Color.Transparent)
-                                        .clickable { currentTab = tab }
-                                        .padding(vertical = 7.dp),
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                        ) {
+                                            if (!selected) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                currentTab = tab
+                                            }
+                                        },
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    verticalArrangement = Arrangement.Center,
                                 ) {
                                     Icon(
                                         imageVector = tab.icon,
                                         contentDescription = tab.label,
-                                        tint = if (selected) MbColors.Accent else MbColors.FgMuted,
-                                        modifier = Modifier.size(20.dp),
+                                        tint = contentColor,
+                                        modifier = Modifier
+                                            .size(20.dp)
+                                            .graphicsLayer {
+                                                scaleX = iconScale
+                                                scaleY = iconScale
+                                            },
                                     )
+                                    Spacer(Modifier.height(2.dp))
                                     Text(
                                         text = tab.label,
                                         fontSize = 10.sp,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (selected) MbColors.Accent else MbColors.FgMuted,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = contentColor,
                                         maxLines = 1,
                                     )
                                 }

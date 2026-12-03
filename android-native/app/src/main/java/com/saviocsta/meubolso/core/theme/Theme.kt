@@ -4,27 +4,47 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 object MbColors {
-    val Background = Color(0xFF0B1120)
-    val Surface = Color(0xFF131B2E)
-    val SurfaceMuted = Color(0xFF1A243C)
-    val ActiveSurface = Color(0xFF182A3B)
-    val SegmentActive = Color(0xFF1E3A4C)
-    val Border = Color(0x26FFFFFF)
-    val BorderStrong = Color(0x40FFFFFF)
-    val Fg = Color(0xFFE8ECF4)
-    val FgMuted = Color(0xFF8A93A6)
+    val Background = Color(0xFF080D1A)
+    val BackgroundElevated = Color(0xFF0D1426)
+    val Surface = Color(0xFF121B2F)
+    val SurfaceLight = Color(0xFF17233B)
+    val SurfaceMuted = Color(0xFF1A2540)
+    val ActiveSurface = Color(0xFF142B37)
+    val SegmentActive = Color(0xFF1B3A4B)
+    val Border = Color(0x1FFFFFFF)
+    val BorderStrong = Color(0x38FFFFFF)
+    val AccentBorder = Color(0x553FB6A0)
+    val Fg = Color(0xFFEEF2FA)
+    val FgMuted = Color(0xFF8C97AD)
     val Accent = Color(0xFF3FB6A0)
-    val AccentFg = Color(0xFF071318)
+    val AccentBright = Color(0xFF56D4BE)
+    val AccentFg = Color(0xFF041A18)
     val Success = Color(0xFF4ADE9A)
     val Danger = Color(0xFFF87171)
-    val Warning = Color(0xFFF0A93A)
+    val Warning = Color(0xFFF2B149)
     val Purple = Color(0xFF8B5CF6)
+
+    val HeroGradient = Brush.linearGradient(
+        colors = listOf(
+            Color(0xFF16273F),
+            Color(0xFF111C31),
+            Color(0xFF0E1629),
+        ),
+    )
+
+    val AccentGlowGradient = Brush.horizontalGradient(
+        colors = listOf(
+            Color(0xFF2EA48F),
+            Color(0xFF4AD0B8),
+        ),
+    )
 }
 
 private val MeuBolsoDarkScheme = darkColorScheme(
@@ -45,23 +65,25 @@ private val MeuBolsoDarkScheme = darkColorScheme(
 
 private val MeuBolsoTypography = Typography(
     headlineLarge = TextStyle(
-        fontSize = 32.sp,
-        lineHeight = 36.sp,
-        fontWeight = FontWeight.Medium,
+        fontSize = 34.sp,
+        lineHeight = 38.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.6).sp,
         fontFeatureSettings = "tnum",
         color = MbColors.Fg,
     ),
     headlineMedium = TextStyle(
         fontSize = 24.sp,
         lineHeight = 30.sp,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.3).sp,
         fontFeatureSettings = "tnum",
         color = MbColors.Fg,
     ),
     titleMedium = TextStyle(
         fontSize = 16.sp,
         lineHeight = 22.sp,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.SemiBold,
         color = MbColors.Fg,
     ),
     bodyMedium = TextStyle(

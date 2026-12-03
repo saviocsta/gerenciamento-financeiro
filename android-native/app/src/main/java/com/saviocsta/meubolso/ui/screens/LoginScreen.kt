@@ -43,6 +43,8 @@ import androidx.core.net.toUri
 import com.saviocsta.meubolso.core.theme.MbColors
 import com.saviocsta.meubolso.data.remote.SupabaseClient
 import com.saviocsta.meubolso.ui.components.MbCard
+import com.saviocsta.meubolso.ui.components.StaggeredAppear
+import com.saviocsta.meubolso.ui.components.bounceClick
 import com.saviocsta.meubolso.ui.components.mbTextFieldColors
 import kotlinx.coroutines.launch
 
@@ -73,36 +75,41 @@ fun LoginScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(64.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(MbColors.ActiveSurface),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Rounded.AccountBalanceWallet,
-                    contentDescription = null,
-                    tint = MbColors.Accent,
-                    modifier = Modifier.size(34.dp),
-                )
+            StaggeredAppear(index = 0) {
+                Box(
+                    modifier = Modifier
+                        .size(68.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(MbColors.HeroGradient),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Rounded.AccountBalanceWallet,
+                        contentDescription = null,
+                        tint = MbColors.AccentBright,
+                        modifier = Modifier.size(36.dp),
+                    )
+                }
             }
 
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = "Meu Bolso",
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MbColors.Fg,
-                )
-                Text(
-                    text = "Nativo · Offline · Sincronizado",
-                    fontSize = 13.sp,
-                    color = MbColors.FgMuted,
-                )
+            StaggeredAppear(index = 1) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "Meu Bolso",
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MbColors.Fg,
+                    )
+                    Text(
+                        text = "Nativo · Offline · Sincronizado",
+                        fontSize = 13.sp,
+                        color = MbColors.FgMuted,
+                    )
+                }
             }
 
-            MbCard(cornerRadius = 24.dp, contentPadding = 20.dp) {
+            StaggeredAppear(index = 2) {
+                MbCard(cornerRadius = 24.dp, contentPadding = 20.dp) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         text = if (isSignUp) "Criar conta" else "Entrar na sua conta",
@@ -221,11 +228,12 @@ fun LoginScreen(
                     ) {
                         Text(
                             text = if (isSignUp) "Já tenho conta · Entrar" else "Ainda não tem conta? Criar agora",
-                            color = MbColors.Accent,
+                            color = MbColors.AccentBright,
                             fontSize = 13.sp,
                         )
                     }
                 }
+            }
             }
         }
     }

@@ -1,5 +1,11 @@
 package com.saviocsta.meubolso.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoFixHigh
@@ -27,6 +34,7 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Repeat
@@ -34,7 +42,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,6 +53,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,9 +69,12 @@ import com.saviocsta.meubolso.domain.finance.AccountAndCycleEngine
 import com.saviocsta.meubolso.domain.finance.CreditCardEngine
 import com.saviocsta.meubolso.domain.finance.MoneyAndDates
 import com.saviocsta.meubolso.ui.ComputedDashboardState
+import com.saviocsta.meubolso.ui.components.AnimatedBrlText
+import com.saviocsta.meubolso.ui.components.AnimatedMonthLabel
 import com.saviocsta.meubolso.ui.components.MbCard
+import com.saviocsta.meubolso.ui.components.MbHeroCard
 import com.saviocsta.meubolso.ui.components.StatusPill
-import com.saviocsta.meubolso.ui.components.mbTextFieldColors
+import com.saviocsta.meubolso.ui.components.bounceClick
 import java.time.LocalDate
 
 @Composable
@@ -74,6 +88,7 @@ fun TransactionsScreen(
 ) {
     val snap = dashboard.snapshot
     val today = dashboard.todayIso
+    val haptic = LocalHapticFeedback.current
     var selectedMonth by remember { mutableStateOf(today.take(7)) }
     var search by remember { mutableStateOf("") }
     var displayMode by remember { mutableStateOf("list") } // "list" | "calendar"
@@ -152,7 +167,7 @@ fun TransactionsScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 104.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Seletor de mês + botão Rápido
+        // Seletor de mês animado + botão Rápido
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -160,24 +175,23 @@ fun TransactionsScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Surface(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).height(46.dp),
                     shape = RoundedCornerShape(50),
                     color = MbColors.Surface,
-                    border = BorderStroke(0.5.dp, MbColors.Border),
+                    border = BorderStroke(0.6.dp, MbColors.Border),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                        modifier = Modifier.padding(horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         IconButton(onClick = { selectedMonth = MoneyAndDates.addYearMonths(selectedMonth, -1) }) {
                             Icon(Icons.Rounded.ChevronLeft, contentDescription = "Mês anterior", tint = MbColors.FgMuted)
                         }
-                        Text(
+                        AnimatedMonthLabel(
+                            yearMonth = selectedMonth,
                             text = MoneyAndDates.formatYearMonthPt(selectedMonth).uppercase(),
                             fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MbColors.Fg,
                         )
                         IconButton(onClick = { selectedMonth = MoneyAndDates.addYearMonths(selectedMonth, 1) }) {
                             Icon(Icons.Rounded.ChevronRight, contentDescription = "Próximo mês", tint = MbColors.FgMuted)
@@ -186,54 +200,88 @@ fun TransactionsScreen(
                 }
 
                 Surface(
-                    modifier = Modifier.clickable(onClick = onOpenQuickEntry),
+                    onClick = onOpenQuickEntry,
+                    modifier = Modifier.height(46.dp).bounceClick(0.95f),
                     shape = RoundedCornerShape(50),
                     color = MbColors.ActiveSurface,
-                    border = BorderStroke(0.5.dp, MbColors.Accent.copy(alpha = 0.45f)),
+                    border = BorderStroke(0.75.dp, MbColors.Accent.copy(alpha = 0.5f)),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        modifier = Modifier.padding(horizontal = 15.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = MbColors.Accent, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = MbColors.AccentBright, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Rápido", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MbColors.Accent)
+                        Text("Rápido", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MbColors.AccentBright)
                     }
                 }
             }
         }
 
-        // Busca + Alternador Lista | Calendário
+        // Busca compacta alinhada + Alternador Lista | Calendário
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                OutlinedTextField(
-                    value = search,
-                    onValueChange = { search = it },
-                    modifier = Modifier.weight(1f),
-                    placeholder = { Text("Buscar...", fontSize = 13.sp) },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = MbColors.FgMuted, modifier = Modifier.size(18.dp)) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(50),
-                    colors = mbTextFieldColors(),
-                )
                 Surface(
+                    modifier = Modifier.weight(1f).height(44.dp),
                     shape = RoundedCornerShape(50),
                     color = MbColors.Surface,
-                    border = BorderStroke(0.5.dp, MbColors.Border),
+                    border = BorderStroke(0.6.dp, MbColors.Border),
                 ) {
-                    Row(modifier = Modifier.padding(3.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Rounded.Search, contentDescription = null, tint = MbColors.FgMuted, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                            if (search.isEmpty()) {
+                                Text("Buscar lançamento...", fontSize = 13.sp, color = MbColors.FgMuted)
+                            }
+                            BasicTextField(
+                                value = search,
+                                onValueChange = { search = it },
+                                singleLine = true,
+                                textStyle = TextStyle(color = MbColors.Fg, fontSize = 14.sp),
+                                cursorBrush = SolidColor(MbColors.Accent),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        if (search.isNotEmpty()) {
+                            IconButton(
+                                onClick = { search = "" },
+                                modifier = Modifier.size(26.dp),
+                            ) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Limpar", tint = MbColors.FgMuted, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+                Surface(
+                    modifier = Modifier.height(44.dp),
+                    shape = RoundedCornerShape(50),
+                    color = MbColors.Surface,
+                    border = BorderStroke(0.6.dp, MbColors.Border),
+                ) {
+                    val listBg by animateColorAsState(if (displayMode == "list") MbColors.SegmentActive else Color.Transparent, label = "listBg")
+                    val calBg by animateColorAsState(if (displayMode == "calendar") MbColors.SegmentActive else Color.Transparent, label = "calBg")
+                    Row(
+                        modifier = Modifier.padding(3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         IconButton(
                             onClick = { displayMode = "list" },
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(CircleShape)
-                                .background(if (displayMode == "list") MbColors.SegmentActive else Color.Transparent),
+                                .background(listBg),
                         ) {
-                            Icon(Icons.Rounded.FormatListBulleted, contentDescription = "Lista", tint = if (displayMode == "list") MbColors.Fg else MbColors.FgMuted, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.FormatListBulleted, contentDescription = "Lista", tint = if (displayMode == "list") MbColors.AccentBright else MbColors.FgMuted, modifier = Modifier.size(18.dp))
                         }
                         IconButton(
                             onClick = {
@@ -245,23 +293,25 @@ fun TransactionsScreen(
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(CircleShape)
-                                .background(if (displayMode == "calendar") MbColors.SegmentActive else Color.Transparent),
+                                .background(calBg),
                         ) {
-                            Icon(Icons.Rounded.CalendarMonth, contentDescription = "Calendário", tint = if (displayMode == "calendar") MbColors.Fg else MbColors.FgMuted, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.CalendarMonth, contentDescription = "Calendário", tint = if (displayMode == "calendar") MbColors.AccentBright else MbColors.FgMuted, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
             }
         }
 
-        // Card unificado de Saldo acumulado (com saldo inicial das contas!)
+        // Card unificado de Saldo acumulado (com hero gradiente + números animados)
         item {
-            MbCard(cornerRadius = 22.dp, contentPadding = 18.dp) {
+            MbHeroCard(cornerRadius = 22.dp, contentPadding = 18.dp) {
                 Text("Saldo acumulado", fontSize = 12.sp, color = MbColors.FgMuted)
-                Text(
-                    text = MoneyAndDates.formatBrl(accumulatedBalance, hideValues = hideValues),
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Medium,
+                Spacer(Modifier.height(2.dp))
+                AnimatedBrlText(
+                    cents = accumulatedBalance,
+                    hideValues = hideValues,
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.SemiBold,
                     color = if (accumulatedBalance < 0L) MbColors.Danger else MbColors.Success,
                 )
                 Spacer(Modifier.height(4.dp))
@@ -278,18 +328,18 @@ fun TransactionsScreen(
                 Spacer(Modifier.height(12.dp))
                 HorizontalDivider(color = MbColors.Border, thickness = 0.5.dp)
                 Spacer(Modifier.height(12.dp))
-                Row(modifier = Modifier.fillMaxWidth()) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Entradas", fontSize = 11.sp, color = MbColors.FgMuted)
-                        Text(MoneyAndDates.formatBrl(monthIncomes, hideValues, "+"), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MbColors.Success)
+                        AnimatedBrlText(monthIncomes, hideValues, prefix = "+", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Success)
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Saídas", fontSize = 11.sp, color = MbColors.FgMuted)
-                        Text(MoneyAndDates.formatBrl(monthExpenses, hideValues, "-"), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MbColors.Danger)
+                        AnimatedBrlText(monthExpenses, hideValues, prefix = "-", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Danger)
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Guardado", fontSize = 11.sp, color = MbColors.FgMuted)
-                        Text(MoneyAndDates.formatBrl(monthSavings, hideValues), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MbColors.Accent)
+                        AnimatedBrlText(monthSavings, hideValues, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MbColors.AccentBright)
                     }
                 }
             }
@@ -473,7 +523,8 @@ fun TransactionsScreen(
                     MbCard(
                         cornerRadius = 18.dp,
                         contentPadding = 14.dp,
-                        modifier = Modifier.clickable { onEditTransaction(tx) },
+                        onClick = { onEditTransaction(tx) },
+                        modifier = Modifier.animateItem(),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -555,15 +606,24 @@ fun TransactionsScreen(
                                     )
                                 } else {
                                     IconButton(
-                                        onClick = { onToggleStatus(tx.id) },
+                                        onClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            onToggleStatus(tx.id)
+                                        },
                                         modifier = Modifier.size(28.dp),
                                     ) {
-                                        Icon(
-                                            imageVector = if (isPaid) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                                            contentDescription = if (isPaid) "Marcar pendente" else "Marcar pago",
-                                            tint = if (isPaid) MbColors.Success else MbColors.FgMuted,
-                                            modifier = Modifier.size(20.dp),
-                                        )
+                                        AnimatedContent(
+                                            targetState = isPaid,
+                                            transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+                                            label = "paidIcon",
+                                        ) { paid ->
+                                            Icon(
+                                                imageVector = if (paid) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                                contentDescription = if (paid) "Marcar pendente" else "Marcar pago",
+                                                tint = if (paid) MbColors.Success else MbColors.FgMuted,
+                                                modifier = Modifier.size(21.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }

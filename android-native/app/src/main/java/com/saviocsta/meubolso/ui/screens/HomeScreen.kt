@@ -1,5 +1,11 @@
 package com.saviocsta.meubolso.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,22 +27,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoFixHigh
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.ReceiptLong
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -51,6 +54,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,8 +67,12 @@ import com.saviocsta.meubolso.data.local.BankNotificationDraftEntity
 import com.saviocsta.meubolso.domain.finance.CreditCardEngine
 import com.saviocsta.meubolso.domain.finance.MoneyAndDates
 import com.saviocsta.meubolso.ui.ComputedDashboardState
+import com.saviocsta.meubolso.ui.components.AnimatedBrlText
+import com.saviocsta.meubolso.ui.components.AnimatedProgressBar
 import com.saviocsta.meubolso.ui.components.MbCard
-import com.saviocsta.meubolso.ui.components.StatusPill
+import com.saviocsta.meubolso.ui.components.MbHeroCard
+import com.saviocsta.meubolso.ui.components.StaggeredAppear
+import com.saviocsta.meubolso.ui.components.bounceClick
 import com.saviocsta.meubolso.ui.components.mbTextFieldColors
 
 private data class UpcomingRowItem(
@@ -94,6 +103,7 @@ fun HomeScreen(
     val balanceBase = dashboard.balanceBase
     val snap = dashboard.snapshot
     val today = dashboard.todayIso
+    val haptic = LocalHapticFeedback.current
     var showCanIBuy by remember { mutableStateOf(false) }
 
     val registeredCardIds = remember(snap.creditCards) { snap.creditCards.map { it.id }.toSet() }
@@ -144,153 +154,165 @@ fun HomeScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 104.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Card principal: Em conta hoje + Disponível por dia + Sobra no ciclo + Barra do ciclo
+        // Card principal hero: Em conta hoje + Disponível por dia animado + Sobra no ciclo + Barra animada
         item {
-            MbCard(cornerRadius = 24.dp, contentPadding = 20.dp) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(onClick = onOpenAccounts)
-                            .padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("Em conta hoje  ", fontSize = 12.sp, color = MbColors.FgMuted)
-                        val inAcc = balanceBase?.inAccountsTodayCents ?: 0L
-                        Text(
-                            text = MoneyAndDates.formatBrl(inAcc, hideValues = hideValues),
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = if (inAcc < 0L) MbColors.Danger else MbColors.Fg,
-                        )
-                    }
-
-                    Surface(
-                        modifier = Modifier.clickable { showCanIBuy = true },
-                        shape = RoundedCornerShape(50),
-                        color = MbColors.ActiveSurface,
-                        border = BorderStroke(0.5.dp, MbColors.Accent.copy(alpha = 0.45f)),
-                    ) {
-                        Text(
-                            text = "Posso comprar?",
-                            color = MbColors.Accent,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(10.dp))
-                HorizontalDivider(color = MbColors.Border, thickness = 0.5.dp)
-                Spacer(Modifier.height(14.dp))
-
-                Text("Disponível por dia", fontSize = 12.sp, color = MbColors.FgMuted)
-                val perDay = cycle?.availablePerDayCents ?: 0L
-                val perDayColor = when {
-                    perDay < 0L -> MbColors.Danger
-                    perDay > 0L -> MbColors.Success
-                    else -> MbColors.Fg
-                }
-                Text(
-                    text = MoneyAndDates.formatBrl(perDay, hideValues = hideValues),
-                    fontSize = 36.sp,
-                    lineHeight = 40.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = perDayColor,
-                )
-
-                Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Sobra no ciclo  ", fontSize = 12.sp, color = MbColors.FgMuted)
-                    val rem = cycle?.remainingCents ?: 0L
-                    Text(
-                        text = MoneyAndDates.formatBrl(rem, hideValues = hideValues),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = when {
-                            rem < 0L -> MbColors.Danger
-                            rem > 0L -> MbColors.Success
-                            else -> MbColors.Fg
-                        },
-                    )
-                }
-
-                if (cycle != null) {
-                    Spacer(Modifier.height(14.dp))
+            StaggeredAppear(index = 0) {
+                MbHeroCard(cornerRadius = 26.dp, contentPadding = 20.dp) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = "${MoneyAndDates.formatIsoBr(cycle.cycleStartDate)} → ${MoneyAndDates.formatIsoBr(cycle.nextPayDate)}",
-                            fontSize = 12.sp,
-                            color = MbColors.FgMuted,
-                        )
-                        Text(
-                            text = "Faltam ${cycle.remainingDays} ${if (cycle.remainingDays == 1) "dia" else "dias"}",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MbColors.Fg,
-                        )
+                        Surface(
+                            onClick = onOpenAccounts,
+                            shape = RoundedCornerShape(50),
+                            color = MbColors.Background.copy(alpha = 0.55f),
+                            border = BorderStroke(0.5.dp, MbColors.Border),
+                            modifier = Modifier.bounceClick(0.97f),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Em conta hoje ", fontSize = 11.sp, color = MbColors.FgMuted)
+                                val inAcc = balanceBase?.inAccountsTodayCents ?: 0L
+                                AnimatedBrlText(
+                                    cents = inAcc,
+                                    hideValues = hideValues,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (inAcc < 0L) MbColors.Danger else MbColors.Fg,
+                                )
+                                Icon(
+                                    Icons.Rounded.ChevronRight,
+                                    contentDescription = null,
+                                    tint = MbColors.FgMuted,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
+                        }
+
+                        Surface(
+                            onClick = { showCanIBuy = true },
+                            shape = RoundedCornerShape(50),
+                            color = MbColors.Accent.copy(alpha = 0.14f),
+                            border = BorderStroke(0.75.dp, MbColors.Accent.copy(alpha = 0.5f)),
+                            modifier = Modifier.bounceClick(0.95f),
+                        ) {
+                            Text(
+                                text = "Posso comprar?",
+                                color = MbColors.AccentBright,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
                     }
-                    Spacer(Modifier.height(8.dp))
-                    val progress = ((cycle.totalDays - cycle.remainingDays).toFloat() / cycle.totalDays.coerceAtLeast(1))
-                        .coerceIn(0.05f, 1f)
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(50)),
-                        color = MbColors.Accent,
-                        trackColor = MbColors.ActiveSurface,
-                    )
 
                     Spacer(Modifier.height(16.dp))
-                    HorizontalDivider(color = MbColors.Border, thickness = 0.5.dp)
-                    Spacer(Modifier.height(14.dp))
 
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Saldo inicial", fontSize = 11.sp, color = MbColors.FgMuted)
-                            Spacer(Modifier.height(3.dp))
+                    Text("Disponível por dia", fontSize = 12.sp, color = MbColors.FgMuted)
+                    Spacer(Modifier.height(2.dp))
+                    val perDay = cycle?.availablePerDayCents ?: 0L
+                    val perDayColor = when {
+                        perDay < 0L -> MbColors.Danger
+                        perDay > 0L -> MbColors.Success
+                        else -> MbColors.Fg
+                    }
+                    AnimatedBrlText(
+                        cents = perDay,
+                        hideValues = hideValues,
+                        fontSize = 38.sp,
+                        lineHeight = 42.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = perDayColor,
+                    )
+
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Sobra no ciclo  ", fontSize = 12.sp, color = MbColors.FgMuted)
+                        val rem = cycle?.remainingCents ?: 0L
+                        AnimatedBrlText(
+                            cents = rem,
+                            hideValues = hideValues,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = when {
+                                rem < 0L -> MbColors.Danger
+                                rem > 0L -> MbColors.Success
+                                else -> MbColors.Fg
+                            },
+                        )
+                    }
+
+                    if (cycle != null) {
+                        Spacer(Modifier.height(16.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
                             Text(
-                                text = MoneyAndDates.formatBrl(cycle.openingBalanceCents, hideValues = hideValues),
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = if (cycle.openingBalanceCents < 0L) MbColors.Danger else MbColors.Fg,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                text = "${MoneyAndDates.formatIsoBr(cycle.cycleStartDate)} → ${MoneyAndDates.formatIsoBr(cycle.nextPayDate)}",
+                                fontSize = 12.sp,
+                                color = MbColors.FgMuted,
+                            )
+                            Text(
+                                text = "Faltam ${cycle.remainingDays} ${if (cycle.remainingDays == 1) "dia" else "dias"}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MbColors.AccentBright,
                             )
                         }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Entradas", fontSize = 11.sp, color = MbColors.FgMuted)
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                text = MoneyAndDates.formatBrl(cycle.totalInflowsCents, hideValues = hideValues, prefix = "+"),
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MbColors.Success,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Saídas", fontSize = 11.sp, color = MbColors.FgMuted)
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                text = MoneyAndDates.formatBrl(cycle.totalOutflowsCents, hideValues = hideValues, prefix = "-"),
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MbColors.Danger,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                        Spacer(Modifier.height(8.dp))
+                        val progress = ((cycle.totalDays - cycle.remainingDays).toFloat() / cycle.totalDays.coerceAtLeast(1))
+                            .coerceIn(0.06f, 1f)
+                        AnimatedProgressBar(
+                            progress = progress,
+                            color = MbColors.Accent,
+                            trackColor = MbColors.Background.copy(alpha = 0.65f),
+                            height = 7.dp,
+                        )
+
+                        Spacer(Modifier.height(16.dp))
+                        HorizontalDivider(color = MbColors.Border, thickness = 0.5.dp)
+                        Spacer(Modifier.height(14.dp))
+
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Saldo inicial", fontSize = 11.sp, color = MbColors.FgMuted)
+                                Spacer(Modifier.height(3.dp))
+                                AnimatedBrlText(
+                                    cents = cycle.openingBalanceCents,
+                                    hideValues = hideValues,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (cycle.openingBalanceCents < 0L) MbColors.Danger else MbColors.Fg,
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Entradas", fontSize = 11.sp, color = MbColors.FgMuted)
+                                Spacer(Modifier.height(3.dp))
+                                AnimatedBrlText(
+                                    cents = cycle.totalInflowsCents,
+                                    hideValues = hideValues,
+                                    prefix = "+",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MbColors.Success,
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Saídas", fontSize = 11.sp, color = MbColors.FgMuted)
+                                Spacer(Modifier.height(3.dp))
+                                AnimatedBrlText(
+                                    cents = cycle.totalOutflowsCents,
+                                    hideValues = hideValues,
+                                    prefix = "-",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MbColors.Danger,
+                                )
+                            }
                         }
                     }
                 }
@@ -411,7 +433,10 @@ fun HomeScreen(
                                 Icon(Icons.Rounded.ChevronRight, contentDescription = "Ver fatura", tint = MbColors.FgMuted, modifier = Modifier.size(20.dp))
                             } else {
                                 IconButton(
-                                    onClick = { onToggleBillPaid(bill.id) },
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onToggleBillPaid(bill.id)
+                                    },
                                     modifier = Modifier.size(32.dp),
                                 ) {
                                     Icon(
@@ -428,42 +453,46 @@ fun HomeScreen(
             }
         }
 
-        // Atalhos rápidos
+        // Atalhos rápidos com bounce tátil
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Surface(
-                    modifier = Modifier.weight(1f).clickable(onClick = onOpenQuickEntry),
-                    shape = RoundedCornerShape(50),
-                    color = MbColors.ActiveSurface,
-                    border = BorderStroke(0.5.dp, MbColors.Accent.copy(alpha = 0.4f)),
+            StaggeredAppear(index = 2) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
+                    Surface(
+                        onClick = onOpenQuickEntry,
+                        modifier = Modifier.weight(1f).bounceClick(0.96f),
+                        shape = RoundedCornerShape(18.dp),
+                        color = MbColors.ActiveSurface,
+                        border = BorderStroke(0.6.dp, MbColors.Accent.copy(alpha = 0.45f)),
                     ) {
-                        Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = MbColors.Accent, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Lançar rápido", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MbColors.Accent)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = MbColors.AccentBright, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(7.dp))
+                            Text("Lançar rápido", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MbColors.AccentBright)
+                        }
                     }
-                }
-                Surface(
-                    modifier = Modifier.weight(1f).clickable(onClick = onOpenAccounts),
-                    shape = RoundedCornerShape(50),
-                    color = MbColors.Surface,
-                    border = BorderStroke(0.5.dp, MbColors.Border),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
+                    Surface(
+                        onClick = onOpenAccounts,
+                        modifier = Modifier.weight(1f).bounceClick(0.96f),
+                        shape = RoundedCornerShape(18.dp),
+                        color = MbColors.Surface,
+                        border = BorderStroke(0.6.dp, MbColors.Border),
                     ) {
-                        Icon(Icons.Rounded.AccountBalance, contentDescription = null, tint = MbColors.Accent, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Contas e cartões", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MbColors.Fg)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(Icons.Rounded.AccountBalance, contentDescription = null, tint = MbColors.Accent, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(7.dp))
+                            Text("Contas e cartões", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
+                        }
                     }
                 }
             }
