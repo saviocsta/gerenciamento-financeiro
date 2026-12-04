@@ -137,6 +137,8 @@ object AccountAndCycleEngine {
         val adjustedDate: String,
         val amountCents: Long,
         val status: String, // "expected" | "received"
+        val scheduledDate: String = adjustedDate,
+        val notes: String = "",
     )
 
     private fun resolveScheduleMonthAmounts(
@@ -193,9 +195,20 @@ object AccountAndCycleEngine {
 
             val hasNoSalary = monthManual.any { it.eventType == "no_salary" }
             val hasManualSalaryForSchedule = monthManual
-                .filter { it.eventType == "salary" && it.payScheduleId != null }
+                .filter { it.eventType == "salary" && it.payScheduleId != null && SalaryReceipt.parse(it.notes) == null }
                 .mapNotNull { it.payScheduleId }
                 .toSet()
+            // "Já recebi" substitui só aquele pagamento (a outra quinzena continua prevista)
+            val receivedAutoIds = monthManual.mapNotNull { ev ->
+                val receipt = SalaryReceipt.parse(ev.notes) ?: return@mapNotNull null
+                val scheduleId = ev.payScheduleId ?: return@mapNotNull null
+                when (receipt.key) {
+                    "m" -> "auto:$scheduleId:$ym"
+                    "manual" -> null
+                    else -> "auto:$scheduleId:$ym:${receipt.key}"
+                }
+            }.toSet()
+            val firstAutoIndex = result.size
 
             for (ev in monthManual) {
                 if (ev.eventType == "no_salary") continue
@@ -209,6 +222,8 @@ object AccountAndCycleEngine {
                         adjustedDate = ev.adjustedDate,
                         amountCents = ev.amountCents,
                         status = ev.status,
+                        scheduledDate = ev.scheduledDate,
+                        notes = ev.notes,
                     ),
                 )
             }
@@ -312,6 +327,7 @@ object AccountAndCycleEngine {
                     }
                 }
             }
+            result.subList(firstAutoIndex, result.size).removeAll { it.id in receivedAutoIds }
         }
         return result.sortedBy { it.adjustedDate }
     }
@@ -351,7 +367,10 @@ object AccountAndCycleEngine {
         val events = buildEffectivePayEvents(schedules, manualEvents, windowMonths, holidays)
             .filter { it.amountCents > 0L && !isUnconfirmedPastExpected(it, referenceDate) }
 
-        val boundaryDates = events.map { it.adjustedDate }.distinct().sorted()
+        // Recebido sem iniciar novo ciclo: o limite do ciclo continua na data prevista
+        val boundaryDates = events.map {
+            if (SalaryReceipt.parse(it.notes)?.startsNewCycle == false) it.scheduledDate else it.adjustedDate
+        }.distinct().sorted()
         val pastOrToday = boundaryDates.filter { it <= referenceDate }
         val future = boundaryDates.filter { it > referenceDate }
 

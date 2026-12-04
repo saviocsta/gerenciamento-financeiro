@@ -822,7 +822,10 @@ private fun MeuBolsoRoot(
                                 onSavePayEvent = { label, type, dateIso, cents ->
                                     viewModel.savePayEvent(label, type, dateIso, cents)
                                 },
-                                onConfirmPayEventReceived = { viewModel.confirmPayEventReceived(it) },
+                                onRegisterSalaryReceipt = { event, dateIso, cents, newCycle ->
+                                    viewModel.registerSalaryReceipt(event, dateIso, cents, newCycle)
+                                },
+                                onUndoSalaryReceipt = { viewModel.undoSalaryReceipt(it) },
                                 onDeletePayEvent = { viewModel.deletePayEvent(it) },
                                 onSavePaySchedule = { id, name, freq, rule, d1, d2, net, gross, clt, q1, q2, l1, l2, lend ->
                                     viewModel.savePaySchedule(id, name, freq, rule, d1, d2, net, gross, clt, q1, q2, l1, l2, lend)

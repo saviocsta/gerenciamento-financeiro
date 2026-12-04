@@ -75,6 +75,7 @@ import com.saviocsta.meubolso.data.local.PayScheduleEntity
 import com.saviocsta.meubolso.domain.finance.AccountAndCycleEngine
 import com.saviocsta.meubolso.domain.finance.CltAndExtrasEngine
 import com.saviocsta.meubolso.domain.finance.MoneyAndDates
+import com.saviocsta.meubolso.domain.finance.SalaryReceipt
 import com.saviocsta.meubolso.ui.ComputedDashboardState
 import com.saviocsta.meubolso.ui.components.AnimatedBrlText
 import com.saviocsta.meubolso.ui.components.AnimatedMonthLabel
@@ -95,7 +96,8 @@ fun SalaryScreen(
     externalSelectedMonth: String? = null,
     onExternalSelectMonth: ((String) -> Unit)? = null,
     onSavePayEvent: (label: String, eventType: String, dateIso: String, amountCents: Long) -> Unit,
-    onConfirmPayEventReceived: (String) -> Unit,
+    onRegisterSalaryReceipt: (event: AccountAndCycleEngine.EffectivePayEvent, dateIso: String, amountCents: Long, startsNewCycle: Boolean) -> Unit,
+    onUndoSalaryReceipt: (String) -> Unit,
     onDeletePayEvent: (String) -> Unit,
     onSavePaySchedule: (
         existingId: String?,
@@ -126,6 +128,7 @@ fun SalaryScreen(
     var showAddEventModal by remember { mutableStateOf(false) }
     var editingSchedule by remember { mutableStateOf<PayScheduleEntity?>(null) }
     var showScheduleModal by remember { mutableStateOf(false) }
+    var receivingEvent by remember { mutableStateOf<AccountAndCycleEngine.EffectivePayEvent?>(null) }
 
     LaunchedEffect(addEventTrigger) {
         if (addEventTrigger > 0) {
@@ -385,6 +388,7 @@ fun SalaryScreen(
                         }
                         val isManual = !ev.id.startsWith("auto:")
                         val needsConfirm = isManual && ev.status == "expected"
+                        val receipt = SalaryReceipt.parse(ev.notes)
                         val typeLabel = when (ev.eventType) {
                             "thirteenth_first", "thirteenth_second", "thirteenth" -> "13º salário"
                             "vacation" -> "Férias"
@@ -425,16 +429,35 @@ fun SalaryScreen(
                                     color = MbColors.Success,
                                 )
                             }
-                            if (isManual) {
+                            if (receipt != null && ev.scheduledDate != ev.adjustedDate) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    (if (ev.adjustedDate < ev.scheduledDate) "Recebido antecipado" else "Recebido depois") +
+                                        " · previsto para ${MoneyAndDates.formatIsoBr(ev.scheduledDate)}",
+                                    fontSize = 12.sp,
+                                    color = MbColors.FgMuted,
+                                )
+                            }
+                            if (!isManual || ev.status == "expected" || receipt != null) {
                                 Spacer(Modifier.height(6.dp))
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.End,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    if (needsConfirm) {
+                                    if (receipt != null) {
                                         OutlinedButton(
-                                            onClick = { onConfirmPayEventReceived(ev.id) },
+                                            onClick = { onUndoSalaryReceipt(ev.id) },
+                                            shape = RoundedCornerShape(50),
+                                            modifier = Modifier.height(32.dp),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
+                                        ) {
+                                            Text("Desfazer recebimento", fontSize = 11.sp, color = MbColors.FgMuted)
+                                        }
+                                    }
+                                    if (ev.status == "expected") {
+                                        OutlinedButton(
+                                            onClick = { receivingEvent = ev },
                                             shape = RoundedCornerShape(50),
                                             border = BorderStroke(0.6.dp, MbColors.Success.copy(alpha = 0.5f)),
                                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
@@ -442,15 +465,17 @@ fun SalaryScreen(
                                         ) {
                                             Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MbColors.Success, modifier = Modifier.size(14.dp))
                                             Spacer(Modifier.width(4.dp))
-                                            Text("Confirmar recebimento", fontSize = 11.sp, color = MbColors.Success)
+                                            Text("Já recebi", fontSize = 11.sp, color = MbColors.Success)
                                         }
                                         Spacer(Modifier.width(6.dp))
                                     }
-                                    IconButton(
-                                        onClick = { onDeletePayEvent(ev.id) },
-                                        modifier = Modifier.size(30.dp),
-                                    ) {
-                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remover evento", tint = MbColors.FgMuted, modifier = Modifier.size(16.dp))
+                                    if (isManual && receipt == null) {
+                                        IconButton(
+                                            onClick = { onDeletePayEvent(ev.id) },
+                                            modifier = Modifier.size(30.dp),
+                                        ) {
+                                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remover evento", tint = MbColors.FgMuted, modifier = Modifier.size(16.dp))
+                                        }
                                     }
                                 }
                             }
@@ -621,6 +646,71 @@ fun SalaryScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = MbColors.Accent, contentColor = MbColors.AccentFg),
                 ) {
                     Text("Salvar evento", fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+
+    receivingEvent?.let { ev ->
+        var dateBr by remember(ev.id) { mutableStateOf(MoneyAndDates.formatIsoBr(today)) }
+        var amountText by remember(ev.id) { mutableStateOf(MoneyAndDates.centsToInput(ev.amountCents)) }
+        var startsNewCycle by remember(ev.id) { mutableStateOf(true) }
+        var error by remember(ev.id) { mutableStateOf<String?>(null) }
+
+        ModalBottomSheet(onDismissRequest = { receivingEvent = null }, containerColor = MbColors.Background, contentColor = MbColors.Fg) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Já recebi: ${ev.label}", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
+                Text("Previsto para ${MoneyAndDates.formatIsoBr(ev.adjustedDate)}. Informe quando e quanto caiu.", fontSize = 13.sp, color = MbColors.FgMuted)
+                OutlinedTextField(value = amountText, onValueChange = { amountText = it; error = null }, modifier = Modifier.fillMaxWidth(), label = { Text("Valor recebido (R$)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, shape = RoundedCornerShape(14.dp), colors = mbTextFieldColors())
+                MbDateField(
+                    valueBr = dateBr,
+                    onValueBrChange = { dateBr = it; error = null },
+                    todayIso = today,
+                    label = "Data em que recebeu",
+                    errorText = error,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Começar o novo ciclo agora", fontSize = 14.sp, color = MbColors.Fg)
+                        Text(
+                            if (startsNewCycle) "O ciclo atual termina na véspera do recebimento."
+                            else "O dinheiro entra no ciclo atual.",
+                            fontSize = 12.sp,
+                            color = MbColors.FgMuted,
+                        )
+                    }
+                    Switch(checked = startsNewCycle, onCheckedChange = { startsNewCycle = it })
+                }
+                Button(
+                    onClick = {
+                        val cents = MoneyAndDates.parseBrlToCents(amountText)
+                        val iso = MoneyAndDates.parseBrDateToIso(dateBr)
+                        error = when {
+                            iso == null -> "Use dd/mm/aaaa."
+                            iso > today -> "A data não pode ser no futuro."
+                            cents <= 0L -> "Informe um valor maior que zero."
+                            else -> null
+                        }
+                        if (error == null && iso != null) {
+                            onRegisterSalaryReceipt(ev, iso, cents, startsNewCycle)
+                            receivingEvent = null
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(containerColor = MbColors.Accent, contentColor = MbColors.AccentFg),
+                ) {
+                    Text("Confirmar recebimento", fontWeight = FontWeight.SemiBold)
                 }
             }
         }
