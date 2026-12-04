@@ -9,6 +9,8 @@ import com.saviocsta.meubolso.data.local.CreditCardStatementEntity
 import com.saviocsta.meubolso.data.local.HolidayEntity
 import com.saviocsta.meubolso.data.local.MeuBolsoDao
 import com.saviocsta.meubolso.data.local.PayEventEntity
+import com.saviocsta.meubolso.domain.finance.SalaryReceipt
+import com.saviocsta.meubolso.domain.finance.AccountAndCycleEngine
 import com.saviocsta.meubolso.data.local.PayScheduleEntity
 import com.saviocsta.meubolso.data.local.PlanEntity
 import com.saviocsta.meubolso.data.local.TransactionEntity
@@ -684,6 +686,60 @@ class FinanceRepository(
         dao.updatePayEventStatus(eventId, "received")
         syncEngine.enqueueOperation("pay_events", eventId, "update", buildJsonObject { put("status", "received") }.toString())
         return Result.success("Recebimento confirmado!")
+    }
+
+    /** Grava o recebimento real sem duplicar o pagamento previsto. */
+    suspend fun registerSalaryReceipt(
+        planId: String,
+        event: AccountAndCycleEngine.EffectivePayEvent,
+        existing: PayEventEntity?,
+        dateIso: String,
+        amountCents: Long,
+        startsNewCycle: Boolean,
+    ): Result<String> {
+        val userId = currentUserId() ?: return Result.failure(IllegalStateException("Sessão expirada."))
+        val receipt = SalaryReceipt(SalaryReceipt.keyForEventId(event.id), startsNewCycle, event.amountCents)
+        val base = existing ?: PayEventEntity(
+            id = UUID.randomUUID().toString(),
+            userId = userId,
+            planId = planId,
+            payScheduleId = event.payScheduleId,
+            referenceMonth = event.referenceMonth,
+            eventType = event.eventType,
+            label = event.label.trim(),
+            scheduledDate = event.adjustedDate,
+            adjustedDate = dateIso,
+            amountCents = amountCents,
+        )
+        upsertAndSyncPayEvent(
+            base.copy(adjustedDate = dateIso, amountCents = amountCents, status = "received", notes = receipt.encode()),
+        )
+        return Result.success(
+            "${event.label}: ${MoneyAndDates.formatBrl(amountCents, hideValues = false)} recebido em ${MoneyAndDates.formatIsoBr(dateIso)}.",
+        )
+    }
+
+    suspend fun undoSalaryReceipt(event: PayEventEntity): Result<String> {
+        val receipt = SalaryReceipt.parse(event.notes)
+            ?: return Result.failure(IllegalStateException("Este pagamento não tem recebimento para desfazer."))
+        if (receipt.key == "manual") {
+            upsertAndSyncPayEvent(
+                event.copy(adjustedDate = event.scheduledDate, amountCents = receipt.originalAmountCents, status = "expected", notes = ""),
+            )
+        } else {
+            deletePayEvent(event.id)
+        }
+        return Result.success("Recebimento desfeito. ${event.label} voltou a ficar previsto.")
+    }
+
+    private suspend fun upsertAndSyncPayEvent(ev: PayEventEntity) {
+        dao.upsertPayEvent(ev)
+        syncEngine.enqueueOperation(
+            tableName = "pay_events",
+            recordId = ev.id,
+            operation = "upsert",
+            payloadJson = json.encodeToString(PayEventDto.serializer(), ev.toDto()),
+        )
     }
 
     suspend fun deletePayEvent(eventId: String): Result<String> {

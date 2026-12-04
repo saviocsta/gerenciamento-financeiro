@@ -746,6 +746,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun registerSalaryReceipt(
+        event: AccountAndCycleEngine.EffectivePayEvent,
+        dateIso: String,
+        amountCents: Long,
+        startsNewCycle: Boolean,
+    ) {
+        val snap = dashboard.value.snapshot
+        val planId = snap.plan?.id ?: return
+        viewModelScope.launch {
+            val existing = snap.payEvents.firstOrNull { it.id == event.id }
+            repository.registerSalaryReceipt(planId, event, existing, dateIso, amountCents, startsNewCycle)
+                .onSuccess { showToast(it) }
+                .onFailure { showToast(it.message ?: "Não foi possível registrar o recebimento.") }
+        }
+    }
+
+    fun undoSalaryReceipt(eventId: String) {
+        val event = dashboard.value.snapshot.payEvents.firstOrNull { it.id == eventId } ?: return
+        viewModelScope.launch {
+            repository.undoSalaryReceipt(event)
+                .onSuccess { showToast(it) }
+                .onFailure { showToast(it.message ?: "Não foi possível desfazer.") }
+        }
+    }
+
     fun deletePayEvent(eventId: String) {
         viewModelScope.launch {
             repository.deletePayEvent(eventId).onSuccess { showToast(it) }
