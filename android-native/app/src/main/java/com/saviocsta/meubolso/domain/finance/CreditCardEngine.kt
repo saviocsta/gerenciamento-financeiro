@@ -82,6 +82,13 @@ object CreditCardEngine {
         val dueDateIso: String,
     )
 
+    fun computeDueDateIso(statementMonth: String, dueDay: Int): String {
+        val parts = statementMonth.split("-")
+        val year = parts[0].toInt()
+        val month = parts[1].toInt()
+        return MoneyAndDates.clampDate(year, month, dueDay)
+    }
+
     fun getStatementDates(statementMonth: String, closingDay: Int, dueDay: Int): StatementDates {
         val parts = statementMonth.split("-")
         val year = parts[0].toInt()
