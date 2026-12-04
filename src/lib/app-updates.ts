@@ -33,7 +33,7 @@ export interface AppVersionApiResponse {
   checkedAt: string;
 }
 
-export const CURRENT_APP_VERSION = "2.4.1";
+export const CURRENT_APP_VERSION = "2.4.2";
 
 export const ANDROID_RELEASE_TAG = "android-latest";
 export const ANDROID_REPO_SLUG = "saviocsta/gerenciamento-financeiro";
@@ -47,6 +47,16 @@ export const DISMISSED_ANDROID_BUILD_STORAGE_KEY =
 export const OPEN_WHATS_NEW_EVENT = "meubolso:open-whats-new";
 
 export const APP_CHANGELOG: readonly AppReleaseEntry[] = [
+  {
+    version: "2.4.2",
+    date: "2026-12-04",
+    title: "Barra inferior em cápsula translúcida ultra-compacta com '+' central",
+    highlights: [
+      "Barra inferior redesenhada em formato de cápsula translúcida ultra-compacta (48dp) com brilho suave em degradê.",
+      "Botão '+' integrado diretamente no centro da barra inferior, liberando mais espaço livre para o conteúdo.",
+      "Aba ativa exibida em pílula horizontal compacta (ícone + nome) e abas inativas apenas com ícone discreto; Contas segue clean no cabeçalho.",
+    ],
+  },
   {
     version: "2.4.1",
     date: "2026-12-04",

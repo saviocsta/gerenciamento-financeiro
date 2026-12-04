@@ -12,40 +12,40 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -70,8 +70,6 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
@@ -90,8 +88,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -386,7 +387,7 @@ private fun MeuBolsoRoot(
                 hostState = snackbarHostState,
                 modifier = Modifier
                     .navigationBarsPadding()
-                    .padding(bottom = 68.dp),
+                    .padding(bottom = 62.dp),
             )
         },
         topBar = {
@@ -654,42 +655,6 @@ private fun MeuBolsoRoot(
                 }
             }
         },
-        floatingActionButton = {
-            AnimatedVisibility(
-                visible = overlayPage == OverlayPage.NONE,
-                enter = fadeIn(tween(180)),
-                exit = fadeOut(tween(120)),
-            ) {
-                FloatingActionButton(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        if (currentTab == MainTab.SALARY) {
-                            salaryAddTrigger += 1
-                        } else {
-                            editingTx = null
-                            quickPresetForForm = null
-                            presetTxDate = dashboard.todayIso
-                            showTxForm = true
-                        }
-                    },
-                    shape = CircleShape,
-                    containerColor = MbColors.Accent,
-                    contentColor = MbColors.AccentFg,
-                    elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 8.dp),
-                    modifier = Modifier
-                        .navigationBarsPadding()
-                        .padding(bottom = 64.dp)
-                        .size(50.dp)
-                        .bounceClick(0.92f),
-                ) {
-                    Icon(
-                        Icons.Rounded.Add,
-                        contentDescription = if (currentTab == MainTab.SALARY) "Novo evento de renda" else "Novo lançamento",
-                        modifier = Modifier.size(24.dp).rotate(fabRotation),
-                    )
-                }
-            }
-        },
     ) { innerPadding ->
         Box(
             modifier = Modifier
@@ -896,7 +861,7 @@ private fun MeuBolsoRoot(
                 }
             }
 
-            // Barra inferior compacta (4 abas sem "Contas", com pílula deslizante)
+            // Barra inferior em cápsula translúcida ultra-compacta com "+" central
             AnimatedVisibility(
                 visible = overlayPage == OverlayPage.NONE,
                 enter = fadeIn(tween(180)),
@@ -905,87 +870,144 @@ private fun MeuBolsoRoot(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 22.dp, vertical = 6.dp),
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
             ) {
+                val activeGlowFraction by animateFloatAsState(
+                    targetValue = when (currentTab) {
+                        MainTab.HOME -> 0.14f
+                        MainTab.SALARY -> 0.33f
+                        MainTab.TRANSACTIONS -> 0.67f
+                        MainTab.FORECAST -> 0.86f
+                    },
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                    label = "capsuleGlowX",
+                )
+                val accentGlow = MbColors.Accent
+                val purpleGlow = MbColors.Purple
+
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(26.dp),
-                    color = MbColors.Surface.copy(alpha = 0.96f),
-                    border = BorderStroke(0.75.dp, MbColors.BorderStrong),
-                    shadowElevation = 12.dp,
+                    shape = CircleShape,
+                    color = if (isLightTheme) MbColors.Surface.copy(alpha = 0.94f) else Color(0xE0111A2E),
+                    border = BorderStroke(0.85.dp, if (isLightTheme) MbColors.BorderStrong else Color.White.copy(alpha = 0.16f)),
+                    shadowElevation = 14.dp,
                 ) {
-                    BoxWithConstraints(
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(50.dp)
-                            .padding(4.dp),
+                            .height(48.dp)
+                            .drawBehind {
+                                val radius = size.height * 1.45f
+                                drawRect(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(
+                                            accentGlow.copy(alpha = if (isLightTheme) 0.14f else 0.28f),
+                                            Color.Transparent,
+                                        ),
+                                        center = Offset(size.width * activeGlowFraction, size.height * 0.5f),
+                                        radius = radius,
+                                    ),
+                                )
+                                drawRect(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(
+                                            purpleGlow.copy(alpha = if (isLightTheme) 0.08f else 0.24f),
+                                            Color.Transparent,
+                                        ),
+                                        center = Offset(size.width * 0.88f, size.height * 0.5f),
+                                        radius = radius,
+                                    ),
+                                )
+                            },
                     ) {
-                        val tabs = MainTab.entries
-                        val slotWidth = maxWidth / tabs.size
-                        val pillOffset by animateDpAsState(
-                            targetValue = slotWidth * currentTab.ordinal,
-                            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
-                            label = "navPillOffset",
-                        )
-
-                        Box(
+                        Row(
                             modifier = Modifier
-                                .offset(x = pillOffset)
-                                .width(slotWidth)
-                                .fillMaxHeight()
-                                .clip(RoundedCornerShape(22.dp))
-                                .background(MbColors.ActiveSurface),
-                        )
-
-                        Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                            tabs.forEach { tab ->
-                                val selected = currentTab == tab
-                                val iconScale by animateFloatAsState(
-                                    targetValue = if (selected) 1.08f else 1f,
-                                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-                                    label = "tabScale",
+                                .fillMaxSize()
+                                .padding(horizontal = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                CompactCapsuleTabItem(
+                                    tab = MainTab.HOME,
+                                    selected = currentTab == MainTab.HOME,
+                                    onClick = {
+                                        if (currentTab != MainTab.HOME) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            currentTab = MainTab.HOME
+                                        }
+                                    },
                                 )
-                                val contentColor by animateColorAsState(
-                                    targetValue = if (selected) MbColors.AccentBright else MbColors.FgMuted,
-                                    animationSpec = tween(180),
-                                    label = "tabColor",
+                                CompactCapsuleTabItem(
+                                    tab = MainTab.SALARY,
+                                    selected = currentTab == MainTab.SALARY,
+                                    onClick = {
+                                        if (currentTab != MainTab.SALARY) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            currentTab = MainTab.SALARY
+                                        }
+                                    },
                                 )
+                            }
 
-                                Column(
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(MbColors.AccentGlowGradient)
+                                    .bounceClick(0.9f)
+                                    .clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        if (currentTab == MainTab.SALARY) {
+                                            salaryAddTrigger += 1
+                                        } else {
+                                            editingTx = null
+                                            quickPresetForForm = null
+                                            presetTxDate = dashboard.todayIso
+                                            showTxForm = true
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = if (currentTab == MainTab.SALARY) "Novo evento de renda" else "Novo lançamento",
+                                    tint = MbColors.AccentFg,
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight()
-                                        .clip(RoundedCornerShape(22.dp))
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null,
-                                        ) {
-                                            if (!selected) {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                currentTab = tab
-                                            }
-                                        },
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = tab.icon,
-                                        contentDescription = tab.label,
-                                        tint = contentColor,
-                                        modifier = Modifier.size(18.dp).graphicsLayer {
-                                            scaleX = iconScale
-                                            scaleY = iconScale
-                                        },
-                                    )
-                                    Spacer(Modifier.height(1.dp))
-                                    Text(
-                                        text = tab.label,
-                                        fontSize = 10.sp,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                        color = contentColor,
-                                        maxLines = 1,
-                                    )
-                                }
+                                        .size(21.dp)
+                                        .rotate(fabRotation),
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                CompactCapsuleTabItem(
+                                    tab = MainTab.TRANSACTIONS,
+                                    selected = currentTab == MainTab.TRANSACTIONS,
+                                    onClick = {
+                                        if (currentTab != MainTab.TRANSACTIONS) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            currentTab = MainTab.TRANSACTIONS
+                                        }
+                                    },
+                                )
+                                CompactCapsuleTabItem(
+                                    tab = MainTab.FORECAST,
+                                    selected = currentTab == MainTab.FORECAST,
+                                    onClick = {
+                                        if (currentTab != MainTab.FORECAST) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            currentTab = MainTab.FORECAST
+                                        }
+                                    },
+                                )
                             }
                         }
                     }
@@ -1095,4 +1117,60 @@ private fun MeuBolsoRoot(
             addAccountTrigger += 1
         },
     )
+}
+
+@Composable
+private fun CompactCapsuleTabItem(
+    tab: MainTab,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) MbColors.AccentBright else MbColors.FgMuted,
+        animationSpec = tween(180),
+        label = "capsuleTabColor",
+    )
+
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
+            .background(if (selected) MbColors.Accent.copy(alpha = 0.24f) else Color.Transparent)
+            .border(
+                width = if (selected) 0.75.dp else 0.dp,
+                color = if (selected) MbColors.Accent.copy(alpha = 0.38f) else Color.Transparent,
+                shape = CircleShape,
+            )
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = if (selected) 11.dp else 9.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = tab.icon,
+            contentDescription = tab.label,
+            tint = contentColor,
+            modifier = Modifier.size(if (selected) 17.dp else 19.dp),
+        )
+        AnimatedVisibility(
+            visible = selected,
+            enter = fadeIn(tween(150)) + expandHorizontally(tween(180)),
+            exit = fadeOut(tween(110)) + shrinkHorizontally(tween(140)),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = tab.label,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MbColors.AccentBright,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+    }
 }

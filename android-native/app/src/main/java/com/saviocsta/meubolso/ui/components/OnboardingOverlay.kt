@@ -77,7 +77,7 @@ private val ONBOARDING_STEPS = listOf(
         icon = Icons.Rounded.Add,
         badge = "3 de 5 · Tudo a um toque",
         title = "Navegue rápido e lance no botão +",
-        description = "Use a barra inferior compacta para alternar entre Início, Salário, Gastos e Previsão. Toque no botão + para lançar um gasto ou renda (e na aba Salário, para registrar um ganho).",
+        description = "Use a barra inferior compacta para alternar entre Início, Salário, Gastos e Previsão, e toque no botão + no centro para lançar um gasto ou renda.",
         tip = "Suas Contas, Cartões, Categorias e Metas ficam sempre à mão no botão Contas no topo.",
     ),
     OnboardingStep(
