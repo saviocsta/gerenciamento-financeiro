@@ -71,6 +71,11 @@
                 android:resource="@xml/widget_available_per_day_info" />
         </receiver>
 
+        <!-- Lembretes locais agendados de contas e faturas -->
+        <receiver
+            android:name=".nativefeatures.ReminderReceiver"
+            android:exported="false" />
+
         <!-- Serviço opcional de captura local de notificações bancárias (Nubank, PicPay, Inter, etc.) -->
         <service
             android:name=".nativefeatures.BankNotificationListenerService"

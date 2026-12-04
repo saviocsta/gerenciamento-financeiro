@@ -17,7 +17,13 @@ interface MeuBolsoDao {
     suspend fun getPlansOnce(): List<PlanEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPlan(item: PlanEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertPlans(items: List<PlanEntity>)
+
+    @Query("UPDATE plans SET isArchived = 1 WHERE id = :id")
+    suspend fun archivePlan(id: String)
 
     @Query("DELETE FROM plans")
     suspend fun clearPlans()
@@ -89,12 +95,18 @@ interface MeuBolsoDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCategories(items: List<CategoryEntity>)
 
+    @Query("DELETE FROM categories WHERE id = :id")
+    suspend fun deleteCategoryById(id: String)
+
     @Query("DELETE FROM categories")
     suspend fun clearCategories()
 
     // Transactions
     @Query("SELECT * FROM transactions WHERE planId = :planId AND deletedAt IS NULL ORDER BY date DESC, id DESC")
     fun observeActiveTransactions(planId: String): Flow<List<TransactionEntity>>
+
+    @Query("SELECT * FROM transactions WHERE planId = :planId AND deletedAt IS NOT NULL ORDER BY deletedAt DESC, date DESC")
+    fun observeTrashTransactions(planId: String): Flow<List<TransactionEntity>>
 
     @Query("SELECT * FROM transactions WHERE planId = :planId AND deletedAt IS NULL ORDER BY date DESC, id DESC")
     suspend fun getActiveTransactionsOnce(planId: String): List<TransactionEntity>
@@ -114,6 +126,15 @@ interface MeuBolsoDao {
     @Query("UPDATE transactions SET deletedAt = :deletedAt WHERE id = :id")
     suspend fun softDeleteTransaction(id: String, deletedAt: String)
 
+    @Query("UPDATE transactions SET deletedAt = NULL WHERE id = :id")
+    suspend fun restoreTransaction(id: String)
+
+    @Query("DELETE FROM transactions WHERE id = :id")
+    suspend fun hardDeleteTransaction(id: String)
+
+    @Query("UPDATE transactions SET accountId = :accountId WHERE planId = :planId AND deletedAt IS NULL AND accountId IS NULL AND creditCardId IS NULL AND date >= :fromDate")
+    suspend fun linkUnassignedTransactionsToAccount(planId: String, accountId: String, fromDate: String): Int
+
     @Query("DELETE FROM transactions")
     suspend fun clearTransactions()
 
@@ -129,6 +150,9 @@ interface MeuBolsoDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertPaySchedules(items: List<PayScheduleEntity>)
+
+    @Query("DELETE FROM pay_schedules WHERE id = :id")
+    suspend fun deletePayScheduleById(id: String)
 
     @Query("DELETE FROM pay_schedules")
     suspend fun clearPaySchedules()
@@ -146,6 +170,12 @@ interface MeuBolsoDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertPayEvents(items: List<PayEventEntity>)
 
+    @Query("UPDATE pay_events SET status = :status WHERE id = :id")
+    suspend fun updatePayEventStatus(id: String, status: String)
+
+    @Query("DELETE FROM pay_events WHERE id = :id")
+    suspend fun deletePayEventById(id: String)
+
     @Query("DELETE FROM pay_events")
     suspend fun clearPayEvents()
 
@@ -157,7 +187,13 @@ interface MeuBolsoDao {
     suspend fun getHolidaysOnce(): List<HolidayEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertHoliday(item: HolidayEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertHolidays(items: List<HolidayEntity>)
+
+    @Query("DELETE FROM holidays WHERE id = :id")
+    suspend fun deleteHolidayById(id: String)
 
     @Query("DELETE FROM holidays")
     suspend fun clearHolidays()

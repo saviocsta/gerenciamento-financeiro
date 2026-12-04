@@ -9,7 +9,7 @@ import {
   type ParsedQuickEntry,
 } from "@/lib/finance/quick-entry-parser";
 import { checkRateLimit, isTrustedSameOrigin } from "@/lib/security/rate-limit";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createSupabaseClientFromRequest } from "@/lib/supabase/server";
 
 const parseReceiptBodySchema = z.object({
   planId: z.string().uuid("Planejamento inválido."),
@@ -213,7 +213,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const supabase = await createSupabaseServerClient();
+    const supabase = await createSupabaseClientFromRequest(request);
     const {
       data: { user },
       error: authError,

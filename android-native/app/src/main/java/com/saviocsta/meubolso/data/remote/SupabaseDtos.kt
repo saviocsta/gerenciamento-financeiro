@@ -202,6 +202,19 @@ fun PlanDto.toEntity() = PlanEntity(
     sortOrder = sortOrder,
 )
 
+fun PlanEntity.toDto() = PlanDto(
+    id = id,
+    userId = userId,
+    name = name,
+    description = description,
+    color = color,
+    icon = icon,
+    initialBalanceCents = initialBalanceCents,
+    initialBalanceDate = initialBalanceDate,
+    isArchived = isArchived,
+    sortOrder = sortOrder,
+)
+
 fun AccountDto.toEntity() = AccountEntity(
     id = id,
     userId = userId,
@@ -389,6 +402,33 @@ fun PayScheduleDto.toEntity() = PayScheduleEntity(
     effectiveTo = effectiveTo,
 )
 
+fun PayScheduleEntity.toDto() = PayScheduleDto(
+    id = id,
+    userId = userId,
+    planId = planId,
+    name = name,
+    frequency = frequency,
+    ruleType = ruleType,
+    dayValue = dayValue,
+    secondDayValue = secondDayValue,
+    countSaturday = countSaturday,
+    anticipateNonBusinessDay = anticipateNonBusinessDay,
+    postponeIfSaturday = postponeIfSaturday,
+    defaultAmountCents = defaultAmountCents,
+    grossAmountCents = grossAmountCents,
+    isClt = isClt,
+    q1NetCents = q1NetCents,
+    q2NetCents = q2NetCents,
+    cltLoanQ1Cents = cltLoanQ1Cents,
+    cltLoanQ2Cents = cltLoanQ2Cents,
+    cltLoanEndMonth = cltLoanEndMonth,
+    cltLoans = null,
+    salaryAdjustments = null,
+    isActive = isActive,
+    effectiveFrom = effectiveFrom,
+    effectiveTo = effectiveTo,
+)
+
 fun PayEventDto.toEntity() = PayEventEntity(
     id = id,
     userId = userId,
@@ -420,6 +460,16 @@ fun PayEventEntity.toDto() = PayEventDto(
 )
 
 fun HolidayDto.toEntity() = HolidayEntity(
+    id = id,
+    userId = userId,
+    planId = planId,
+    date = date,
+    name = name,
+    scope = scope,
+    isRecurringAnnual = isRecurringAnnual,
+)
+
+fun HolidayEntity.toDto() = HolidayDto(
     id = id,
     userId = userId,
     planId = planId,

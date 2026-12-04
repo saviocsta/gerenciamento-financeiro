@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -95,6 +96,8 @@ fun HomeScreen(
     onOpenCards: () -> Unit,
     onOpenTransactions: () -> Unit,
     onOpenQuickEntry: () -> Unit,
+    onOpenReports: () -> Unit,
+    onOpenAi: () -> Unit,
     onToggleBillPaid: (String) -> Unit,
     onApproveBankDraft: (BankNotificationDraftEntity) -> Unit,
     onDismissBankDraft: (String) -> Unit,
@@ -453,45 +456,86 @@ fun HomeScreen(
             }
         }
 
-        // Atalhos rápidos com bounce tátil
+        // Atalhos rápidos 2x2 com bounce tátil (Lançar rápido, Contas, Relatórios, Assistente IA)
         item {
             StaggeredAppear(index = 2) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Surface(
-                        onClick = onOpenQuickEntry,
-                        modifier = Modifier.weight(1f).bounceClick(0.96f),
-                        shape = RoundedCornerShape(18.dp),
-                        color = MbColors.ActiveSurface,
-                        border = BorderStroke(0.6.dp, MbColors.Accent.copy(alpha = 0.45f)),
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
+                        Surface(
+                            onClick = onOpenQuickEntry,
+                            modifier = Modifier.weight(1f).bounceClick(0.96f),
+                            shape = RoundedCornerShape(18.dp),
+                            color = MbColors.ActiveSurface,
+                            border = BorderStroke(0.6.dp, MbColors.Accent.copy(alpha = 0.45f)),
                         ) {
-                            Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = MbColors.AccentBright, modifier = Modifier.size(17.dp))
-                            Spacer(Modifier.width(7.dp))
-                            Text("Lançar rápido", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MbColors.AccentBright)
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = MbColors.AccentBright, modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Lançar rápido", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MbColors.AccentBright)
+                            }
+                        }
+                        Surface(
+                            onClick = onOpenAccounts,
+                            modifier = Modifier.weight(1f).bounceClick(0.96f),
+                            shape = RoundedCornerShape(18.dp),
+                            color = MbColors.Surface,
+                            border = BorderStroke(0.6.dp, MbColors.Border),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(Icons.Rounded.AccountBalance, contentDescription = null, tint = MbColors.Accent, modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Contas e cartões", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
+                            }
                         }
                     }
-                    Surface(
-                        onClick = onOpenAccounts,
-                        modifier = Modifier.weight(1f).bounceClick(0.96f),
-                        shape = RoundedCornerShape(18.dp),
-                        color = MbColors.Surface,
-                        border = BorderStroke(0.6.dp, MbColors.Border),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
+                        Surface(
+                            onClick = onOpenReports,
+                            modifier = Modifier.weight(1f).bounceClick(0.96f),
+                            shape = RoundedCornerShape(18.dp),
+                            color = MbColors.Surface,
+                            border = BorderStroke(0.6.dp, MbColors.Border),
                         ) {
-                            Icon(Icons.Rounded.AccountBalance, contentDescription = null, tint = MbColors.Accent, modifier = Modifier.size(17.dp))
-                            Spacer(Modifier.width(7.dp))
-                            Text("Contas e cartões", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(Icons.Rounded.BarChart, contentDescription = null, tint = MbColors.Accent, modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Relatórios", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
+                            }
+                        }
+                        Surface(
+                            onClick = onOpenAi,
+                            modifier = Modifier.weight(1f).bounceClick(0.96f),
+                            shape = RoundedCornerShape(18.dp),
+                            color = MbColors.Surface,
+                            border = BorderStroke(0.6.dp, MbColors.Purple.copy(alpha = 0.45f)),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MbColors.Purple, modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Assistente IA", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
+                            }
                         }
                     }
                 }

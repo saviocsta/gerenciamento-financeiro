@@ -31,6 +31,29 @@ export async function createSupabaseServerClient() {
 }
 
 /**
+ * Cria cliente Supabase aceitando tanto Bearer JWT (app Android nativo)
+ * quanto cookies HTTP (navegador web), preservando 100% o RLS do usuário.
+ */
+export async function createSupabaseClientFromRequest(request: Request) {
+  const authHeader = request.headers.get("authorization")?.trim();
+  if (authHeader && /^Bearer\s+.+/i.test(authHeader)) {
+    const { url, anonKey } = requireSupabasePublicConfig();
+    return createClient<Database>(url, anonKey, {
+      global: {
+        headers: {
+          Authorization: authHeader,
+        },
+      },
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false,
+      },
+    });
+  }
+  return createSupabaseServerClient();
+}
+
+/**
  * Cliente administrativo usando service_role exclusivamente no servidor.
  * NUNCA importar em Client Components.
  */

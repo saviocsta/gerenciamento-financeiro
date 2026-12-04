@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,23 +20,31 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Balance
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CreditCard
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -57,8 +67,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.saviocsta.meubolso.core.theme.MbColors
 import com.saviocsta.meubolso.core.theme.parseHexColor
+import com.saviocsta.meubolso.data.local.AccountEntity
+import com.saviocsta.meubolso.data.local.CategoryEntity
 import com.saviocsta.meubolso.data.local.CreditCardEntity
 import com.saviocsta.meubolso.domain.finance.AccountAndCycleEngine
+import com.saviocsta.meubolso.domain.finance.CltAndExtrasEngine
 import com.saviocsta.meubolso.domain.finance.CreditCardEngine
 import com.saviocsta.meubolso.domain.finance.MoneyAndDates
 import com.saviocsta.meubolso.ui.ComputedDashboardState
@@ -72,16 +85,29 @@ import com.saviocsta.meubolso.ui.components.StatusPill
 import com.saviocsta.meubolso.ui.components.bounceClick
 import com.saviocsta.meubolso.ui.components.mbTextFieldColors
 
-@OptIn(ExperimentalMaterial3Api::class)
+private val PALETTE_COLORS = listOf(
+    "#3FB6A0", "#8B5CF6", "#10B981", "#F59E0B",
+    "#EF4444", "#3B82F6", "#EC4899", "#06B6D4",
+)
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AccountsCardsScreen(
     dashboard: ComputedDashboardState,
     hideValues: Boolean,
-    initialSubTab: String = "accounts", // "accounts" | "cards"
-    onSaveAccount: (name: String, initialBalanceCents: Long, balanceDate: String) -> Unit,
-    onSaveCard: (name: String, limitCents: Long, closingDay: Int, dueDay: Int) -> Unit,
+    initialSubTab: String = "accounts", // "accounts" | "cards" | "categories"
+    onSaveAccount: (existingId: String?, name: String, initialBalanceCents: Long, balanceDate: String, color: String) -> Unit,
+    onDeleteAccount: (String) -> Unit,
+    onAdjustAccountBalance: (account: AccountEntity, currentBalanceCents: Long, targetBalanceCents: Long) -> Unit,
+    onTransferBetweenAccounts: (from: AccountEntity, to: AccountEntity, amountCents: Long, dateIso: String) -> Unit,
+    onLinkOldTransactions: (AccountEntity) -> Unit,
+    onSaveCard: (existingId: String?, name: String, limitCents: Long, personalLimitCents: Long?, closingDay: Int, dueDay: Int, color: String) -> Unit,
+    onDeleteCard: (String) -> Unit,
     onPayStatement: (card: CreditCardEntity, statementMonth: String, paidAmountCents: Long, paidAccountId: String?) -> Unit,
     onSaveCardCredit: (card: CreditCardEntity, statementMonth: String, description: String, amountCents: Long) -> Unit,
+    onSaveManualStatement: (card: CreditCardEntity, statementMonth: String, amountCents: Long) -> Unit,
+    onSaveCategory: (existingId: String?, name: String, kind: String, color: String, monthlyLimitCents: Long?) -> Unit,
+    onDeleteCategory: (String) -> Unit,
 ) {
     val snap = dashboard.snapshot
     val today = dashboard.todayIso
@@ -89,12 +115,24 @@ fun AccountsCardsScreen(
 
     var subTab by remember(initialSubTab) { mutableStateOf(initialSubTab) }
     var cardMonth by remember { mutableStateOf(currentMonth) }
-    var pendingDetailAccountId by remember { mutableStateOf<String?>(null) } // "all" or accountId
-    var showNewAccount by remember { mutableStateOf(false) }
-    var showNewCard by remember { mutableStateOf(false) }
+    var pendingDetailAccountId by remember { mutableStateOf<String?>(null) }
+    var editingAccount by remember { mutableStateOf<AccountEntity?>(null) }
+    var showAccountModal by remember { mutableStateOf(false) }
+    var adjustingAccountSummary by remember { mutableStateOf<AccountAndCycleEngine.AccountBalanceSummary?>(null) }
+    var showTransferModal by remember { mutableStateOf(false) }
+
+    var editingCard by remember { mutableStateOf<CreditCardEntity?>(null) }
+    var showCardModal by remember { mutableStateOf(false) }
     var activeCardForDetail by remember { mutableStateOf<CreditCardEntity?>(null) }
 
+    var editingCategory by remember { mutableStateOf<CategoryEntity?>(null) }
+    var showCategoryModal by remember { mutableStateOf(false) }
+
     val overview = dashboard.balanceBase?.accountsOverview
+    val activeAccounts = remember(snap.accounts) { snap.accounts.filter { it.isActive } }
+    val bestCard = remember(snap.creditCards, today) {
+        CltAndExtrasEngine.computeBestCardToday(snap.creditCards, today)
+    }
     val expectedMonthIncomes = remember(snap.paySchedules, snap.payEvents, snap.holidays, currentMonth, today) {
         AccountAndCycleEngine.buildEffectivePayEvents(
             schedules = snap.paySchedules,
@@ -102,6 +140,12 @@ fun AccountsCardsScreen(
             months = listOf(currentMonth),
             holidays = snap.holidays,
         ).filter { it.amountCents > 0L && it.adjustedDate.startsWith(currentMonth) && !AccountAndCycleEngine.isUnconfirmedPastExpected(it, today) }
+    }
+    val monthSpentByCat = remember(snap.transactions, currentMonth) {
+        snap.transactions
+            .filter { it.deletedAt == null && it.type == "expense" && it.date.startsWith(currentMonth) && !it.isCltPayrollLoan && !CreditCardEngine.isNeutralForBudgetTotals(it) }
+            .groupBy { it.categoryId }
+            .mapValues { (_, list) -> list.sumOf { it.amountCents } }
     }
 
     LazyColumn(
@@ -111,282 +155,499 @@ fun AccountsCardsScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 104.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Seletor Contas | Cartões com pílula deslizante em mola
+        // Seletor Contas | Cartões | Categorias
         item {
             MbSegmentedControl(
-                options = listOf("accounts" to "Contas", "cards" to "Cartões"),
+                options = listOf("accounts" to "Contas", "cards" to "Cartões", "categories" to "Categorias"),
                 selected = subTab,
                 onSelect = { subTab = it },
             )
         }
 
-        if (subTab == "accounts") {
-            // Resumo consolidado: Em conta hoje + Se nada entrar (tocável!)
-            item {
-                val totalNow = overview?.totalCurrentBalanceCents ?: 0L
-                val totalIfNothing = overview?.totalProjectedBalanceCents ?: 0L
-                MbHeroCard(cornerRadius = 24.dp, contentPadding = 20.dp) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Em conta hoje (${overview?.summaries?.size ?: 0})", fontSize = 12.sp, color = MbColors.FgMuted)
-                            Spacer(Modifier.height(2.dp))
-                            AnimatedBrlText(
-                                cents = totalNow,
-                                hideValues = hideValues,
-                                fontSize = 30.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (totalNow < 0L) MbColors.Danger else MbColors.Fg,
-                            )
-                        }
-                        Button(
-                            onClick = { showNewAccount = true },
-                            shape = RoundedCornerShape(50),
-                            colors = ButtonDefaults.buttonColors(containerColor = MbColors.Accent, contentColor = MbColors.AccentFg),
-                            modifier = Modifier.bounceClick(0.95f),
-                        ) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Conta", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                    if (totalIfNothing != totalNow) {
-                        Spacer(Modifier.height(10.dp))
-                        Surface(
-                            onClick = { pendingDetailAccountId = "all" },
-                            shape = RoundedCornerShape(50),
-                            color = MbColors.Background.copy(alpha = 0.65f),
-                            border = BorderStroke(0.5.dp, MbColors.Border),
-                            modifier = Modifier.bounceClick(0.97f),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text("Se nada entrar: ", fontSize = 12.sp, color = MbColors.FgMuted)
-                                Text(
-                                    text = MoneyAndDates.formatBrl(totalIfNothing, hideValues),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (totalIfNothing < 0L) MbColors.Danger else MbColors.Success,
-                                )
-                                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MbColors.FgMuted, modifier = Modifier.size(16.dp))
-                            }
-                        }
-                    }
-                }
-            }
-
-            items(overview?.summaries.orEmpty(), key = { it.account.id }) { sum ->
-                val accColor = parseHexColor(sum.account.color, MbColors.Purple)
-                MbCard(
-                    cornerRadius = 20.dp,
-                    contentPadding = 16.dp,
-                    onClick = if (sum.pendingNetCents != 0L) ({ pendingDetailAccountId = sum.account.id }) else null,
-                    modifier = Modifier.animateItem(),
-                ) {
-                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(13.dp))
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(accColor, accColor.copy(alpha = 0.72f)),
-                                    ),
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(sum.account.name.take(2).uppercase(), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(sum.account.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("Desde ${MoneyAndDates.formatIsoBr(sum.account.balanceDate)}", fontSize = 12.sp, color = MbColors.FgMuted)
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text("EM CONTA HOJE", fontSize = 10.sp, color = MbColors.FgMuted)
-                            AnimatedBrlText(
-                                cents = sum.currentBalanceCents,
-                                hideValues = hideValues,
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (sum.currentBalanceCents < 0L) MbColors.Danger else MbColors.Fg,
-                            )
-                        }
-                    }
-                    if (sum.pendingNetCents != 0L) {
-                        Spacer(Modifier.height(10.dp))
-                        HorizontalDivider(color = MbColors.Border, thickness = 0.5.dp)
-                        Spacer(Modifier.height(8.dp))
+        when (subTab) {
+            "accounts" -> {
+                item {
+                    val totalNow = overview?.totalCurrentBalanceCents ?: 0L
+                    val totalIfNothing = overview?.totalProjectedBalanceCents ?: 0L
+                    MbHeroCard(cornerRadius = 24.dp, contentPadding = 20.dp) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("Se nada entrar (tocar p/ detalhar)", fontSize = 12.sp, color = MbColors.FgMuted)
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = MoneyAndDates.formatBrl(sum.projectedBalanceCents, hideValues),
-                                    fontSize = 12.sp,
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Em conta hoje (${overview?.summaries?.size ?: 0})", fontSize = 12.sp, color = MbColors.FgMuted)
+                                Spacer(Modifier.height(2.dp))
+                                AnimatedBrlText(
+                                    cents = totalNow,
+                                    hideValues = hideValues,
+                                    fontSize = 30.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (sum.projectedBalanceCents < 0L) MbColors.Danger else MbColors.Success,
+                                    color = if (totalNow < 0L) MbColors.Danger else MbColors.Fg,
                                 )
-                                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MbColors.FgMuted, modifier = Modifier.size(16.dp))
+                            }
+                            Button(
+                                onClick = {
+                                    editingAccount = null
+                                    showAccountModal = true
+                                },
+                                shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.buttonColors(containerColor = MbColors.Accent, contentColor = MbColors.AccentFg),
+                                modifier = Modifier.bounceClick(0.95f),
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Conta", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
-                    }
-                }
-            }
-        } else {
-            // Aba Cartões: seletor de mês animado + botão Novo cartão
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Surface(
-                        modifier = Modifier.weight(1f).height(46.dp),
-                        shape = RoundedCornerShape(50),
-                        color = MbColors.Surface,
-                        border = BorderStroke(0.6.dp, MbColors.Border),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            IconButton(onClick = { cardMonth = MoneyAndDates.addYearMonths(cardMonth, -1) }) {
-                                Icon(Icons.Rounded.ChevronLeft, contentDescription = "Fatura anterior", tint = MbColors.FgMuted)
-                            }
-                            AnimatedMonthLabel(
-                                yearMonth = cardMonth,
-                                text = "Fatura ${MoneyAndDates.formatYearMonthPt(cardMonth)}",
-                                fontSize = 14.sp,
-                            )
-                            IconButton(onClick = { cardMonth = MoneyAndDates.addYearMonths(cardMonth, 1) }) {
-                                Icon(Icons.Rounded.ChevronRight, contentDescription = "Próxima fatura", tint = MbColors.FgMuted)
-                            }
-                        }
-                    }
-                    Button(
-                        onClick = { showNewCard = true },
-                        shape = RoundedCornerShape(50),
-                        colors = ButtonDefaults.buttonColors(containerColor = MbColors.Accent, contentColor = MbColors.AccentFg),
-                        modifier = Modifier.height(46.dp).bounceClick(0.95f),
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Cartão", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
 
-            items(snap.creditCards.filter { it.isActive }, key = { it.id }) { card ->
-                val summary = remember(card, cardMonth, snap.transactions, snap.statements, today) {
-                    CreditCardEngine.computeCardStatementSummary(card, cardMonth, snap.transactions, snap.statements, today)
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (totalIfNothing != totalNow) {
+                                Surface(
+                                    onClick = { pendingDetailAccountId = "all" },
+                                    shape = RoundedCornerShape(50),
+                                    color = MbColors.Background.copy(alpha = 0.65f),
+                                    border = BorderStroke(0.5.dp, MbColors.Border),
+                                    modifier = Modifier.bounceClick(0.97f),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text("Se nada entrar: ", fontSize = 11.sp, color = MbColors.FgMuted)
+                                        Text(
+                                            text = MoneyAndDates.formatBrl(totalIfNothing, hideValues),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (totalIfNothing < 0L) MbColors.Danger else MbColors.Success,
+                                        )
+                                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MbColors.FgMuted, modifier = Modifier.size(15.dp))
+                                    }
+                                }
+                            }
+                            if (activeAccounts.size >= 2) {
+                                Surface(
+                                    onClick = { showTransferModal = true },
+                                    shape = RoundedCornerShape(50),
+                                    color = MbColors.ActiveSurface,
+                                    border = BorderStroke(0.6.dp, MbColors.Accent.copy(alpha = 0.45f)),
+                                    modifier = Modifier.bounceClick(0.96f),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(Icons.Rounded.SwapHoriz, contentDescription = null, tint = MbColors.AccentBright, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Transferir", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MbColors.AccentBright)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
-                val cardColor = parseHexColor(card.color, MbColors.Purple)
-                Surface(
-                    onClick = { activeCardForDetail = card },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .animateItem()
-                        .bounceClick(0.985f),
-                    shape = RoundedCornerShape(22.dp),
-                    color = Color.Transparent,
-                    border = BorderStroke(0.8.dp, cardColor.copy(alpha = 0.42f)),
-                    shadowElevation = 4.dp,
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                Brush.linearGradient(
-                                    colors = listOf(
-                                        cardColor.copy(alpha = 0.20f),
-                                        MbColors.Surface,
-                                        MbColors.BackgroundElevated,
-                                    ),
-                                ),
-                            )
-                            .padding(18.dp),
+
+                items(overview?.summaries.orEmpty(), key = { it.account.id }) { sum ->
+                    val accColor = parseHexColor(sum.account.color, MbColors.Purple)
+                    MbCard(
+                        cornerRadius = 20.dp,
+                        contentPadding = 16.dp,
+                        modifier = Modifier.animateItem(),
                     ) {
                         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 modifier = Modifier
                                     .size(42.dp)
                                     .clip(RoundedCornerShape(13.dp))
-                                    .background(cardColor),
+                                    .background(Brush.linearGradient(listOf(accColor, accColor.copy(alpha = 0.72f)))),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(Icons.Rounded.CreditCard, contentDescription = null, tint = Color.White, modifier = Modifier.size(21.dp))
+                                Text(sum.account.name.take(2).uppercase(), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             }
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(card.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(
-                                    "Fecha ${MoneyAndDates.formatShortDayMonth(summary.closingDateIso)} · vence ${MoneyAndDates.formatShortDayMonth(summary.dueDateIso)}",
-                                    fontSize = 12.sp,
-                                    color = MbColors.FgMuted,
+                                Text(sum.account.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("Desde ${MoneyAndDates.formatIsoBr(sum.account.balanceDate)}", fontSize = 12.sp, color = MbColors.FgMuted)
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text("EM CONTA HOJE", fontSize = 10.sp, color = MbColors.FgMuted)
+                                AnimatedBrlText(
+                                    cents = sum.currentBalanceCents,
+                                    hideValues = hideValues,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (sum.currentBalanceCents < 0L) MbColors.Danger else MbColors.Fg,
                                 )
                             }
-                            StatusPill(
-                                text = when (summary.statementStatus) {
-                                    "paid" -> "Paga"
-                                    "overdue" -> "Vencida"
-                                    "closed" -> "Fechada"
-                                    else -> "Aberta"
-                                },
-                                color = when (summary.statementStatus) {
-                                    "paid" -> MbColors.Success
-                                    "overdue" -> MbColors.Danger
-                                    "closed" -> MbColors.Warning
-                                    else -> MbColors.AccentBright
-                                },
+                        }
+
+                        if (sum.pendingNetCents != 0L) {
+                            Spacer(Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { pendingDetailAccountId = sum.account.id }
+                                    .padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Se nada entrar (tocar p/ detalhar)", fontSize = 12.sp, color = MbColors.FgMuted)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = MoneyAndDates.formatBrl(sum.projectedBalanceCents, hideValues),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (sum.projectedBalanceCents < 0L) MbColors.Danger else MbColors.Success,
+                                    )
+                                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MbColors.FgMuted, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+                        HorizontalDivider(color = MbColors.Border, thickness = 0.5.dp)
+                        Spacer(Modifier.height(8.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Surface(
+                                    onClick = { adjustingAccountSummary = sum },
+                                    shape = RoundedCornerShape(50),
+                                    color = MbColors.Background,
+                                    border = BorderStroke(0.5.dp, MbColors.Border),
+                                ) {
+                                    Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Rounded.Balance, contentDescription = null, tint = MbColors.AccentBright, modifier = Modifier.size(14.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Ajustar saldo", fontSize = 11.sp, color = MbColors.Fg)
+                                    }
+                                }
+                                Surface(
+                                    onClick = { onLinkOldTransactions(sum.account) },
+                                    shape = RoundedCornerShape(50),
+                                    color = MbColors.Background,
+                                    border = BorderStroke(0.5.dp, MbColors.Border),
+                                ) {
+                                    Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Rounded.Link, contentDescription = null, tint = MbColors.FgMuted, modifier = Modifier.size(14.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Vincular", fontSize = 11.sp, color = MbColors.FgMuted)
+                                    }
+                                }
+                            }
+                            Row {
+                                IconButton(
+                                    onClick = {
+                                        editingAccount = sum.account
+                                        showAccountModal = true
+                                    },
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Edit, contentDescription = "Editar", tint = MbColors.FgMuted, modifier = Modifier.size(17.dp))
+                                }
+                                IconButton(
+                                    onClick = { onDeleteAccount(sum.account.id) },
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Excluir", tint = MbColors.Danger.copy(alpha = 0.85f), modifier = Modifier.size(17.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            "cards" -> {
+                // Melhor cartão do dia
+                if (bestCard != null) {
+                    item {
+                        MbCard(
+                            containerColor = MbColors.ActiveSurface,
+                            borderColor = MbColors.Accent.copy(alpha = 0.45f),
+                            contentPadding = 14.dp,
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MbColors.AccentBright, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Column {
+                                    Text("Melhor cartão hoje: ${bestCard.card.name}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
+                                    Text(
+                                        "Fatura ${MoneyAndDates.formatYearMonthPt(bestCard.statementMonth)} · ${bestCard.daysUntilDue} dias até vencer (${MoneyAndDates.formatShortDayMonth(bestCard.dueDateIso)})",
+                                        fontSize = 11.sp,
+                                        color = MbColors.FgMuted,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Seletor de mês + botão Novo cartão
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            modifier = Modifier.weight(1f).height(46.dp),
+                            shape = RoundedCornerShape(50),
+                            color = MbColors.Surface,
+                            border = BorderStroke(0.6.dp, MbColors.Border),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                IconButton(onClick = { cardMonth = MoneyAndDates.addYearMonths(cardMonth, -1) }) {
+                                    Icon(Icons.Rounded.ChevronLeft, contentDescription = "Fatura anterior", tint = MbColors.FgMuted)
+                                }
+                                AnimatedMonthLabel(
+                                    yearMonth = cardMonth,
+                                    text = "Fatura ${MoneyAndDates.formatYearMonthPt(cardMonth)}",
+                                    fontSize = 14.sp,
+                                )
+                                IconButton(onClick = { cardMonth = MoneyAndDates.addYearMonths(cardMonth, 1) }) {
+                                    Icon(Icons.Rounded.ChevronRight, contentDescription = "Próxima fatura", tint = MbColors.FgMuted)
+                                }
+                            }
+                        }
+                        Button(
+                            onClick = {
+                                editingCard = null
+                                showCardModal = true
+                            },
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(containerColor = MbColors.Accent, contentColor = MbColors.AccentFg),
+                            modifier = Modifier.height(46.dp).bounceClick(0.95f),
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Cartão", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+
+                items(snap.creditCards.filter { it.isActive }, key = { it.id }) { card ->
+                    val summary = remember(card, cardMonth, snap.transactions, snap.statements, today) {
+                        CreditCardEngine.computeCardStatementSummary(card, cardMonth, snap.transactions, snap.statements, today)
+                    }
+                    val cardColor = parseHexColor(card.color, MbColors.Purple)
+                    val personalCap = card.personalLimitCents?.takeIf { it > 0L }
+                    val personalPct = if (personalCap != null) {
+                        ((summary.statementTotalCents.toDouble() / personalCap.toDouble()) * 100.0).toInt()
+                    } else null
+
+                    Surface(
+                        onClick = { activeCardForDetail = card },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateItem()
+                            .bounceClick(0.985f),
+                        shape = RoundedCornerShape(22.dp),
+                        color = Color.Transparent,
+                        border = BorderStroke(0.8.dp, cardColor.copy(alpha = 0.42f)),
+                        shadowElevation = 4.dp,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.linearGradient(
+                                        colors = listOf(cardColor.copy(alpha = 0.20f), MbColors.Surface, MbColors.BackgroundElevated),
+                                    ),
+                                )
+                                .padding(18.dp),
+                        ) {
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(RoundedCornerShape(13.dp))
+                                        .background(cardColor),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(Icons.Rounded.CreditCard, contentDescription = null, tint = Color.White, modifier = Modifier.size(21.dp))
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(card.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        "Fecha ${MoneyAndDates.formatShortDayMonth(summary.closingDateIso)} · vence ${MoneyAndDates.formatShortDayMonth(summary.dueDateIso)}",
+                                        fontSize = 12.sp,
+                                        color = MbColors.FgMuted,
+                                    )
+                                }
+                                StatusPill(
+                                    text = when (summary.statementStatus) {
+                                        "paid" -> "Paga"
+                                        "overdue" -> "Vencida"
+                                        "closed" -> "Fechada"
+                                        else -> "Aberta"
+                                    },
+                                    color = when (summary.statementStatus) {
+                                        "paid" -> MbColors.Success
+                                        "overdue" -> MbColors.Danger
+                                        "closed" -> MbColors.Warning
+                                        else -> MbColors.AccentBright
+                                    },
+                                )
+                            }
+                            Spacer(Modifier.height(14.dp))
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Column {
+                                    Text("Fatura ${MoneyAndDates.formatYearMonthPt(cardMonth)}", fontSize = 11.sp, color = MbColors.FgMuted)
+                                    AnimatedBrlText(
+                                        cents = summary.statementTotalCents,
+                                        hideValues = hideValues,
+                                        fontSize = 23.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MbColors.Fg,
+                                    )
+                                }
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text("Limite livre", fontSize = 11.sp, color = MbColors.FgMuted)
+                                    AnimatedBrlText(
+                                        cents = summary.availableLimitCents,
+                                        hideValues = hideValues,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (summary.availableLimitCents < 0L) MbColors.Danger else MbColors.Success,
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            AnimatedProgressBar(
+                                progress = (summary.limitUsagePct / 100f).coerceIn(0f, 1f),
+                                color = if (summary.limitUsagePct >= 100) MbColors.Danger else cardColor,
+                                trackColor = MbColors.Background.copy(alpha = 0.6f),
+                                height = 7.dp,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = buildString {
+                                        append("${summary.limitUsagePct}% do limite")
+                                        if (personalPct != null) {
+                                            append(" · Teto pessoal: $personalPct%")
+                                        }
+                                    },
+                                    fontSize = 11.sp,
+                                    color = if (personalPct != null && personalPct >= 80) MbColors.Warning else MbColors.FgMuted,
+                                )
+                                Row {
+                                    IconButton(
+                                        onClick = {
+                                            editingCard = card
+                                            showCardModal = true
+                                        },
+                                        modifier = Modifier.size(30.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.Edit, contentDescription = "Editar cartão", tint = MbColors.FgMuted, modifier = Modifier.size(16.dp))
+                                    }
+                                    IconButton(
+                                        onClick = { onDeleteCard(card.id) },
+                                        modifier = Modifier.size(30.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Excluir cartão", tint = MbColors.Danger.copy(alpha = 0.85f), modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            else -> {
+                // Aba Categorias completa
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column {
+                            Text("Categorias (${snap.categories.size})", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
+                            Text("Toque em uma categoria para editar ou definir limite mensal", fontSize = 11.sp, color = MbColors.FgMuted)
+                        }
+                        Button(
+                            onClick = {
+                                editingCategory = null
+                                showCategoryModal = true
+                            },
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(containerColor = MbColors.Accent, contentColor = MbColors.AccentFg),
+                            modifier = Modifier.bounceClick(0.95f),
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Nova", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+
+                items(snap.categories, key = { it.id }) { cat ->
+                    val catColor = parseHexColor(cat.color, MbColors.Accent)
+                    val spent = monthSpentByCat[cat.id] ?: 0L
+                    val limit = cat.monthlyLimitCents?.takeIf { it > 0L }
+                    val pct = if (limit != null) (spent.toFloat() / limit.toFloat()).coerceIn(0f, 1f) else 0f
+
+                    MbCard(
+                        cornerRadius = 18.dp,
+                        contentPadding = 14.dp,
+                        onClick = {
+                            editingCategory = cat
+                            showCategoryModal = true
+                        },
+                        modifier = Modifier.animateItem(),
+                    ) {
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .clip(CircleShape)
+                                    .background(catColor),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(cat.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
+                                Text(
+                                    text = if (limit != null) {
+                                        "Gasto no mês: ${MoneyAndDates.formatBrl(spent, hideValues)} / ${MoneyAndDates.formatBrl(limit, hideValues)}"
+                                    } else {
+                                        "Gasto no mês: ${MoneyAndDates.formatBrl(spent, hideValues)} · Sem teto definido"
+                                    },
+                                    fontSize = 12.sp,
+                                    color = if (limit != null && spent > limit) MbColors.Danger else MbColors.FgMuted,
+                                )
+                            }
+                            IconButton(
+                                onClick = { onDeleteCategory(cat.id) },
+                                modifier = Modifier.size(30.dp),
+                            ) {
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Excluir", tint = MbColors.FgMuted, modifier = Modifier.size(17.dp))
+                            }
+                        }
+                        if (limit != null) {
+                            Spacer(Modifier.height(8.dp))
+                            AnimatedProgressBar(
+                                progress = pct,
+                                color = if (spent > limit) MbColors.Danger else if (pct >= 0.8f) MbColors.Warning else catColor,
+                                height = 6.dp,
                             )
                         }
-                        Spacer(Modifier.height(16.dp))
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column {
-                                Text("Fatura ${MoneyAndDates.formatYearMonthPt(cardMonth)}", fontSize = 11.sp, color = MbColors.FgMuted)
-                                AnimatedBrlText(
-                                    cents = summary.statementTotalCents,
-                                    hideValues = hideValues,
-                                    fontSize = 23.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MbColors.Fg,
-                                )
-                            }
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text("Limite livre", fontSize = 11.sp, color = MbColors.FgMuted)
-                                AnimatedBrlText(
-                                    cents = summary.availableLimitCents,
-                                    hideValues = hideValues,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (summary.availableLimitCents < 0L) MbColors.Danger else MbColors.Success,
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        AnimatedProgressBar(
-                            progress = (summary.limitUsagePct / 100f).coerceIn(0f, 1f),
-                            color = if (summary.limitUsagePct >= 100) MbColors.Danger else cardColor,
-                            trackColor = MbColors.Background.copy(alpha = 0.6f),
-                            height = 7.dp,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = "${summary.limitUsagePct}% do limite utilizado · tocar para detalhes",
-                            fontSize = 11.sp,
-                            color = MbColors.FgMuted,
-                        )
                     }
                 }
             }
@@ -402,29 +663,16 @@ fun AccountsCardsScreen(
         val curBal = targetSum?.currentBalanceCents ?: overview.totalCurrentBalanceCents
         val projBal = targetSum?.projectedBalanceCents ?: overview.totalProjectedBalanceCents
 
-        ModalBottomSheet(
-            onDismissRequest = { pendingDetailAccountId = null },
-            containerColor = MbColors.Background,
-            contentColor = MbColors.Fg,
-        ) {
+        ModalBottomSheet(onDismissRequest = { pendingDetailAccountId = null }, containerColor = MbColors.Background, contentColor = MbColors.Fg) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 28.dp)
-                    .verticalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(
-                    text = targetSum?.let { "Detalhe · ${it.account.name}" } ?: "Detalhe · Todas as contas",
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MbColors.Fg,
-                )
+                Text(targetSum?.let { "Detalhe · ${it.account.name}" } ?: "Detalhe · Todas as contas", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
                 MbCard {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Em conta hoje", fontSize = 13.sp, color = MbColors.FgMuted)
-                        Text(MoneyAndDates.formatBrl(curBal, hideValues), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MbColors.Fg)
+                        Text(MoneyAndDates.formatBrl(curBal, hideValues), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
                     }
                     Spacer(Modifier.height(6.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -442,61 +690,40 @@ fun AccountsCardsScreen(
                     HorizontalDivider(color = MbColors.Border, thickness = 0.5.dp)
                     Spacer(Modifier.height(8.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Se nada entrar (todos os meses)", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MbColors.Fg)
-                        Text(MoneyAndDates.formatBrl(projBal, hideValues), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = if (projBal < 0L) MbColors.Danger else MbColors.Success)
+                        Text("Se nada entrar (todos os meses)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
+                        Text(MoneyAndDates.formatBrl(projBal, hideValues), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (projBal < 0L) MbColors.Danger else MbColors.Success)
                     }
                 }
-
                 if (expectedMonthIncomes.isNotEmpty()) {
-                    MbCard(
-                        containerColor = MbColors.Success.copy(alpha = 0.1f),
-                        borderColor = MbColors.Success.copy(alpha = 0.35f),
-                    ) {
+                    MbCard(containerColor = MbColors.Success.copy(alpha = 0.1f), borderColor = MbColors.Success.copy(alpha = 0.35f)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Entradas previstas neste mês", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MbColors.Fg)
-                            Text(
-                                MoneyAndDates.formatBrl(expectedMonthIncomes.sumOf { it.amountCents }, hideValues, "+"),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MbColors.Success,
-                            )
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        expectedMonthIncomes.forEach { ev ->
-                            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("${ev.label} · ${MoneyAndDates.formatShortDayMonth(ev.adjustedDate)}", fontSize = 12.sp, color = MbColors.FgMuted)
-                                Text(MoneyAndDates.formatBrl(ev.amountCents, hideValues, "+"), fontSize = 12.sp, color = MbColors.Success)
-                            }
+                            Text("Entradas previstas neste mês", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
+                            Text(MoneyAndDates.formatBrl(expectedMonthIncomes.sumOf { it.amountCents }, hideValues, "+"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Success)
                         }
                     }
                 }
-
-                Text("Lançamentos pendentes vinculados (${items.size})", fontSize = 12.sp, color = MbColors.FgMuted)
                 items.forEach { tx ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(Modifier.weight(1f)) {
                             Text(tx.description, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MbColors.Fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(MoneyAndDates.formatIsoBr(tx.date), fontSize = 11.sp, color = MbColors.FgMuted)
                         }
-                        Text(
-                            MoneyAndDates.formatBrl(tx.amountCents, hideValues, if (tx.type == "income") "+" else "-"),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = if (tx.type == "income") MbColors.Success else MbColors.Danger,
-                        )
+                        Text(MoneyAndDates.formatBrl(tx.amountCents, hideValues, if (tx.type == "income") "+" else "-"), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = if (tx.type == "income") MbColors.Success else MbColors.Danger)
                     }
                 }
             }
         }
     }
 
-    // Sheet Detalhe do Cartão: pagar fatura + lançar estorno/crédito + itens da fatura
+    // Sheet Detalhe do Cartão: pagar fatura + estorno + fatura manual + itens
     activeCardForDetail?.let { card ->
         val summary = CreditCardEngine.computeCardStatementSummary(card, cardMonth, snap.transactions, snap.statements, today)
         var showCreditForm by remember { mutableStateOf(false) }
+        var showManualStmtForm by remember { mutableStateOf(false) }
         var creditDesc by remember { mutableStateOf("Estorno na fatura") }
         var creditAmount by remember { mutableStateOf("") }
-        var selectedPayAccId by remember { mutableStateOf(snap.accounts.firstOrNull { it.isActive }?.id) }
+        var manualStmtAmount by remember { mutableStateOf("") }
+        val selectedPayAccId = snap.accounts.firstOrNull { it.isActive }?.id
 
         val cardItems = snap.transactions.filter { tx ->
             tx.deletedAt == null && tx.creditCardId == card.id && tx.statementPaymentId == null &&
@@ -504,27 +731,15 @@ fun AccountsCardsScreen(
                 CreditCardEngine.resolveTransactionStatementMonth(tx, card) == cardMonth
         }
 
-        ModalBottomSheet(
-            onDismissRequest = { activeCardForDetail = null },
-            containerColor = MbColors.Background,
-            contentColor = MbColors.Fg,
-        ) {
+        ModalBottomSheet(onDismissRequest = { activeCardForDetail = null }, containerColor = MbColors.Background, contentColor = MbColors.Fg) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 28.dp)
-                    .verticalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("${card.name} · Fatura ${MoneyAndDates.formatYearMonthPt(cardMonth)}", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = MbColors.Fg)
-                Text(
-                    "Fecha ${MoneyAndDates.formatIsoBr(summary.closingDateIso)} · Vence ${MoneyAndDates.formatIsoBr(summary.dueDateIso)}",
-                    fontSize = 12.sp,
-                    color = MbColors.FgMuted,
-                )
+                Text("${card.name} · Fatura ${MoneyAndDates.formatYearMonthPt(cardMonth)}", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
+                Text("Fecha ${MoneyAndDates.formatIsoBr(summary.closingDateIso)} · Vence ${MoneyAndDates.formatIsoBr(summary.dueDateIso)}", fontSize = 12.sp, color = MbColors.FgMuted)
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (summary.statementPendingCents > 0L) {
                         Button(
                             onClick = {
@@ -540,40 +755,30 @@ fun AccountsCardsScreen(
                         }
                     }
                     OutlinedButton(
-                        onClick = { showCreditForm = !showCreditForm },
+                        onClick = { showCreditForm = !showCreditForm; showManualStmtForm = false },
                         shape = RoundedCornerShape(50),
-                        border = BorderStroke(0.5.dp, MbColors.Border),
+                        border = BorderStroke(0.6.dp, MbColors.Border),
                     ) {
                         Icon(Icons.Rounded.Replay, contentDescription = null, tint = MbColors.Success, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Estorno", fontSize = 12.sp, color = MbColors.Fg)
                     }
+                    OutlinedButton(
+                        onClick = { showManualStmtForm = !showManualStmtForm; showCreditForm = false },
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(0.6.dp, MbColors.Border),
+                    ) {
+                        Text("Informar fatura manual", fontSize = 12.sp, color = MbColors.Fg)
+                    }
                 }
 
                 if (showCreditForm) {
                     MbCard {
-                        Text("Estorno / Cashback na fatura", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MbColors.Fg)
+                        Text("Estorno / Cashback na fatura", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
                         Spacer(Modifier.height(8.dp))
-                        OutlinedTextField(
-                            value = creditDesc,
-                            onValueChange = { creditDesc = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Descrição") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            colors = mbTextFieldColors(),
-                        )
+                        OutlinedTextField(value = creditDesc, onValueChange = { creditDesc = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Descrição") }, singleLine = true, shape = RoundedCornerShape(14.dp), colors = mbTextFieldColors())
                         Spacer(Modifier.height(8.dp))
-                        OutlinedTextField(
-                            value = creditAmount,
-                            onValueChange = { creditAmount = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Valor (R$)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            colors = mbTextFieldColors(),
-                        )
+                        OutlinedTextField(value = creditAmount, onValueChange = { creditAmount = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Valor (R$)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, shape = RoundedCornerShape(14.dp), colors = mbTextFieldColors())
                         Spacer(Modifier.height(10.dp))
                         Button(
                             onClick = {
@@ -593,6 +798,30 @@ fun AccountsCardsScreen(
                     }
                 }
 
+                if (showManualStmtForm) {
+                    MbCard {
+                        Text("Informar valor fechado/previsto da fatura (${MoneyAndDates.formatYearMonthPt(cardMonth)})", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(value = manualStmtAmount, onValueChange = { manualStmtAmount = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Valor total da fatura (R$)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, shape = RoundedCornerShape(14.dp), colors = mbTextFieldColors())
+                        Spacer(Modifier.height(10.dp))
+                        Button(
+                            onClick = {
+                                val cents = MoneyAndDates.parseBrlToCents(manualStmtAmount)
+                                if (cents > 0L) {
+                                    onSaveManualStatement(card, cardMonth, cents)
+                                    showManualStmtForm = false
+                                    manualStmtAmount = ""
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(containerColor = MbColors.Accent, contentColor = MbColors.AccentFg),
+                        ) {
+                            Text("Salvar fatura manual")
+                        }
+                    }
+                }
+
                 Text("Itens na fatura (${cardItems.size})", fontSize = 12.sp, color = MbColors.FgMuted)
                 cardItems.forEach { tx ->
                     val isCredit = CreditCardEngine.isCardCredit(tx.notes)
@@ -601,39 +830,43 @@ fun AccountsCardsScreen(
                         Column(Modifier.weight(1f)) {
                             Text(tx.description, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MbColors.Fg)
                             Text(
-                                text = if (isSub) "${MoneyAndDates.formatIsoBr(tx.date)} · Assinatura · todo dia ${tx.date.takeLast(2).toIntOrNull() ?: 1}"
-                                else if (isCredit) "${MoneyAndDates.formatIsoBr(tx.date)} · Estorno / Crédito"
-                                else MoneyAndDates.formatIsoBr(tx.date),
+                                text = when {
+                                    isSub -> "${MoneyAndDates.formatIsoBr(tx.date)} · Assinatura · todo dia ${tx.date.takeLast(2).toIntOrNull() ?: 1}"
+                                    isCredit -> "${MoneyAndDates.formatIsoBr(tx.date)} · Estorno / Crédito"
+                                    else -> MoneyAndDates.formatIsoBr(tx.date)
+                                },
                                 fontSize = 11.sp,
                                 color = if (isCredit) MbColors.Success else MbColors.FgMuted,
                             )
                         }
-                        Text(
-                            MoneyAndDates.formatBrl(tx.amountCents, hideValues, if (isCredit) "-" else ""),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = if (isCredit) MbColors.Success else MbColors.Fg,
-                        )
+                        Text(MoneyAndDates.formatBrl(tx.amountCents, hideValues, if (isCredit) "-" else ""), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (isCredit) MbColors.Success else MbColors.Fg)
                     }
                 }
             }
         }
     }
 
-    // Sheet Nova Conta
-    if (showNewAccount) {
-        var name by remember { mutableStateOf("") }
-        var balance by remember { mutableStateOf("") }
-        ModalBottomSheet(onDismissRequest = { showNewAccount = false }, containerColor = MbColors.Background, contentColor = MbColors.Fg) {
-            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Nova conta bancária", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = MbColors.Fg)
+    // Sheet Criar / Editar Conta
+    if (showAccountModal) {
+        val ed = editingAccount
+        var name by remember(ed?.id) { mutableStateOf(ed?.name ?: "") }
+        var balance by remember(ed?.id) { mutableStateOf(if (ed != null) MoneyAndDates.centsToInput(ed.initialBalanceCents) else "") }
+        var dateStr by remember(ed?.id) { mutableStateOf(ed?.balanceDate ?: today) }
+        var colorHex by remember(ed?.id) { mutableStateOf(ed?.color ?: "#3FB6A0") }
+
+        ModalBottomSheet(onDismissRequest = { showAccountModal = false }, containerColor = MbColors.Background, contentColor = MbColors.Fg) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(if (ed != null) "Editar conta bancária" else "Nova conta bancária", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nome da conta") }, placeholder = { Text("Ex.: Nubank, Inter") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = mbTextFieldColors())
-                OutlinedTextField(value = balance, onValueChange = { balance = it }, label = { Text("Saldo atual hoje (R$)") }, placeholder = { Text("0,00") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = mbTextFieldColors())
+                OutlinedTextField(value = balance, onValueChange = { balance = it }, label = { Text("Saldo inicial (R$)") }, placeholder = { Text("0,00") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = mbTextFieldColors())
+                OutlinedTextField(value = dateStr, onValueChange = { dateStr = it }, label = { Text("Data de início do saldo (AAAA-MM-DD)") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = mbTextFieldColors())
+                ColorPickerRow(selectedHex = colorHex, onSelect = { colorHex = it })
                 Button(
                     onClick = {
                         if (name.isNotBlank()) {
-                            onSaveAccount(name, MoneyAndDates.parseBrlToCents(balance), today)
-                            showNewAccount = false
+                            val safeDate = if (Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(dateStr.trim())) dateStr.trim() else today
+                            onSaveAccount(ed?.id, name.trim(), MoneyAndDates.parseBrlToCents(balance), safeDate, colorHex)
+                            showAccountModal = false
                         }
                     },
                     enabled = name.isNotBlank(),
@@ -641,33 +874,111 @@ fun AccountsCardsScreen(
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(containerColor = MbColors.Accent, contentColor = MbColors.AccentFg),
                 ) {
-                    Text("Salvar conta")
+                    Text(if (ed != null) "Salvar alterações" else "Salvar conta", fontWeight = FontWeight.SemiBold)
                 }
-                Spacer(Modifier.height(12.dp))
             }
         }
     }
 
-    // Sheet Novo Cartão
-    if (showNewCard) {
-        var name by remember { mutableStateOf("") }
-        var limit by remember { mutableStateOf("") }
-        var closing by remember { mutableStateOf("25") }
-        var due by remember { mutableStateOf("1") }
-        ModalBottomSheet(onDismissRequest = { showNewCard = false }, containerColor = MbColors.Background, contentColor = MbColors.Fg) {
-            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Novo cartão de crédito", fontSize = 17.sp, fontWeight = FontWeight.Medium, color = MbColors.Fg)
+    // Sheet Ajustar Saldo
+    adjustingAccountSummary?.let { sum ->
+        var targetText by remember(sum.account.id) { mutableStateOf(MoneyAndDates.centsToInput(sum.currentBalanceCents)) }
+        ModalBottomSheet(onDismissRequest = { adjustingAccountSummary = null }, containerColor = MbColors.Background, contentColor = MbColors.Fg) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Ajustar saldo · ${sum.account.name}", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
+                Text("Saldo atual calculado: ${MoneyAndDates.formatBrl(sum.currentBalanceCents, hideValues)}", fontSize = 12.sp, color = MbColors.FgMuted)
+                OutlinedTextField(value = targetText, onValueChange = { targetText = it }, label = { Text("Qual o saldo real hoje no banco? (R$)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = mbTextFieldColors())
+                Button(
+                    onClick = {
+                        onAdjustAccountBalance(sum.account, sum.currentBalanceCents, MoneyAndDates.parseBrlToCents(targetText))
+                        adjustingAccountSummary = null
+                    },
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(containerColor = MbColors.Accent, contentColor = MbColors.AccentFg),
+                ) {
+                    Text("Aplicar ajuste", fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+
+    // Sheet Transferência entre contas
+    if (showTransferModal && activeAccounts.size >= 2) {
+        var fromId by remember { mutableStateOf(activeAccounts[0].id) }
+        var toId by remember { mutableStateOf(activeAccounts[1].id) }
+        var amountText by remember { mutableStateOf("") }
+        ModalBottomSheet(onDismissRequest = { showTransferModal = false }, containerColor = MbColors.Background, contentColor = MbColors.Fg) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Transferência entre contas", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
+                Text("Sai de:", fontSize = 12.sp, color = MbColors.FgMuted)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    activeAccounts.forEach { acc ->
+                        FilterChip(selected = fromId == acc.id, onClick = { fromId = acc.id }, label = { Text(acc.name, fontSize = 12.sp) }, colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MbColors.ActiveSurface, selectedLabelColor = MbColors.AccentBright))
+                    }
+                }
+                Text("Entra em:", fontSize = 12.sp, color = MbColors.FgMuted)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    activeAccounts.forEach { acc ->
+                        FilterChip(selected = toId == acc.id, onClick = { toId = acc.id }, label = { Text(acc.name, fontSize = 12.sp) }, colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MbColors.ActiveSurface, selectedLabelColor = MbColors.AccentBright))
+                    }
+                }
+                OutlinedTextField(value = amountText, onValueChange = { amountText = it }, label = { Text("Valor (R$)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = mbTextFieldColors())
+                Button(
+                    onClick = {
+                        val from = activeAccounts.firstOrNull { it.id == fromId }
+                        val to = activeAccounts.firstOrNull { it.id == toId }
+                        val cents = MoneyAndDates.parseBrlToCents(amountText)
+                        if (from != null && to != null && from.id != to.id && cents > 0L) {
+                            onTransferBetweenAccounts(from, to, cents, today)
+                            showTransferModal = false
+                        }
+                    },
+                    enabled = fromId != toId && MoneyAndDates.parseBrlToCents(amountText) > 0L,
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(containerColor = MbColors.Accent, contentColor = MbColors.AccentFg),
+                ) {
+                    Text("Transferir agora", fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+
+    // Sheet Criar / Editar Cartão (com Teto Pessoal e cor)
+    if (showCardModal) {
+        val ed = editingCard
+        var name by remember(ed?.id) { mutableStateOf(ed?.name ?: "") }
+        var limit by remember(ed?.id) { mutableStateOf(if (ed != null) MoneyAndDates.centsToInput(ed.limitCents) else "") }
+        var personalLimit by remember(ed?.id) { mutableStateOf(ed?.personalLimitCents?.let { MoneyAndDates.centsToInput(it) } ?: "") }
+        var closing by remember(ed?.id) { mutableStateOf((ed?.closingDay ?: 25).toString()) }
+        var due by remember(ed?.id) { mutableStateOf((ed?.dueDay ?: 1).toString()) }
+        var colorHex by remember(ed?.id) { mutableStateOf(ed?.color ?: "#8B5CF6") }
+
+        ModalBottomSheet(onDismissRequest = { showCardModal = false }, containerColor = MbColors.Background, contentColor = MbColors.Fg) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(if (ed != null) "Editar cartão de crédito" else "Novo cartão de crédito", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nome do cartão") }, placeholder = { Text("Ex.: Nubank, PicPay") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = mbTextFieldColors())
                 OutlinedTextField(value = limit, onValueChange = { limit = it }, label = { Text("Limite total (R$)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = mbTextFieldColors())
+                OutlinedTextField(value = personalLimit, onValueChange = { personalLimit = it }, label = { Text("Teto pessoal mensal (opcional, alerta 80%/100%)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = mbTextFieldColors())
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(value = closing, onValueChange = { closing = it.filter { c -> c.isDigit() }.take(2) }, label = { Text("Dia fechamento") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp), colors = mbTextFieldColors())
                     OutlinedTextField(value = due, onValueChange = { due = it.filter { c -> c.isDigit() }.take(2) }, label = { Text("Dia vencimento") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp), colors = mbTextFieldColors())
                 }
+                ColorPickerRow(selectedHex = colorHex, onSelect = { colorHex = it })
                 Button(
                     onClick = {
                         if (name.isNotBlank()) {
-                            onSaveCard(name, MoneyAndDates.parseBrlToCents(limit), closing.toIntOrNull() ?: 25, due.toIntOrNull() ?: 1)
-                            showNewCard = false
+                            onSaveCard(
+                                ed?.id,
+                                name.trim(),
+                                MoneyAndDates.parseBrlToCents(limit),
+                                MoneyAndDates.parseBrlToCents(personalLimit).takeIf { it > 0L },
+                                closing.toIntOrNull() ?: 25,
+                                due.toIntOrNull() ?: 1,
+                                colorHex,
+                            )
+                            showCardModal = false
                         }
                     },
                     enabled = name.isNotBlank(),
@@ -675,9 +986,68 @@ fun AccountsCardsScreen(
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(containerColor = MbColors.Accent, contentColor = MbColors.AccentFg),
                 ) {
-                    Text("Salvar cartão")
+                    Text(if (ed != null) "Salvar alterações" else "Salvar cartão", fontWeight = FontWeight.SemiBold)
                 }
-                Spacer(Modifier.height(12.dp))
+            }
+        }
+    }
+
+    // Sheet Criar / Editar Categoria
+    if (showCategoryModal) {
+        val ed = editingCategory
+        var name by remember(ed?.id) { mutableStateOf(ed?.name ?: "") }
+        var colorHex by remember(ed?.id) { mutableStateOf(ed?.color ?: "#3FB6A0") }
+        var limitText by remember(ed?.id) { mutableStateOf(ed?.monthlyLimitCents?.let { MoneyAndDates.centsToInput(it) } ?: "") }
+
+        ModalBottomSheet(onDismissRequest = { showCategoryModal = false }, containerColor = MbColors.Background, contentColor = MbColors.Fg) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(if (ed != null) "Editar categoria" else "Nova categoria", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nome") }, placeholder = { Text("Ex.: Alimentação, Moradia") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = mbTextFieldColors())
+                OutlinedTextField(value = limitText, onValueChange = { limitText = it }, label = { Text("Limite mensal (opcional, R$)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = mbTextFieldColors())
+                ColorPickerRow(selectedHex = colorHex, onSelect = { colorHex = it })
+                Button(
+                    onClick = {
+                        if (name.isNotBlank()) {
+                            onSaveCategory(ed?.id, name.trim(), ed?.kind ?: "expense", colorHex, MoneyAndDates.parseBrlToCents(limitText).takeIf { it > 0L })
+                            showCategoryModal = false
+                        }
+                    },
+                    enabled = name.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(containerColor = MbColors.Accent, contentColor = MbColors.AccentFg),
+                ) {
+                    Text(if (ed != null) "Salvar alterações" else "Salvar categoria", fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColorPickerRow(
+    selectedHex: String,
+    onSelect: (String) -> Unit,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        PALETTE_COLORS.forEach { hex ->
+            val selected = selectedHex.equals(hex, ignoreCase = true)
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .background(parseHexColor(hex))
+                    .clickable { onSelect(hex) },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (selected) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(Color.White),
+                    )
+                }
             }
         }
     }

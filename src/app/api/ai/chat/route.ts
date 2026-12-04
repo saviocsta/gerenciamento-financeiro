@@ -13,7 +13,7 @@ import { todayIsoInSaoPaulo } from "@/lib/finance/dates";
 import { checkRateLimit, isTrustedSameOrigin } from "@/lib/security/rate-limit";
 import { getPlanFinancialData } from "@/lib/supabase/etapa3-queries";
 import { getPlanGoalsAndScenarios } from "@/lib/supabase/etapa4-queries";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createSupabaseClientFromRequest } from "@/lib/supabase/server";
 import type { Json } from "@/lib/supabase/types";
 
 const chatBodySchema = z.object({
@@ -51,7 +51,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const supabase = await createSupabaseServerClient();
+    const supabase = await createSupabaseClientFromRequest(request);
     const {
       data: { user },
       error: authError,

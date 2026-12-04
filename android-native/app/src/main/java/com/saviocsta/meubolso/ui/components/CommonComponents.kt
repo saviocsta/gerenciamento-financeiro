@@ -1,5 +1,10 @@
 package com.saviocsta.meubolso.ui.components
 
+import android.graphics.BitmapFactory
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,7 +31,10 @@ import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreditCard
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.ui.platform.LocalContext
+import java.io.ByteArrayOutputStream
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -150,9 +158,41 @@ fun QuickEntryBottomSheet(
     onDismiss: () -> Unit,
     onAdjustInFullModal: (ParsedQuickEntry) -> Unit,
     onSaveDirect: (ParsedQuickEntry) -> Unit,
+    onPickReceiptPhoto: ((String) -> Unit)? = null,
 ) {
+    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var inputText by remember { mutableStateOf("") }
+
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null && onPickReceiptPhoto != null) {
+            runCatching {
+                val inputStream = context.contentResolver.openInputStream(uri)
+                val bmp = BitmapFactory.decodeStream(inputStream)
+                inputStream?.close()
+                if (bmp != null) {
+                    val maxDim = 1280
+                    val scaled = if (bmp.width > maxDim || bmp.height > maxDim) {
+                        val ratio = minOf(maxDim.toFloat() / bmp.width, maxDim.toFloat() / bmp.height)
+                        android.graphics.Bitmap.createScaledBitmap(
+                            bmp,
+                            (bmp.width * ratio).toInt().coerceAtLeast(1),
+                            (bmp.height * ratio).toInt().coerceAtLeast(1),
+                            true,
+                        )
+                    } else {
+                        bmp
+                    }
+                    val baos = ByteArrayOutputStream()
+                    scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, baos)
+                    val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+                    onPickReceiptPhoto("data:image/jpeg;base64,$b64")
+                }
+            }
+        }
+    }
 
     val parsed = remember(inputText, todayIso, categories, creditCards, accounts) {
         if (inputText.isBlank()) null
@@ -219,6 +259,23 @@ fun QuickEntryBottomSheet(
                 shape = RoundedCornerShape(16.dp),
                 colors = mbTextFieldColors(),
             )
+
+            if (onPickReceiptPhoto != null) {
+                OutlinedButton(
+                    onClick = {
+                        photoPicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(0.6.dp, MbColors.Accent.copy(alpha = 0.5f)),
+                ) {
+                    Icon(Icons.Rounded.PhotoCamera, contentDescription = null, tint = MbColors.AccentBright, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Ler comprovante / print da galeria (IA)", color = MbColors.AccentBright, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                }
+            }
 
             if (inputText.isBlank()) {
                 FlowRow(
@@ -432,6 +489,8 @@ fun TransactionFormBottomSheet(
                 (quickPreset?.isSubscription == true),
         )
     }
+    var isInstallment by remember { mutableStateOf(false) }
+    var installmentsText by remember { mutableStateOf("2") }
     var billingDayText by remember {
         mutableStateOf(
             when {
@@ -694,52 +753,90 @@ fun TransactionFormBottomSheet(
                 }
             }
 
-            // Assinatura mensal (cartão ou qualquer outra forma de pagamento)
+            // Parcelamento em Nx ou Assinatura mensal
             if (type == "expense") {
-                MbCard(containerColor = MbColors.Surface, contentPadding = 12.dp) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.Repeat, contentDescription = null, tint = MbColors.Accent, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Assinatura mensal", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MbColors.Fg)
+                if (editing == null) {
+                    val mode = when {
+                        isSubscription -> "sub"
+                        isInstallment -> "inst"
+                        else -> "single"
+                    }
+                    MbSegmentedControl(
+                        options = listOf("single" to "À vista", "inst" to "Parcelado Nx", "sub" to "Assinatura"),
+                        selected = mode,
+                        onSelect = { next ->
+                            isInstallment = next == "inst"
+                            isSubscription = next == "sub"
+                            if (next == "sub" && selectedCategoryId == null && subCategory != null) {
+                                selectedCategoryId = subCategory.id
                             }
+                        },
+                    )
+                    if (isInstallment) {
+                        val n = installmentsText.toIntOrNull()?.coerceIn(2, 420) ?: 2
+                        val totalCents = MoneyAndDates.parseBrlToCents(amountText)
+                        MbCard(containerColor = MbColors.Surface, contentPadding = 12.dp) {
+                            OutlinedTextField(
+                                value = installmentsText,
+                                onValueChange = { installmentsText = it.filter { c -> c.isDigit() }.take(3) },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("Número de parcelas (2 a 420)") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = mbTextFieldColors(),
+                            )
+                            if (totalCents > 0L) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = "Serão criadas ${n}x parcelas de ${MoneyAndDates.formatBrl(totalCents)} (total ${MoneyAndDates.formatBrl(totalCents * n)})",
+                                    fontSize = 12.sp,
+                                    color = MbColors.AccentBright,
+                                )
+                            }
+                        }
+                    }
+                    if (isSubscription) {
+                        MbCard(containerColor = MbColors.Surface, contentPadding = 12.dp) {
                             Text(
                                 "Usa a categoria Assinaturas e renova sempre na data fixa.",
                                 fontSize = 11.sp,
                                 color = MbColors.FgMuted,
                             )
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = billingDayText,
+                                onValueChange = { billingDayText = it.filter { c -> c.isDigit() }.take(2) },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("Dia de renovação (1 a 31)") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = mbTextFieldColors(),
+                            )
                         }
-                        Switch(
-                            checked = isSubscription,
-                            onCheckedChange = { checked ->
-                                isSubscription = checked
-                                if (checked && selectedCategoryId == null && subCategory != null) {
-                                    selectedCategoryId = subCategory.id
-                                }
-                            },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = MbColors.AccentFg,
-                                checkedTrackColor = MbColors.Accent,
-                            ),
-                        )
                     }
-                    if (isSubscription) {
-                        Spacer(Modifier.height(10.dp))
-                        OutlinedTextField(
-                            value = billingDayText,
-                            onValueChange = { billingDayText = it.filter { c -> c.isDigit() }.take(2) },
+                } else {
+                    MbCard(containerColor = MbColors.Surface, contentPadding = 12.dp) {
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Dia de renovação (1 a 31)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            colors = mbTextFieldColors(),
-                        )
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.Repeat, contentDescription = null, tint = MbColors.Accent, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Assinatura mensal", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MbColors.Fg)
+                            }
+                            Switch(
+                                checked = isSubscription,
+                                onCheckedChange = { isSubscription = it },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = MbColors.AccentFg,
+                                    checkedTrackColor = MbColors.Accent,
+                                ),
+                            )
+                        }
                     }
                 }
             }
@@ -824,7 +921,12 @@ fun TransactionFormBottomSheet(
                                 if (usesCard) selectedCardId else null,
                                 isSubscription,
                                 billingDayText.toIntOrNull()?.coerceIn(1, 31),
-                                if (editing == null && isSubscription) 12 else 1,
+                                when {
+                                    editing != null -> 1
+                                    isSubscription -> 12
+                                    isInstallment -> (installmentsText.toIntOrNull() ?: 2).coerceIn(2, 420)
+                                    else -> 1
+                                },
                                 notes.trim(),
                             )
                             onDismiss()

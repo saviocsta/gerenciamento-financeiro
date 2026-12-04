@@ -13,6 +13,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,15 +37,26 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RestoreFromTrash
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -77,14 +90,18 @@ import com.saviocsta.meubolso.ui.components.StatusPill
 import com.saviocsta.meubolso.ui.components.bounceClick
 import java.time.LocalDate
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TransactionsScreen(
     dashboard: ComputedDashboardState,
+    trashTransactions: List<TransactionEntity>,
     hideValues: Boolean,
     onOpenQuickEntry: () -> Unit,
     onOpenNewForDate: (String) -> Unit,
     onEditTransaction: (TransactionEntity) -> Unit,
     onToggleStatus: (String) -> Unit,
+    onRestoreTransaction: (String) -> Unit,
+    onHardDeleteTransaction: (String) -> Unit,
 ) {
     val snap = dashboard.snapshot
     val today = dashboard.todayIso
@@ -94,18 +111,32 @@ fun TransactionsScreen(
     var displayMode by remember { mutableStateOf("list") } // "list" | "calendar"
     var selectedCalendarDay by remember { mutableStateOf(today) }
 
+    // Filtros
+    var typeFilter by remember { mutableStateOf("all") } // all | expense | income | savings
+    var statusFilter by remember { mutableStateOf("all") } // all | paid | pending
+    var categoryFilter by remember { mutableStateOf<String?>(null) }
+    var showFiltersSheet by remember { mutableStateOf(false) }
+    var showTrashSheet by remember { mutableStateOf(false) }
+
+    val activeFilterCount = (if (typeFilter != "all") 1 else 0) +
+        (if (statusFilter != "all") 1 else 0) +
+        (if (categoryFilter != null) 1 else 0)
+
     val catById = remember(snap.categories) { snap.categories.associateBy { it.id } }
     val cardById = remember(snap.creditCards) { snap.creditCards.associateBy { it.id } }
     val paidStatementKeys = remember(snap.statements) {
         snap.statements.filter { it.status == "paid" }.map { "${it.creditCardId}:${it.statementMonth}" }.toSet()
     }
 
-    val monthTransactions = remember(snap.transactions, selectedMonth, search) {
+    val monthTransactions = remember(snap.transactions, selectedMonth, search, typeFilter, statusFilter, categoryFilter) {
         val q = search.trim().lowercase()
         snap.transactions.filter { tx ->
             tx.deletedAt == null &&
                 tx.date.startsWith(selectedMonth) &&
-                (q.isEmpty() || tx.description.lowercase().contains(q))
+                (q.isEmpty() || tx.description.lowercase().contains(q)) &&
+                (typeFilter == "all" || tx.type == typeFilter) &&
+                (statusFilter == "all" || tx.status == statusFilter) &&
+                (categoryFilter == null || tx.categoryId == categoryFilter)
         }.sortedByDescending { it.date }
     }
 
@@ -259,6 +290,50 @@ fun TransactionsScreen(
                             ) {
                                 Icon(Icons.Rounded.Close, contentDescription = "Limpar", tint = MbColors.FgMuted, modifier = Modifier.size(16.dp))
                             }
+                        }
+                    }
+                }
+                Surface(
+                    onClick = { showFiltersSheet = true },
+                    modifier = Modifier.height(44.dp).bounceClick(0.95f),
+                    shape = RoundedCornerShape(50),
+                    color = if (activeFilterCount > 0) MbColors.ActiveSurface else MbColors.Surface,
+                    border = BorderStroke(
+                        0.6.dp,
+                        if (activeFilterCount > 0) MbColors.Accent else MbColors.Border,
+                    ),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Rounded.FilterList,
+                            contentDescription = "Filtros",
+                            tint = if (activeFilterCount > 0) MbColors.AccentBright else MbColors.FgMuted,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        if (activeFilterCount > 0) {
+                            Spacer(Modifier.width(4.dp))
+                            Text("$activeFilterCount", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MbColors.AccentBright)
+                        }
+                    }
+                }
+                if (trashTransactions.isNotEmpty()) {
+                    Surface(
+                        onClick = { showTrashSheet = true },
+                        modifier = Modifier.height(44.dp).bounceClick(0.95f),
+                        shape = RoundedCornerShape(50),
+                        color = MbColors.Surface,
+                        border = BorderStroke(0.6.dp, MbColors.Border),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Lixeira", tint = MbColors.FgMuted, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text("${trashTransactions.size}", fontSize = 11.sp, color = MbColors.FgMuted)
                         }
                     }
                 }
@@ -625,6 +700,164 @@ fun TransactionsScreen(
                                             )
                                         }
                                     }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Bottom sheet de Filtros (Tipo, Status, Categoria)
+    if (showFiltersSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showFiltersSheet = false },
+            containerColor = MbColors.Background,
+            contentColor = MbColors.Fg,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Filtrar lançamentos", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
+                    if (activeFilterCount > 0) {
+                        TextButton(
+                            onClick = {
+                                typeFilter = "all"
+                                statusFilter = "all"
+                                categoryFilter = null
+                            },
+                        ) {
+                            Text("Limpar", color = MbColors.AccentBright)
+                        }
+                    }
+                }
+
+                Text("Tipo", fontSize = 12.sp, color = MbColors.FgMuted)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("all" to "Todos", "expense" to "Saídas", "income" to "Entradas", "savings" to "Guardado").forEach { (id, lbl) ->
+                        FilterChip(
+                            selected = typeFilter == id,
+                            onClick = { typeFilter = id },
+                            label = { Text(lbl, fontSize = 12.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MbColors.ActiveSurface,
+                                selectedLabelColor = MbColors.AccentBright,
+                                containerColor = MbColors.Surface,
+                                labelColor = MbColors.FgMuted,
+                            ),
+                        )
+                    }
+                }
+
+                Text("Status", fontSize = 12.sp, color = MbColors.FgMuted)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("all" to "Todos", "paid" to "Pagos", "pending" to "Pendentes").forEach { (id, lbl) ->
+                        FilterChip(
+                            selected = statusFilter == id,
+                            onClick = { statusFilter = id },
+                            label = { Text(lbl, fontSize = 12.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MbColors.ActiveSurface,
+                                selectedLabelColor = MbColors.AccentBright,
+                                containerColor = MbColors.Surface,
+                                labelColor = MbColors.FgMuted,
+                            ),
+                        )
+                    }
+                }
+
+                if (snap.categories.isNotEmpty()) {
+                    Text("Categoria", fontSize = 12.sp, color = MbColors.FgMuted)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        FilterChip(
+                            selected = categoryFilter == null,
+                            onClick = { categoryFilter = null },
+                            label = { Text("Todas", fontSize = 12.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MbColors.ActiveSurface,
+                                selectedLabelColor = MbColors.AccentBright,
+                                containerColor = MbColors.Surface,
+                                labelColor = MbColors.FgMuted,
+                            ),
+                        )
+                        snap.categories.forEach { cat ->
+                            FilterChip(
+                                selected = categoryFilter == cat.id,
+                                onClick = { categoryFilter = if (categoryFilter == cat.id) null else cat.id },
+                                label = { Text(cat.name, fontSize = 12.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MbColors.ActiveSurface,
+                                    selectedLabelColor = MbColors.AccentBright,
+                                    containerColor = MbColors.Surface,
+                                    labelColor = MbColors.FgMuted,
+                                ),
+                            )
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = { showFiltersSheet = false },
+                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(containerColor = MbColors.Accent, contentColor = MbColors.AccentFg),
+                ) {
+                    Text("Aplicar filtros", fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+
+    // Bottom sheet da Lixeira (restaurar ou excluir de vez)
+    if (showTrashSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showTrashSheet = false },
+            containerColor = MbColors.Background,
+            contentColor = MbColors.Fg,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("Lixeira (${trashTransactions.size})", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
+                if (trashTransactions.isEmpty()) {
+                    Text("A lixeira está vazia.", fontSize = 13.sp, color = MbColors.FgMuted)
+                } else {
+                    trashTransactions.take(20).forEach { tx ->
+                        MbCard(cornerRadius = 16.dp, contentPadding = 12.dp) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(tx.description, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MbColors.Fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        "${MoneyAndDates.formatIsoBr(tx.date)} · ${MoneyAndDates.formatBrl(tx.amountCents, hideValues)}",
+                                        fontSize = 12.sp,
+                                        color = MbColors.FgMuted,
+                                    )
+                                }
+                                IconButton(onClick = { onRestoreTransaction(tx.id) }) {
+                                    Icon(Icons.Rounded.RestoreFromTrash, contentDescription = "Restaurar", tint = MbColors.Success)
+                                }
+                                IconButton(onClick = { onHardDeleteTransaction(tx.id) }) {
+                                    Icon(Icons.Rounded.DeleteForever, contentDescription = "Excluir definitivo", tint = MbColors.Danger)
                                 }
                             }
                         }

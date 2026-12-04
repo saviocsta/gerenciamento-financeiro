@@ -140,7 +140,7 @@ class SyncEngine(
                             ListSerializer(TransactionDto.serializer()),
                             supabase.restGet(
                                 "transactions",
-                                "select=*&deleted_at=is.null&order=date.desc&limit=5000",
+                                "select=*&order=date.desc&limit=5000",
                             ),
                         )
                     }

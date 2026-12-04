@@ -283,11 +283,35 @@ class SupabaseClient(private val sessionManager: SessionManager) {
             .addHeader("Prefer", "return=minimal")
             .delete()
             .build()
-        http.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                val err = resp.body?.string().orEmpty()
-                throw IOException("Erro delete $table (${resp.code}): $err")
+            http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    val err = resp.body?.string().orEmpty()
+                    throw IOException("Erro delete $table (${resp.code}): $err")
+                }
             }
         }
-    }
+
+    suspend fun callWebApiPost(path: String, payloadJson: String): Result<String> =
+        withContext(Dispatchers.IO) {
+            val token = ensureFreshAccessToken()
+                ?: return@withContext Result.failure(IllegalStateException("Sessão expirada."))
+            try {
+                val req = Request.Builder()
+                    .url("https://meu-bolso-sigma-five.vercel.app$path")
+                    .addHeader("Authorization", "Bearer $token")
+                    .addHeader("Content-Type", "application/json")
+                    .addHeader("Accept", "application/json")
+                    .post(payloadJson.toRequestBody(jsonMedia))
+                    .build()
+                http.newCall(req).execute().use { resp ->
+                    val body = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        return@withContext Result.failure(IOException("HTTP ${resp.code}: $body"))
+                    }
+                    Result.success(body)
+                }
+            } catch (e: Exception) {
+                Result.failure(IOException("Sem conexão com o servidor.", e))
+            }
+        }
 }

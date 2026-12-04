@@ -33,7 +33,7 @@ export interface AppVersionApiResponse {
   checkedAt: string;
 }
 
-export const CURRENT_APP_VERSION = "2.1.0";
+export const CURRENT_APP_VERSION = "2.2.0";
 
 export const ANDROID_RELEASE_TAG = "android-latest";
 export const ANDROID_REPO_SLUG = "saviocsta/gerenciamento-financeiro";
@@ -47,6 +47,18 @@ export const DISMISSED_ANDROID_BUILD_STORAGE_KEY =
 export const OPEN_WHATS_NEW_EVENT = "meubolso:open-whats-new";
 
 export const APP_CHANGELOG: readonly AppReleaseEntry[] = [
+  {
+    version: "2.2.0",
+    date: "2026-12-03",
+    title: "Paridade 100% completa no App Nativo: Parcelas Nx, CLT, Relatórios, IA, Categorias e Lembretes",
+    highlights: [
+      "Gastos completo: parcelamento em até 420x, painel de filtros (tipo, status e categoria), lixeira para restaurar/excluir definitivo e leitura de comprovante por foto da galeria com IA.",
+      "Contas, Cartões e Categorias: editar/excluir contas e cartões, ajustar saldo, transferir entre contas, vincular lançamentos antigos, teto pessoal (80%/100%), fatura manual futura, melhor cartão do dia e aba completa de Categorias com limites mensais.",
+      "Salário e CLT: criar/editar/excluir regras de salário com calculadora CLT automática (INSS, IRRF, descontos e empréstimo consignado) e confirmação de recebimento de eventos previstos.",
+      "Novas telas nativas: Relatórios com gráfico de rosca animado + comparativo com mês anterior e Assistente Financeiro IA (online + análise local offline).",
+      "Configurações avançadas: criar/arquivar planejamentos, feriados locais, lembretes agendados de vencimento e importar/exportar extratos (CSV, OFX e JSON).",
+    ],
+  },
   {
     version: "2.1.0",
     date: "2026-12-03",

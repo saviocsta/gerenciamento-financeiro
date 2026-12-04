@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -55,6 +56,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Fingerprint
@@ -111,9 +113,11 @@ import com.saviocsta.meubolso.ui.components.QuickEntryBottomSheet
 import com.saviocsta.meubolso.ui.components.TransactionFormBottomSheet
 import com.saviocsta.meubolso.ui.components.bounceClick
 import com.saviocsta.meubolso.ui.screens.AccountsCardsScreen
+import com.saviocsta.meubolso.ui.screens.AiAssistantScreen
 import com.saviocsta.meubolso.ui.screens.ForecastScreen
 import com.saviocsta.meubolso.ui.screens.HomeScreen
 import com.saviocsta.meubolso.ui.screens.LoginScreen
+import com.saviocsta.meubolso.ui.screens.ReportsScreen
 import com.saviocsta.meubolso.ui.screens.SalaryScreen
 import com.saviocsta.meubolso.ui.screens.SettingsScreen
 import com.saviocsta.meubolso.ui.screens.TransactionsScreen
@@ -131,6 +135,13 @@ private enum class MainTab(
     FORECAST("Previsão", Icons.Rounded.TrendingUp),
 }
 
+private enum class OverlayPage(val title: String) {
+    NONE(""),
+    SETTINGS("Configurações"),
+    REPORTS("Relatórios"),
+    AI("Assistente IA"),
+}
+
 class MainActivity : AppCompatActivity() {
 
     private val viewModel: MainViewModel by viewModels()
@@ -138,7 +149,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Garante ícones claros na status bar e navigation bar escuras em todos os Androids
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -214,6 +224,7 @@ private fun MeuBolsoRoot(
 ) {
     val session by viewModel.session.collectAsState()
     val biometricEnabled by viewModel.biometricEnabled.collectAsState()
+    val remindersEnabled by viewModel.remindersEnabled.collectAsState()
     val hideValues by viewModel.hideValues.collectAsState()
     val syncStatus by viewModel.syncStatus.collectAsState()
     val pendingSyncCount by viewModel.pendingSyncCount.collectAsState()
@@ -221,9 +232,12 @@ private fun MeuBolsoRoot(
     val plans by viewModel.plans.collectAsState()
     val activePlan by viewModel.activePlan.collectAsState()
     val dashboard by viewModel.dashboard.collectAsState()
+    val trashTransactions by viewModel.trashTransactions.collectAsState()
     val pendingBankDrafts by viewModel.pendingBankDrafts.collectAsState()
     val toastMessage by viewModel.toastMessage.collectAsState()
     val updateState by viewModel.updateState.collectAsState()
+    val aiMessages by viewModel.aiMessages.collectAsState()
+    val aiLoading by viewModel.aiLoading.collectAsState()
     val newTxTrigger by openNewTxSignal.collectAsState()
     val haptic = LocalHapticFeedback.current
 
@@ -268,19 +282,10 @@ private fun MeuBolsoRoot(
                         .background(MbColors.HeroGradient),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        Icons.Rounded.Fingerprint,
-                        contentDescription = null,
-                        tint = MbColors.AccentBright,
-                        modifier = Modifier.size(42.dp),
-                    )
+                    Icon(Icons.Rounded.Fingerprint, contentDescription = null, tint = MbColors.AccentBright, modifier = Modifier.size(42.dp))
                 }
                 Text("Meu Bolso bloqueado", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
-                Text(
-                    "Confirme sua biometria ou PIN para acessar seus dados financeiros.",
-                    fontSize = 13.sp,
-                    color = MbColors.FgMuted,
-                )
+                Text("Confirme sua biometria ou PIN para acessar seus dados financeiros.", fontSize = 13.sp, color = MbColors.FgMuted)
                 Button(
                     onClick = {
                         BiometricLockManager.authenticate(
@@ -290,10 +295,7 @@ private fun MeuBolsoRoot(
                         )
                     },
                     shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MbColors.Accent,
-                        contentColor = MbColors.AccentFg,
-                    ),
+                    colors = ButtonDefaults.buttonColors(containerColor = MbColors.Accent, contentColor = MbColors.AccentFg),
                     modifier = Modifier.bounceClick(0.95f),
                 ) {
                     Text("Desbloquear agora", fontWeight = FontWeight.SemiBold)
@@ -305,7 +307,7 @@ private fun MeuBolsoRoot(
 
     var currentTab by remember { mutableStateOf(MainTab.HOME) }
     var accountsSubTab by remember { mutableStateOf("accounts") }
-    var showSettings by remember { mutableStateOf(false) }
+    var overlayPage by remember { mutableStateOf(OverlayPage.NONE) }
 
     var showQuickEntry by remember { mutableStateOf(false) }
     var showTxForm by remember { mutableStateOf(false) }
@@ -315,19 +317,18 @@ private fun MeuBolsoRoot(
 
     val snackbarHostState = remember { SnackbarHostState() }
 
-    // Animação contínua de rotação do ícone de Sync quando sincronizando
+    BackHandler(enabled = overlayPage != OverlayPage.NONE) {
+        overlayPage = OverlayPage.NONE
+    }
+
     val syncInfinite = rememberInfiniteTransition(label = "syncSpin")
     val syncSpinAngle by syncInfinite.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
+        animationSpec = infiniteRepeatable(animation = tween(900, easing = LinearEasing), repeatMode = RepeatMode.Restart),
         label = "syncAngle",
     )
 
-    // Rotação suave do ícone "+" no FAB quando o formulário está aberto
     val fabRotation by animateFloatAsState(
         targetValue = if (showTxForm) 45f else 0f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
@@ -344,7 +345,7 @@ private fun MeuBolsoRoot(
 
     LaunchedEffect(newTxTrigger) {
         if (newTxTrigger > 0) {
-            showSettings = false
+            overlayPage = OverlayPage.NONE
             currentTab = MainTab.TRANSACTIONS
             editingTx = null
             quickPresetForForm = null
@@ -381,13 +382,13 @@ private fun MeuBolsoRoot(
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (showSettings) {
-                            IconButton(onClick = { showSettings = false }) {
+                        if (overlayPage != OverlayPage.NONE) {
+                            IconButton(onClick = { overlayPage = OverlayPage.NONE }) {
                                 Icon(Icons.Rounded.ArrowBack, contentDescription = "Voltar", tint = MbColors.Fg)
                             }
                             Spacer(Modifier.width(4.dp))
                             Text(
-                                text = "Configurações",
+                                text = overlayPage.title,
                                 fontSize = 19.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MbColors.Fg,
@@ -397,9 +398,7 @@ private fun MeuBolsoRoot(
                             Column(modifier = Modifier.weight(1f)) {
                                 AnimatedContent(
                                     targetState = currentTab.label,
-                                    transitionSpec = {
-                                        fadeIn(tween(180)) togetherWith fadeOut(tween(120))
-                                    },
+                                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
                                     label = "topBarTitle",
                                 ) { title ->
                                     Text(
@@ -423,12 +422,7 @@ private fun MeuBolsoRoot(
                                         },
                                         label = "syncDot",
                                     )
-                                    Box(
-                                        modifier = Modifier
-                                            .size(7.dp)
-                                            .clip(CircleShape)
-                                            .background(dotColor),
-                                    )
+                                    Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(dotColor))
                                     Text(
                                         text = buildString {
                                             append(activePlan?.name ?: "Meu Bolso")
@@ -442,6 +436,9 @@ private fun MeuBolsoRoot(
                                 }
                             }
 
+                            IconButton(onClick = { overlayPage = OverlayPage.AI }) {
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = "Assistente IA", tint = MbColors.Purple)
+                            }
                             IconButton(
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -465,14 +462,14 @@ private fun MeuBolsoRoot(
                                     modifier = Modifier.rotate(if (syncStatus is SyncStatus.Syncing) syncSpinAngle else 0f),
                                 )
                             }
-                            IconButton(onClick = { showSettings = true }) {
+                            IconButton(onClick = { overlayPage = OverlayPage.SETTINGS }) {
                                 Icon(Icons.Rounded.Settings, contentDescription = "Configurações", tint = MbColors.FgMuted)
                             }
                         }
                     }
 
-                    // Banner animado de atualização nativa in-app (aparece apenas quando houver nova versão)
-                    val showBanner = !showSettings && (
+                    // Banner animado de atualização nativa in-app
+                    val showBanner = overlayPage == OverlayPage.NONE && (
                         updateState is AppUpdateState.Available ||
                             updateState is AppUpdateState.Downloading ||
                             updateState is AppUpdateState.ReadyToInstall
@@ -483,19 +480,14 @@ private fun MeuBolsoRoot(
                         exit = shrinkVertically(tween(200)) + fadeOut(tween(160)),
                     ) {
                         Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                             shape = RoundedCornerShape(16.dp),
                             color = MbColors.ActiveSurface,
                             border = BorderStroke(0.75.dp, MbColors.Accent.copy(alpha = 0.55f)),
                         ) {
                             when (val st = updateState) {
                                 is AppUpdateState.Available -> {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
+                                    Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Icon(Icons.Rounded.Download, contentDescription = null, tint = MbColors.AccentBright, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(8.dp))
                                         Column(modifier = Modifier.weight(1f)) {
@@ -518,29 +510,15 @@ private fun MeuBolsoRoot(
 
                                 is AppUpdateState.Downloading -> {
                                     Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                                        Text(
-                                            "Baixando v${st.release.versionName}... ${(st.progress * 100).toInt()}%",
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = MbColors.AccentBright,
-                                        )
+                                        Text("Baixando v${st.release.versionName}... ${(st.progress * 100).toInt()}%", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MbColors.AccentBright)
                                         Spacer(Modifier.height(6.dp))
                                         AnimatedProgressBar(progress = st.progress, color = MbColors.AccentBright, height = 6.dp)
                                     }
                                 }
 
                                 is AppUpdateState.ReadyToInstall -> {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            "v${st.release.versionName} pronta!",
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MbColors.Success,
-                                            modifier = Modifier.weight(1f),
-                                        )
+                                    Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text("v${st.release.versionName} pronta!", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Success, modifier = Modifier.weight(1f))
                                         Button(
                                             onClick = { viewModel.triggerInstallReadyApk() },
                                             shape = RoundedCornerShape(50),
@@ -561,7 +539,7 @@ private fun MeuBolsoRoot(
         },
         floatingActionButton = {
             AnimatedVisibility(
-                visible = !showSettings,
+                visible = overlayPage == OverlayPage.NONE,
                 enter = fadeIn(tween(180)),
                 exit = fadeOut(tween(120)),
             ) {
@@ -582,13 +560,7 @@ private fun MeuBolsoRoot(
                         .padding(bottom = 82.dp)
                         .bounceClick(0.92f),
                 ) {
-                    Icon(
-                        Icons.Rounded.Add,
-                        contentDescription = "Novo lançamento",
-                        modifier = Modifier
-                            .size(26.dp)
-                            .rotate(fabRotation),
-                    )
+                    Icon(Icons.Rounded.Add, contentDescription = "Novo lançamento", modifier = Modifier.size(26.dp).rotate(fabRotation))
                 }
             }
         },
@@ -598,11 +570,10 @@ private fun MeuBolsoRoot(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            // Transição lateral nativa entre tela principal e Configurações
             AnimatedContent(
-                targetState = showSettings,
+                targetState = overlayPage,
                 transitionSpec = {
-                    if (targetState) {
+                    if (targetState != OverlayPage.NONE) {
                         (slideInHorizontally(tween(240)) { it / 2 } + fadeIn(tween(200))) togetherWith
                             (slideOutHorizontally(tween(200)) { -it / 4 } + fadeOut(tween(160)))
                     } else {
@@ -610,34 +581,60 @@ private fun MeuBolsoRoot(
                             (slideOutHorizontally(tween(200)) { it / 2 } + fadeOut(tween(160)))
                     }
                 },
-                label = "settingsTransition",
-            ) { inSettings ->
-                if (inSettings) {
-                    SettingsScreen(
+                label = "overlayTransition",
+            ) { page ->
+                when (page) {
+                    OverlayPage.SETTINGS -> SettingsScreen(
                         email = session?.email.orEmpty(),
                         plans = plans,
                         activePlan = activePlan,
+                        holidays = dashboard.snapshot.holidays,
                         syncStatus = syncStatus,
                         pendingSyncCount = pendingSyncCount,
                         lastSyncAtMs = lastSyncAtMs,
                         hideValues = hideValues,
                         biometricEnabled = biometricEnabled,
+                        remindersEnabled = remindersEnabled,
                         updateState = updateState,
                         onSelectPlan = { viewModel.selectPlan(it) },
+                        onSavePlan = { id, name, desc, bal -> viewModel.savePlan(id, name, desc, bal) },
+                        onArchivePlan = { viewModel.archivePlan(it) },
+                        onSaveHoliday = { name, date, annual -> viewModel.saveHoliday(name, date, annual) },
+                        onDeleteHoliday = { viewModel.deleteHoliday(it) },
+                        onExportCsv = {
+                            val share = viewModel.buildExportCsvShareIntent()
+                            if (share != null) {
+                                activity.startActivity(Intent.createChooser(share, "Exportar lançamentos CSV"))
+                            } else {
+                                viewModel.showToast("Não foi possível exportar o arquivo.")
+                            }
+                        },
+                        onImportFileContent = { viewModel.importFileContent(it) },
                         onSyncNow = { viewModel.syncNow() },
                         onToggleHideValues = { viewModel.toggleHideValues() },
                         onSetBiometricEnabled = { viewModel.setBiometricEnabled(it) },
+                        onSetRemindersEnabled = { viewModel.setRemindersEnabled(it) },
                         onCheckUpdate = { viewModel.checkForAppUpdate() },
                         onDownloadUpdate = { viewModel.downloadAndInstallUpdate(it) },
                         onInstallReadyUpdate = { viewModel.triggerInstallReadyApk() },
                         onSignOut = {
-                            showSettings = false
+                            overlayPage = OverlayPage.NONE
                             viewModel.signOut()
                         },
                     )
-                } else {
-                    // Transição direcional inteligente entre as 5 abas (segue a ordem da barra inferior!)
-                    AnimatedContent(
+
+                    OverlayPage.REPORTS -> ReportsScreen(
+                        dashboard = dashboard,
+                        hideValues = hideValues,
+                    )
+
+                    OverlayPage.AI -> AiAssistantScreen(
+                        messages = aiMessages,
+                        loading = aiLoading,
+                        onSendMessage = { viewModel.sendAiMessage(it) },
+                    )
+
+                    OverlayPage.NONE -> AnimatedContent(
                         targetState = currentTab,
                         transitionSpec = {
                             val forward = targetState.ordinal >= initialState.ordinal
@@ -666,6 +663,8 @@ private fun MeuBolsoRoot(
                                 },
                                 onOpenTransactions = { currentTab = MainTab.TRANSACTIONS },
                                 onOpenQuickEntry = { showQuickEntry = true },
+                                onOpenReports = { overlayPage = OverlayPage.REPORTS },
+                                onOpenAi = { overlayPage = OverlayPage.AI },
                                 onToggleBillPaid = { viewModel.toggleTransactionStatus(it) },
                                 onApproveBankDraft = { viewModel.approveBankDraft(it) },
                                 onDismissBankDraft = { viewModel.dismissBankDraft(it) },
@@ -677,10 +676,17 @@ private fun MeuBolsoRoot(
                                 onSavePayEvent = { label, type, dateIso, cents ->
                                     viewModel.savePayEvent(label, type, dateIso, cents)
                                 },
+                                onConfirmPayEventReceived = { viewModel.confirmPayEventReceived(it) },
+                                onDeletePayEvent = { viewModel.deletePayEvent(it) },
+                                onSavePaySchedule = { id, name, freq, rule, d1, d2, net, gross, clt, q1, q2, l1, l2, lend ->
+                                    viewModel.savePaySchedule(id, name, freq, rule, d1, d2, net, gross, clt, q1, q2, l1, l2, lend)
+                                },
+                                onDeletePaySchedule = { viewModel.deletePaySchedule(it) },
                             )
 
                             MainTab.TRANSACTIONS -> TransactionsScreen(
                                 dashboard = dashboard,
+                                trashTransactions = trashTransactions,
                                 hideValues = hideValues,
                                 onOpenQuickEntry = { showQuickEntry = true },
                                 onOpenNewForDate = { iso ->
@@ -696,35 +702,42 @@ private fun MeuBolsoRoot(
                                     showTxForm = true
                                 },
                                 onToggleStatus = { viewModel.toggleTransactionStatus(it) },
+                                onRestoreTransaction = { viewModel.restoreTransaction(it) },
+                                onHardDeleteTransaction = { viewModel.hardDeleteTransaction(it) },
                             )
 
                             MainTab.ACCOUNTS -> AccountsCardsScreen(
                                 dashboard = dashboard,
                                 hideValues = hideValues,
                                 initialSubTab = accountsSubTab,
-                                onSaveAccount = { name, cents, dateIso ->
-                                    viewModel.saveAccount(
-                                        name = name,
-                                        initialBalanceCents = cents,
-                                        balanceDate = dateIso,
-                                        color = "#3FB6A0",
-                                    )
+                                onSaveAccount = { id, name, cents, dateIso, color ->
+                                    viewModel.saveAccount(id, name, cents, dateIso, color)
                                 },
-                                onSaveCard = { name, limitCents, closingDay, dueDay ->
-                                    viewModel.saveCreditCard(
-                                        name = name,
-                                        limitCents = limitCents,
-                                        closingDay = closingDay,
-                                        dueDay = dueDay,
-                                        color = "#8B5CF6",
-                                    )
+                                onDeleteAccount = { viewModel.deleteAccount(it) },
+                                onAdjustAccountBalance = { acc, cur, target ->
+                                    viewModel.adjustAccountBalance(acc, cur, target)
                                 },
+                                onTransferBetweenAccounts = { from, to, cents, dateIso ->
+                                    viewModel.transferBetweenAccounts(from, to, cents, dateIso)
+                                },
+                                onLinkOldTransactions = { viewModel.linkOldTransactionsToAccount(it) },
+                                onSaveCard = { id, name, limit, personalLimit, closing, due, color ->
+                                    viewModel.saveCreditCard(id, name, limit, personalLimit, closing, due, color)
+                                },
+                                onDeleteCard = { viewModel.deleteCreditCard(it) },
                                 onPayStatement = { card, stmtYm, paidCents, accId ->
                                     viewModel.payCardStatement(card, stmtYm, paidCents, accId)
                                 },
                                 onSaveCardCredit = { card, stmtYm, desc, cents ->
                                     viewModel.saveCardCredit(card, stmtYm, desc, cents)
                                 },
+                                onSaveManualStatement = { card, stmtYm, cents ->
+                                    viewModel.saveManualCardStatement(card, stmtYm, cents)
+                                },
+                                onSaveCategory = { id, name, kind, color, limit ->
+                                    viewModel.saveCategory(id, name, kind, color, limit)
+                                },
+                                onDeleteCategory = { viewModel.deleteCategory(it) },
                             )
 
                             MainTab.FORECAST -> ForecastScreen(
@@ -738,7 +751,7 @@ private fun MeuBolsoRoot(
 
             // Bottom Navigation flutuante com pílula deslizante em mola (120fps)
             AnimatedVisibility(
-                visible = !showSettings,
+                visible = overlayPage == OverlayPage.NONE,
                 enter = fadeIn(tween(200)),
                 exit = fadeOut(tween(150)),
                 modifier = Modifier
@@ -764,14 +777,10 @@ private fun MeuBolsoRoot(
                         val slotWidth = maxWidth / tabs.size
                         val pillOffset by animateDpAsState(
                             targetValue = slotWidth * currentTab.ordinal,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMedium,
-                            ),
+                            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
                             label = "navPillOffset",
                         )
 
-                        // Pílula deslizante do item ativo
                         Box(
                             modifier = Modifier
                                 .offset(x = pillOffset)
@@ -781,18 +790,12 @@ private fun MeuBolsoRoot(
                                 .background(MbColors.ActiveSurface),
                         )
 
-                        Row(
-                            modifier = Modifier.fillMaxSize(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+                        Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                             tabs.forEach { tab ->
                                 val selected = currentTab == tab
                                 val iconScale by animateFloatAsState(
                                     targetValue = if (selected) 1.1f else 1f,
-                                    animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                                        stiffness = Spring.StiffnessMedium,
-                                    ),
+                                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
                                     label = "tabScale",
                                 )
                                 val contentColor by animateColorAsState(
@@ -822,12 +825,10 @@ private fun MeuBolsoRoot(
                                         imageVector = tab.icon,
                                         contentDescription = tab.label,
                                         tint = contentColor,
-                                        modifier = Modifier
-                                            .size(20.dp)
-                                            .graphicsLayer {
-                                                scaleX = iconScale
-                                                scaleY = iconScale
-                                            },
+                                        modifier = Modifier.size(20.dp).graphicsLayer {
+                                            scaleX = iconScale
+                                            scaleY = iconScale
+                                        },
                                     )
                                     Spacer(Modifier.height(2.dp))
                                     Text(
@@ -846,7 +847,7 @@ private fun MeuBolsoRoot(
         }
     }
 
-    // Modal de lançamento rápido offline (frase natural)
+    // Modal de lançamento rápido offline (frase natural + leitura de comprovante por foto!)
     if (showQuickEntry) {
         val snap = dashboard.snapshot
         QuickEntryBottomSheet(
@@ -883,10 +884,19 @@ private fun MeuBolsoRoot(
                 )
                 showQuickEntry = false
             },
+            onPickReceiptPhoto = { dataUrl ->
+                viewModel.parseReceiptPhoto(dataUrl) { parsed ->
+                    showQuickEntry = false
+                    editingTx = null
+                    quickPresetForForm = parsed
+                    presetTxDate = parsed.date
+                    showTxForm = true
+                }
+            },
         )
     }
 
-    // Modal completo de criação/edição de lançamento
+    // Modal completo de criação/edição de lançamento (À vista, Parcelado Nx ou Assinatura)
     if (showTxForm) {
         val snap = dashboard.snapshot
         TransactionFormBottomSheet(

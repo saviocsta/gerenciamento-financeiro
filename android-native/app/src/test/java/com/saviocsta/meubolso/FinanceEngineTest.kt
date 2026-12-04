@@ -7,6 +7,7 @@ import com.saviocsta.meubolso.data.local.PayEventEntity
 import com.saviocsta.meubolso.data.local.TransactionEntity
 import com.saviocsta.meubolso.domain.finance.AccountAndCycleEngine
 import com.saviocsta.meubolso.domain.finance.BankNotificationParser
+import com.saviocsta.meubolso.domain.finance.CltAndExtrasEngine
 import com.saviocsta.meubolso.domain.finance.CreditCardEngine
 import com.saviocsta.meubolso.domain.finance.QuickEntryParser
 import org.junit.Assert.assertEquals
@@ -184,5 +185,37 @@ class FinanceEngineTest {
         assertEquals(4290L, notif.amountCents)
         assertEquals("credit", notif.paymentMethod)
         assertEquals("expense", notif.type)
+    }
+
+    @Test
+    fun cltCalculatorBestCardAndOfxImportWorkCorrectly() {
+        val clt = CltAndExtrasEngine.calculateCltNet(
+            grossCents = 400_000L, // R$ 4.000,00
+            dependents = 0,
+            otherDiscountsCents = 10_000L,
+            isBiweekly = true,
+            q1Percentage = 40,
+        )
+        assertTrue(clt.inssCents > 0L)
+        assertTrue(clt.netMonthlyCents in 300_000L..390_000L)
+        assertEquals(clt.netMonthlyCents, clt.q1NetCents + clt.q2NetCents)
+
+        val otherCard = nubankCard.copy(id = "card-2", name = "PicPay", closingDay = 10, dueDay = 17)
+        val best = CltAndExtrasEngine.computeBestCardToday(listOf(nubankCard, otherCard), "2026-12-11")
+        assertNotNull(best)
+        assertEquals("PicPay", best!!.card.name)
+
+        val ofx = """
+            <OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKTRANLIST>
+            <STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261202<TRNAMT>-87.50<MEMO>Supermercado Extra</STMTTRN>
+            <STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20261203<TRNAMT>250.00<MEMO>Pix Recebido</STMTTRN>
+            </BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>
+        """.trimIndent()
+        val imported = CltAndExtrasEngine.parseImportedFileContent(ofx, "2026-12-03")
+        assertEquals(2, imported.size)
+        assertEquals(8750L, imported[0].amountCents)
+        assertEquals("expense", imported[0].type)
+        assertEquals(25000L, imported[1].amountCents)
+        assertEquals("income", imported[1].type)
     }
 }
