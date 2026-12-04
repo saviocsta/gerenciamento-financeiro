@@ -16,12 +16,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Alarm
@@ -35,6 +39,7 @@ import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -79,6 +84,7 @@ import com.saviocsta.meubolso.nativefeatures.BiometricLockManager
 import com.saviocsta.meubolso.nativefeatures.RemoteAndroidVersion
 import com.saviocsta.meubolso.ui.components.AnimatedProgressBar
 import com.saviocsta.meubolso.ui.components.MbCard
+import com.saviocsta.meubolso.ui.components.MbDateField
 import com.saviocsta.meubolso.ui.components.MbSegmentedControl
 import com.saviocsta.meubolso.ui.components.StatusPill
 import com.saviocsta.meubolso.ui.components.bounceClick
@@ -117,6 +123,7 @@ fun SettingsScreen(
     onCheckUpdate: () -> Unit,
     onDownloadUpdate: (RemoteAndroidVersion) -> Unit,
     onInstallReadyUpdate: () -> Unit,
+    onReopenOnboarding: () -> Unit = {},
     onSignOut: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -548,7 +555,18 @@ fun SettingsScreen(
                     fontSize = 11.sp,
                     color = MbColors.FgMuted,
                 )
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(
+                    onClick = onReopenOnboarding,
+                    modifier = Modifier.fillMaxWidth().height(42.dp).bounceClick(0.97f),
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(0.6.dp, MbColors.Border),
+                ) {
+                    Icon(Icons.Rounded.HelpOutline, contentDescription = null, tint = MbColors.AccentBright, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Rever guia de introdução", color = MbColors.Fg, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                }
+                Spacer(Modifier.height(10.dp))
                 OutlinedButton(
                     onClick = onSignOut,
                     modifier = Modifier.fillMaxWidth().height(44.dp).bounceClick(0.97f),
@@ -594,27 +612,48 @@ fun SettingsScreen(
 
     // Modal Novo Feriado
     if (showNewHolidayModal) {
+        val todayIso = remember { MoneyAndDates.todayIso() }
         var name by remember { mutableStateOf("") }
-        var dateStr by remember { mutableStateOf(MoneyAndDates.todayIso()) }
+        var dateBr by remember { mutableStateOf(MoneyAndDates.formatIsoBr(todayIso)) }
+        var dateError by remember { mutableStateOf<String?>(null) }
         var annual by remember { mutableStateOf(true) }
         ModalBottomSheet(onDismissRequest = { showNewHolidayModal = false }, containerColor = MbColors.Background, contentColor = MbColors.Fg) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Text("Novo feriado local", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nome do feriado") }, placeholder = { Text("Ex.: Aniversário da cidade") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = mbTextFieldColors())
-                OutlinedTextField(value = dateStr, onValueChange = { dateStr = it }, label = { Text("Data (AAAA-MM-DD)") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = mbTextFieldColors())
+                MbDateField(
+                    valueBr = dateBr,
+                    onValueBrChange = {
+                        dateBr = it
+                        dateError = null
+                    },
+                    todayIso = todayIso,
+                    label = "Data do feriado",
+                    errorText = dateError,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Repete todos os anos", fontSize = 14.sp, color = MbColors.Fg)
                     Switch(checked = annual, onCheckedChange = { annual = it }, colors = SwitchDefaults.colors(checkedThumbColor = MbColors.AccentFg, checkedTrackColor = MbColors.Accent))
                 }
                 Button(
                     onClick = {
-                        val validDate = if (Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(dateStr.trim())) dateStr.trim() else MoneyAndDates.todayIso()
-                        if (name.isNotBlank()) {
+                        val validDate = MoneyAndDates.parseBrDateToIso(dateBr)
+                        dateError = if (validDate == null) "Use dd/mm/aaaa." else null
+                        if (name.isNotBlank() && validDate != null) {
                             onSaveHoliday(name.trim(), validDate, annual)
                             showNewHolidayModal = false
                         }
                     },
-                    enabled = name.isNotBlank(),
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(containerColor = MbColors.Accent, contentColor = MbColors.AccentFg),

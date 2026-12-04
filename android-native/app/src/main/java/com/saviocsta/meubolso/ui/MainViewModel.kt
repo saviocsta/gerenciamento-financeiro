@@ -91,6 +91,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val hideValues: StateFlow<Boolean> = sessionManager.hideValues
     val biometricEnabled: StateFlow<Boolean> = sessionManager.biometricEnabled
     val isLightTheme: StateFlow<Boolean> = sessionManager.isLightTheme
+    val showOnboarding: StateFlow<Boolean> = combine(session, sessionManager.onboardingSeenUsers) { sess, seen ->
+        sess != null && sess.userId !in seen
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
     val syncStatus: StateFlow<SyncStatus> = syncEngine.status
     val lastSyncAtMs: StateFlow<Long> = sessionManager.lastSyncAtMs
 
@@ -366,6 +369,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setLightTheme(enabled: Boolean) {
         sessionManager.setLightTheme(enabled)
+    }
+
+    fun completeOnboarding() {
+        val uid = session.value?.userId ?: return
+        sessionManager.markOnboardingSeen(uid)
+    }
+
+    fun reopenOnboarding() {
+        val uid = session.value?.userId ?: return
+        sessionManager.resetOnboarding(uid)
     }
 
     fun saveGoal(
@@ -825,7 +838,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val planId = ensureActivePlanId()
             if (planId == null) {
                 _aiLoading.value = false
-                _aiMessages.value = _aiMessages.value + AiChatMessage("a_${System.currentTimeMillis()}", false, buildOfflineAiAnswer(clean), true)
+                _aiMessages.value = _aiMessages.value + AiChatMessage(
+                    id = "a_${System.currentTimeMillis()}",
+                    isUser = false,
+                    text = AI_OFFLINE_UNAVAILABLE_MESSAGE,
+                    isOfflineFallback = true,
+                )
                 return@launch
             }
             val payload = buildJsonObject {
@@ -842,62 +860,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         ?: root["reply"]?.jsonPrimitive?.content
                         ?: root["message"]?.jsonPrimitive?.content
                 }.getOrNull()
-                val finalText = reply?.takeIf { it.isNotBlank() } ?: buildOfflineAiAnswer(clean)
-                _aiMessages.value = _aiMessages.value + AiChatMessage("a_${System.currentTimeMillis()}", false, finalText)
+                if (!reply.isNullOrBlank()) {
+                    _aiMessages.value = _aiMessages.value + AiChatMessage("a_${System.currentTimeMillis()}", false, reply)
+                } else {
+                    _aiMessages.value = _aiMessages.value + AiChatMessage(
+                        id = "a_${System.currentTimeMillis()}",
+                        isUser = false,
+                        text = AI_OFFLINE_UNAVAILABLE_MESSAGE,
+                        isOfflineFallback = true,
+                    )
+                }
             }.onFailure {
-                val fallback = buildOfflineAiAnswer(clean)
                 _aiMessages.value = _aiMessages.value + AiChatMessage(
                     id = "a_${System.currentTimeMillis()}",
                     isUser = false,
-                    text = fallback,
+                    text = AI_OFFLINE_UNAVAILABLE_MESSAGE,
                     isOfflineFallback = true,
                 )
             }
         }
     }
 
-    private fun buildOfflineAiAnswer(question: String): String {
-        val d = dashboard.value
-        val c = d.cycleSummary
-        val bal = d.balanceBase
-        val q = MoneyAndDates.stripAccents(question)
-        val today = d.todayIso
-        val curMonth = today.take(7)
-
-        return buildString {
-            appendLine("(Análise local offline)")
-            if (q.contains("fatura") || q.contains("cartao")) {
-                if (d.statementBills.isEmpty()) {
-                    append("Nenhuma fatura pendente encontrada no momento.")
-                } else {
-                    appendLine("Suas faturas pendentes:")
-                    d.statementBills.filter { it.pendingCents > 0L }.take(5).forEach { b ->
-                        appendLine("• ${b.description}: ${MoneyAndDates.formatBrl(b.pendingCents)} (vence ${MoneyAndDates.formatIsoBr(b.dueDateIso)})")
-                    }
-                }
-            } else if (q.contains("categoria") || q.contains("gastando mais") || q.contains("onde")) {
-                val rep = CltAndExtrasEngine.computeCategoryReport(curMonth, d.snapshot.categories, d.snapshot.transactions, 0L)
-                if (rep.slices.isEmpty()) {
-                    append("Ainda não há despesas lançadas em ${MoneyAndDates.formatYearMonthPt(curMonth)}.")
-                } else {
-                    appendLine("Maiores gastos em ${MoneyAndDates.formatYearMonthPt(curMonth)}:")
-                    rep.slices.take(5).forEach { s ->
-                        appendLine("• ${s.name}: ${MoneyAndDates.formatBrl(s.amountCents)} (${(s.sharePct * 100).toInt()}%)")
-                    }
-                }
-            } else if (c != null) {
-                appendLine("• Saldo atual: ${MoneyAndDates.formatBrl(bal?.inAccountsTodayCents ?: 0L)}")
-                appendLine("• Sobra no ciclo: ${MoneyAndDates.formatBrl(c.remainingCents)} (faltam ${c.remainingDays} dias até ${MoneyAndDates.formatIsoBr(c.nextPayDate)})")
-                val nextNeg = d.forecast6m.firstOrNull { it.closingBalanceCents < 0L }
-                if (nextNeg != null) {
-                    append("• Atenção: previsão negativa em ${MoneyAndDates.formatYearMonthPt(nextNeg.month)} (${MoneyAndDates.formatBrl(nextNeg.closingBalanceCents)}).")
-                } else {
-                    append("• Previsão dos próximos 6 meses está positiva.")
-                }
-            } else {
-                append("Selecione ou sincronize um planejamento para ver a análise.")
-            }
-        }.trim()
+    companion object {
+        const val AI_OFFLINE_UNAVAILABLE_MESSAGE =
+            "Assistente IA indisponível sem internet. Conecte-se para conversar com a IA; seus dados continuam disponíveis normalmente nas telas do app."
     }
 
     fun parseReceiptPhoto(

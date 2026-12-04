@@ -100,6 +100,8 @@ fun TransactionsScreen(
     dashboard: ComputedDashboardState,
     trashTransactions: List<TransactionEntity>,
     hideValues: Boolean,
+    externalSelectedMonth: String? = null,
+    onExternalSelectMonth: ((String) -> Unit)? = null,
     onOpenQuickEntry: () -> Unit,
     onOpenNewForDate: (String) -> Unit,
     onEditTransaction: (TransactionEntity) -> Unit,
@@ -110,7 +112,11 @@ fun TransactionsScreen(
     val snap = dashboard.snapshot
     val today = dashboard.todayIso
     val haptic = LocalHapticFeedback.current
-    var selectedMonth by remember { mutableStateOf(today.take(7)) }
+    var localSelectedMonth by remember { mutableStateOf(today.take(7)) }
+    val selectedMonth = externalSelectedMonth ?: localSelectedMonth
+    val setMonth: (String) -> Unit = { next ->
+        if (onExternalSelectMonth != null) onExternalSelectMonth(next) else localSelectedMonth = next
+    }
     var search by remember { mutableStateOf("") }
     var displayMode by remember { mutableStateOf("list") } // "list" | "calendar"
     var selectedCalendarDay by remember { mutableStateOf(today) }
@@ -248,7 +254,7 @@ fun TransactionsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        IconButton(onClick = { selectedMonth = MoneyAndDates.addYearMonths(selectedMonth, -1) }) {
+                        IconButton(onClick = { setMonth(MoneyAndDates.addYearMonths(selectedMonth, -1)) }) {
                             Icon(Icons.Rounded.ChevronLeft, contentDescription = "Mês anterior", tint = MbColors.FgMuted)
                         }
                         AnimatedMonthLabel(
@@ -256,7 +262,7 @@ fun TransactionsScreen(
                             text = MoneyAndDates.formatYearMonthPt(selectedMonth).uppercase(),
                             fontSize = 14.sp,
                         )
-                        IconButton(onClick = { selectedMonth = MoneyAndDates.addYearMonths(selectedMonth, 1) }) {
+                        IconButton(onClick = { setMonth(MoneyAndDates.addYearMonths(selectedMonth, 1)) }) {
                             Icon(Icons.Rounded.ChevronRight, contentDescription = "Próximo mês", tint = MbColors.FgMuted)
                         }
                     }

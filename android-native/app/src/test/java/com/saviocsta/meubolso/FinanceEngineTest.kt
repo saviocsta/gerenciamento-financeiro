@@ -280,4 +280,13 @@ class FinanceEngineTest {
         assertEquals(1, base.accountsOverview.summaries.size)
         assertEquals("Nubank", base.accountsOverview.summaries.first().account.name)
     }
+
+    @Test
+    fun compactDateConversionAndOfflineAiGuardWorkAsExpected() {
+        assertEquals("03/12/2026", MoneyAndDates.formatIsoBr("2026-12-03"))
+        assertEquals("2026-12-03", MoneyAndDates.parseBrDateToIso("03/12/2026"))
+        assertNull(MoneyAndDates.parseBrDateToIso("31/02/2026"))
+        assertEquals("2026-02-28", MoneyAndDates.clampDate(2026, 2, 31))
+        assertTrue(com.saviocsta.meubolso.ui.MainViewModel.AI_OFFLINE_UNAVAILABLE_MESSAGE.contains("sem internet", ignoreCase = true))
+    }
 }

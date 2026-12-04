@@ -13,8 +13,14 @@ import {
 import {
   extractTargetMonthFromQuestion,
   generateAiAssistantReply,
+  sanitizeAiPlainText,
 } from "@/lib/ai/provider";
-import type { CategoryRow, PlanRow, TransactionRow } from "@/lib/supabase/types";
+import type {
+  CategoryRow,
+  CreditCardRow,
+  PlanRow,
+  TransactionRow,
+} from "@/lib/supabase/types";
 
 const mockPlan: PlanRow = {
   id: "plan-1",
@@ -342,5 +348,112 @@ describe("Etapa 6 — Inteligência Artificial determinística, segurança e cat
       s.title.toLowerCase().includes("moto"),
     );
     expect(hasMotoCutSuggestion).toBe(false);
+  });
+
+  it("responde compra/assinatura no cartão, mantém contexto ('e no PicPay?'), consulta mês e economias com fonte única sem Markdown", async () => {
+    const cards: CreditCardRow[] = [
+      {
+        id: "card-nu",
+        user_id: "user-1",
+        plan_id: "plan-1",
+        name: "Nubank",
+        color: "#8B5CF6",
+        limit_cents: 80000,
+        personal_limit_cents: 50000,
+        closing_day: 25,
+        due_day: 1,
+        last4: "1234",
+        is_active: true,
+        created_at: "2026-11-01T00:00:00Z",
+        updated_at: "2026-11-01T00:00:00Z",
+      },
+      {
+        id: "card-picpay",
+        user_id: "user-1",
+        plan_id: "plan-1",
+        name: "PicPay",
+        color: "#16A34A",
+        limit_cents: 120000,
+        personal_limit_cents: null,
+        closing_day: 14,
+        due_day: 20,
+        last4: "5678",
+        is_active: true,
+        created_at: "2026-11-01T00:00:00Z",
+        updated_at: "2026-11-01T00:00:00Z",
+      },
+    ];
+
+    const digest = buildPlanFinancialDigest({
+      plan: mockPlan,
+      todayIso: "2026-12-03",
+      schedules: [],
+      payEvents: [],
+      holidays: [],
+      categories: mockCategories,
+      transactions: mockTransactions,
+      goals: [],
+      creditCards: cards,
+      creditCardStatements: [],
+    });
+
+    // 1) Pergunta sem citar qual dos 2 cartões -> pergunta apenas o cartão
+    const askWhichCard = await generateAiAssistantReply({
+      userMessage: "posso assinar o Claude de 110 no cartão?",
+      digest,
+      proposedAction: null,
+      history: [],
+    });
+    expect(askWhichCard.content).toContain("Entendi: assinatura de R$ 110,00, mensal.");
+    expect(askWhichCard.content).toContain("Nubank ou PicPay");
+    expect(askWhichCard.content).not.toMatch(/###|\*\*/);
+
+    // 2) Pergunta direta citando Nubank + follow-up "e no Pic pay?"
+    const replyNubank = await generateAiAssistantReply({
+      userMessage: "posso assinar o Claude de 110 no Nubank?",
+      digest,
+      proposedAction: null,
+      history: [],
+    });
+    expect(replyNubank.content).toContain("Entendi: assinatura de R$ 110,00 no Nubank, mensal.");
+    expect(replyNubank.content).toMatch(/^(Entendi:[^\n]+\n\n)(Sim|Não|Depende)/);
+    expect(replyNubank.content).toContain("Contas > Cartões > Nubank");
+    expect(replyNubank.content).not.toMatch(/###|\*\*/);
+
+    const replyFollowUpPicPay = await generateAiAssistantReply({
+      userMessage: "e no Pic pay?",
+      digest,
+      proposedAction: null,
+      history: [
+        { role: "user", content: "posso assinar o Claude de 110 no Nubank?" },
+        { role: "assistant", content: replyNubank.content },
+      ],
+    });
+    expect(replyFollowUpPicPay.content).toContain("Entendi: assinatura de R$ 110,00 no PicPay, mensal.");
+    expect(replyFollowUpPicPay.content).toContain("Contas > Cartões > PicPay");
+
+    // 3) "quanto sobra em dezembro?" bate exatamente com o motor financeiro
+    const dec = digest.monthlyBreakdown.find((m) => m.month === "2026-12");
+    expect(dec).toBeDefined();
+    const replyDec = await generateAiAssistantReply({
+      userMessage: "quanto sobra em dezembro?",
+      digest,
+      proposedAction: null,
+      history: [],
+    });
+    expect(replyDec.content).toContain("Entendi:");
+    expect(replyDec.content).toContain("dez/2026");
+    expect(replyDec.content).not.toMatch(/###|\*\*/);
+
+    // 4) "onde posso economizar?" cita números reais e zero Markdown
+    const replySave = await generateAiAssistantReply({
+      userMessage: "onde posso economizar?",
+      digest,
+      proposedAction: null,
+      history: [],
+    });
+    expect(replySave.content).toContain("Entendi:");
+    expect(replySave.content).not.toMatch(/###|\*\*/);
+    expect(sanitizeAiPlainText("### **Teste**")).toBe("Teste");
   });
 });

@@ -33,7 +33,7 @@ export interface AppVersionApiResponse {
   checkedAt: string;
 }
 
-export const CURRENT_APP_VERSION = "2.3.1";
+export const CURRENT_APP_VERSION = "2.4.0";
 
 export const ANDROID_RELEASE_TAG = "android-latest";
 export const ANDROID_REPO_SLUG = "saviocsta/gerenciamento-financeiro";
@@ -47,6 +47,17 @@ export const DISMISSED_ANDROID_BUILD_STORAGE_KEY =
 export const OPEN_WHATS_NEW_EVENT = "meubolso:open-whats-new";
 
 export const APP_CHANGELOG: readonly AppReleaseEntry[] = [
+  {
+    version: "2.4.0",
+    date: "2026-12-03",
+    title: "Navegação única no '+', calendário compacto, IA direta sem Markdown e guia para novos usuários",
+    highlights: [
+      "Nova navegação sem barra inferior: botão único '+' no canto inferior direito abrindo Gasto, Renda, Gasto no cartão, Meta e Mais (Previsão, Contas, Relatórios, Categorias, Assistente IA e Configurações), além do nome da tela tocável no topo e setas de mês sincronizadas.",
+      "Seletor compacto de data em dd/mm/aaaa com ícone de calendário, atalhos Hoje e Ontem sempre visíveis, digitação com validação inline e seletor dedicado de dia do mês (1 a 31) para faturas e assinaturas.",
+      "Assistente IA revisado: usa apenas os números reais do motor financeiro (sem inventar valores), responde 'posso comprar/assinar' com Sim/Não/Depende + 1 frase objetiva, mantém contexto entre turnos (ex.: 'e no PicPay?'), remove Markdown visível e avisa sem inventar resposta quando estiver offline.",
+      "Guia de introdução interativo para novos usuários explicando Saldo atual, cadastro da primeira conta bancária, menu '+', seletor de datas/cartões e Assistente IA, acessível novamente em Configurações.",
+    ],
+  },
   {
     version: "2.3.1",
     date: "2026-12-03",

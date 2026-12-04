@@ -446,6 +446,8 @@ fun TransactionFormBottomSheet(
     creditCards: List<CreditCardEntity>,
     accounts: List<AccountEntity>,
     hideValues: Boolean = false,
+    presetType: String? = null,
+    presetPaymentMethod: String? = null,
     onDismiss: () -> Unit,
     onDelete: ((String) -> Unit)? = null,
     onSave: (
@@ -470,7 +472,7 @@ fun TransactionFormBottomSheet(
     val scrollState = rememberScrollState()
     val coroutineScope = rememberCoroutineScope()
 
-    var type by remember { mutableStateOf(editing?.type ?: quickPreset?.type ?: "expense") }
+    var type by remember { mutableStateOf(editing?.type ?: quickPreset?.type ?: presetType ?: "expense") }
     var amountText by remember {
         mutableStateOf(
             when {
@@ -490,6 +492,7 @@ fun TransactionFormBottomSheet(
                 editing != null && !editing.creditCardId.isNullOrBlank() -> "credit"
                 editing != null -> if (editing.paymentMethod == "pix_credit") "credit" else editing.paymentMethod
                 quickPreset != null -> if (quickPreset.paymentMethod == "pix_credit") "credit" else quickPreset.paymentMethod
+                presetPaymentMethod != null -> presetPaymentMethod
                 else -> "pix"
             },
         )
@@ -498,7 +501,11 @@ fun TransactionFormBottomSheet(
         mutableStateOf(editing?.categoryId ?: quickPreset?.categoryId)
     }
     var selectedCardId by remember {
-        mutableStateOf(editing?.creditCardId ?: quickPreset?.creditCardId)
+        mutableStateOf(
+            editing?.creditCardId
+                ?: quickPreset?.creditCardId
+                ?: if (presetPaymentMethod == "credit") creditCards.firstOrNull { it.isActive }?.id else null,
+        )
     }
     var selectedAccountId by remember {
         mutableStateOf(editing?.accountId ?: quickPreset?.accountId)
@@ -724,20 +731,16 @@ fun TransactionFormBottomSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.Top,
                 ) {
-                    OutlinedTextField(
-                        value = dateBr,
-                        onValueChange = {
-                            dateBr = MoneyAndDates.formatBrDateInput(it)
+                    MbDateField(
+                        valueBr = dateBr,
+                        onValueBrChange = {
+                            dateBr = it
                             if (dateError != null) dateError = null
                         },
+                        todayIso = todayIso,
+                        label = "Data",
+                        errorText = dateError,
                         modifier = Modifier.weight(1f),
-                        label = { Text("Data") },
-                        placeholder = { Text("dd/mm/aaaa") },
-                        isError = dateError != null,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = mbTextFieldColors(),
                     )
 
                     if (usesCard) {
@@ -786,9 +789,6 @@ fun TransactionFormBottomSheet(
                             }
                         }
                     }
-                }
-                if (dateError != null) {
-                    Text(dateError!!, fontSize = 12.sp, color = MbColors.Danger)
                 }
 
                 // Modo: À vista / Parcelado / Assinatura (apenas Saída)
@@ -863,20 +863,15 @@ fun TransactionFormBottomSheet(
                                     color = MbColors.FgMuted,
                                 )
                                 Spacer(Modifier.height(8.dp))
-                                OutlinedTextField(
-                                    value = billingDayText,
-                                    onValueChange = {
-                                        billingDayText = it.filter { c -> c.isDigit() }.take(2)
+                                MbDayOfMonthField(
+                                    dayText = billingDayText,
+                                    onDayTextChange = {
+                                        billingDayText = it
                                         billingDayError = null
                                     },
+                                    label = "Dia da cobrança (1 a 31)",
+                                    errorText = billingDayError,
                                     modifier = Modifier.fillMaxWidth(),
-                                    label = { Text("Dia da cobrança (1 a 31)") },
-                                    isError = billingDayError != null,
-                                    supportingText = billingDayError?.let { err -> { Text(err, color = MbColors.Danger) } },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(14.dp),
-                                    colors = mbTextFieldColors(),
                                 )
                             }
                         }

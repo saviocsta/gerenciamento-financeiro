@@ -132,20 +132,22 @@ fun AiAssistantScreen(
                                     Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MbColors.AccentBright, modifier = Modifier.size(14.dp))
                                     Spacer(Modifier.width(5.dp))
                                     Text(
-                                        if (msg.isOfflineFallback) "Assistente (modo offline)" else "Assistente Meu Bolso",
+                                        if (msg.isOfflineFallback) "Assistente indisponível sem internet" else "Assistente Meu Bolso",
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = MbColors.AccentBright,
+                                        color = if (msg.isOfflineFallback) MbColors.Warning else MbColors.AccentBright,
                                     )
                                 }
                                 Spacer(Modifier.height(6.dp))
+                                FormattedAiMessageBody(rawText = msg.text)
+                            } else {
+                                Text(
+                                    text = msg.text,
+                                    fontSize = 14.sp,
+                                    lineHeight = 20.sp,
+                                    color = MbColors.Fg,
+                                )
                             }
-                            Text(
-                                text = msg.text,
-                                fontSize = 14.sp,
-                                lineHeight = 20.sp,
-                                color = MbColors.Fg,
-                            )
                         }
                     }
                 }
@@ -204,6 +206,75 @@ fun AiAssistantScreen(
                             modifier = Modifier.size(20.dp),
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FormattedAiMessageBody(rawText: String) {
+    val lines = remember(rawText) {
+        rawText
+            .replace("\r\n", "\n")
+            .replace("---DETALHES---", "")
+            .split("\n")
+            .map { line ->
+                line.trimEnd()
+                    .replace(Regex("^#{1,6}\\s+"), "")
+                    .replace("**", "")
+                    .replace("__", "")
+                    .replace("`", "")
+            }
+            .filter { it.isNotBlank() }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        lines.forEach { line ->
+            val trimmed = line.trim()
+            when {
+                trimmed.startsWith("Entendi:") -> {
+                    Text(
+                        text = trimmed,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MbColors.FgMuted,
+                    )
+                }
+                trimmed.startsWith("• ") || trimmed.startsWith("- ") -> {
+                    val itemText = trimmed.removePrefix("• ").removePrefix("- ").trim()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .padding(top = 7.dp)
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(MbColors.AccentBright),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = itemText,
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp,
+                            color = MbColors.Fg,
+                        )
+                    }
+                }
+                else -> {
+                    Text(
+                        text = trimmed,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        fontWeight = if (trimmed.startsWith("Sim") || trimmed.startsWith("Não") || trimmed.startsWith("Depende")) {
+                            FontWeight.SemiBold
+                        } else {
+                            FontWeight.Normal
+                        },
+                        color = MbColors.Fg,
+                    )
                 }
             }
         }

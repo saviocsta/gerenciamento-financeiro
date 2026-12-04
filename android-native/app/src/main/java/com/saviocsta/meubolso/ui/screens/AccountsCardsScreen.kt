@@ -58,6 +58,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -89,6 +90,8 @@ import com.saviocsta.meubolso.ui.components.AnimatedBrlText
 import com.saviocsta.meubolso.ui.components.AnimatedMonthLabel
 import com.saviocsta.meubolso.ui.components.AnimatedProgressBar
 import com.saviocsta.meubolso.ui.components.MbCard
+import com.saviocsta.meubolso.ui.components.MbDateField
+import com.saviocsta.meubolso.ui.components.MbDayOfMonthField
 import com.saviocsta.meubolso.ui.components.MbHeroCard
 import com.saviocsta.meubolso.ui.components.MbSegmentedControl
 import com.saviocsta.meubolso.ui.components.StatusPill
@@ -106,6 +109,10 @@ fun AccountsCardsScreen(
     dashboard: ComputedDashboardState,
     hideValues: Boolean,
     initialSubTab: String = "accounts", // "accounts" | "cards" | "categories"
+    externalSelectedMonth: String? = null,
+    onExternalSelectMonth: ((String) -> Unit)? = null,
+    addAccountTrigger: Int = 0,
+    addGoalTrigger: Int = 0,
     onSaveAccount: (existingId: String?, name: String, initialBalanceCents: Long, balanceDate: String, color: String) -> Unit,
     onDeleteAccount: (String) -> Unit,
     onAdjustAccountBalance: (account: AccountEntity, currentBalanceCents: Long, targetBalanceCents: Long) -> Unit,
@@ -128,7 +135,11 @@ fun AccountsCardsScreen(
     val currentMonth = today.take(7)
 
     var subTab by remember(initialSubTab) { mutableStateOf(initialSubTab) }
-    var cardMonth by remember { mutableStateOf(currentMonth) }
+    var localCardMonth by remember { mutableStateOf(currentMonth) }
+    val cardMonth = externalSelectedMonth ?: localCardMonth
+    val setCardMonth: (String) -> Unit = { next ->
+        if (onExternalSelectMonth != null) onExternalSelectMonth(next) else localCardMonth = next
+    }
     var pendingDetailAccountId by remember { mutableStateOf<String?>(null) }
     var editingAccount by remember { mutableStateOf<AccountEntity?>(null) }
     var showAccountModal by remember { mutableStateOf(false) }
@@ -145,6 +156,21 @@ fun AccountsCardsScreen(
     var editingGoal by remember { mutableStateOf<FinancialGoal?>(null) }
     var showGoalModal by remember { mutableStateOf(false) }
     var depositGoal by remember { mutableStateOf<FinancialGoal?>(null) }
+
+    LaunchedEffect(addAccountTrigger) {
+        if (addAccountTrigger > 0) {
+            subTab = "accounts"
+            editingAccount = null
+            showAccountModal = true
+        }
+    }
+    LaunchedEffect(addGoalTrigger) {
+        if (addGoalTrigger > 0) {
+            subTab = "accounts"
+            editingGoal = null
+            showGoalModal = true
+        }
+    }
 
     val overview = dashboard.balanceBase?.accountsOverview
     val activeAccounts = remember(snap.accounts) { snap.accounts.filter { it.isActive } }
@@ -572,7 +598,7 @@ fun AccountsCardsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                IconButton(onClick = { cardMonth = MoneyAndDates.addYearMonths(cardMonth, -1) }) {
+                                IconButton(onClick = { setCardMonth(MoneyAndDates.addYearMonths(cardMonth, -1)) }) {
                                     Icon(Icons.Rounded.ChevronLeft, contentDescription = "Fatura anterior", tint = MbColors.FgMuted)
                                 }
                                 AnimatedMonthLabel(
@@ -580,7 +606,7 @@ fun AccountsCardsScreen(
                                     text = "Fatura ${MoneyAndDates.formatYearMonthPt(cardMonth)}",
                                     fontSize = 14.sp,
                                 )
-                                IconButton(onClick = { cardMonth = MoneyAndDates.addYearMonths(cardMonth, 1) }) {
+                                IconButton(onClick = { setCardMonth(MoneyAndDates.addYearMonths(cardMonth, 1)) }) {
                                     Icon(Icons.Rounded.ChevronRight, contentDescription = "Próxima fatura", tint = MbColors.FgMuted)
                                 }
                             }
@@ -1065,21 +1091,16 @@ fun AccountsCardsScreen(
                     shape = RoundedCornerShape(14.dp),
                     colors = mbTextFieldColors(),
                 )
-                OutlinedTextField(
-                    value = dateBr,
-                    onValueChange = {
-                        dateBr = MoneyAndDates.formatBrDateInput(it)
+                MbDateField(
+                    valueBr = dateBr,
+                    onValueBrChange = {
+                        dateBr = it
                         if (dateError != null) dateError = null
                     },
-                    label = { Text("Válido a partir de (dd/mm/aaaa)") },
-                    placeholder = { Text("dd/mm/aaaa") },
-                    isError = dateError != null,
-                    supportingText = dateError?.let { err -> { Text(err, color = MbColors.Danger) } },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
+                    todayIso = today,
+                    label = "Válido a partir de",
+                    errorText = dateError,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = mbTextFieldColors(),
                 )
                 ColorPickerRow(selectedHex = colorHex, onSelect = { colorHex = it })
                 Button(
@@ -1185,8 +1206,18 @@ fun AccountsCardsScreen(
                 OutlinedTextField(value = limit, onValueChange = { limit = it }, label = { Text("Limite total (R$)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = mbTextFieldColors())
                 OutlinedTextField(value = personalLimit, onValueChange = { personalLimit = it }, label = { Text("Teto pessoal mensal (opcional, alerta 80%/100%)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = mbTextFieldColors())
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(value = closing, onValueChange = { closing = it.filter { c -> c.isDigit() }.take(2) }, label = { Text("Dia fechamento") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp), colors = mbTextFieldColors())
-                    OutlinedTextField(value = due, onValueChange = { due = it.filter { c -> c.isDigit() }.take(2) }, label = { Text("Dia vencimento") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp), colors = mbTextFieldColors())
+                    MbDayOfMonthField(
+                        dayText = closing,
+                        onDayTextChange = { closing = it },
+                        label = "Dia fechamento",
+                        modifier = Modifier.weight(1f),
+                    )
+                    MbDayOfMonthField(
+                        dayText = due,
+                        onDayTextChange = { due = it },
+                        label = "Dia vencimento",
+                        modifier = Modifier.weight(1f),
+                    )
                 }
                 ColorPickerRow(selectedHex = colorHex, onSelect = { colorHex = it })
                 Button(

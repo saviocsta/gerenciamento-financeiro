@@ -53,6 +53,25 @@ class SessionManager(context: Context) {
     private val _goals = MutableStateFlow(loadGoals())
     val goals: StateFlow<List<FinancialGoal>> = _goals.asStateFlow()
 
+    private val _onboardingSeenUsers = MutableStateFlow(
+        prefs.getStringSet(KEY_ONBOARDING_SEEN_USERS, emptySet())?.toSet() ?: emptySet(),
+    )
+    val onboardingSeenUsers: StateFlow<Set<String>> = _onboardingSeenUsers.asStateFlow()
+
+    fun hasSeenOnboarding(userId: String): Boolean = userId in _onboardingSeenUsers.value
+
+    fun markOnboardingSeen(userId: String) {
+        val next = _onboardingSeenUsers.value + userId
+        prefs.edit().putStringSet(KEY_ONBOARDING_SEEN_USERS, next).apply()
+        _onboardingSeenUsers.value = next
+    }
+
+    fun resetOnboarding(userId: String) {
+        val next = _onboardingSeenUsers.value - userId
+        prefs.edit().putStringSet(KEY_ONBOARDING_SEEN_USERS, next).apply()
+        _onboardingSeenUsers.value = next
+    }
+
     private fun loadGoals(): List<FinancialGoal> {
         val raw = prefs.getString(KEY_GOALS_JSON, null) ?: return emptyList()
         return runCatching {
@@ -148,5 +167,6 @@ class SessionManager(context: Context) {
         private const val KEY_LIGHT_THEME = "light_theme"
         private const val KEY_LAST_SYNC_MS = "last_sync_ms"
         private const val KEY_GOALS_JSON = "financial_goals_json"
+        private const val KEY_ONBOARDING_SEEN_USERS = "onboarding_seen_users"
     }
 }

@@ -10,7 +10,11 @@ import {
   resolvePlanBalanceBase,
 } from "@/lib/finance/accounts";
 import { computeCategoryBudgetStatus } from "@/lib/finance/categories";
-import { buildBudgetTransactionsWithCardStatements } from "@/lib/finance/credit-cards";
+import {
+  buildBudgetTransactionsWithCardStatements,
+  computeCardStatementSummary,
+  computeStatementMonth,
+} from "@/lib/finance/credit-cards";
 import {
   addYearMonths,
   calculateMonthlyForecast,
@@ -102,11 +106,26 @@ export interface DigestRecurringExpenseSummary {
   months: string[];
 }
 
+export interface DigestCreditCardSummary {
+  id: string;
+  name: string;
+  limitCents: Cents;
+  usedLimitCents: Cents;
+  availableLimitCents: Cents;
+  personalLimitCents: Cents | null;
+  closingDay: number;
+  dueDay: number;
+  nextStatementMonth: string;
+  nextStatementPendingCents: Cents;
+}
+
 export interface PlanFinancialDigest {
   planId: string;
   planName: string;
   referenceDate: string;
   currentMonth: string;
+  inAccountsTodayCents: Cents;
+  creditCards: DigestCreditCardSummary[];
   cycle: {
     cycleStartDate: string;
     cycleEndDate: string;
@@ -313,43 +332,78 @@ export function buildPlanFinancialDigest(params: {
     accountInputs,
   );
 
+  const cardInputs = (params.creditCards ?? []).map((c) => ({
+    id: c.id,
+    name: c.name,
+    color: c.color,
+    limitCents: c.limit_cents,
+    personalLimitCents: c.personal_limit_cents,
+    closingDay: c.closing_day,
+    dueDay: c.due_day,
+    last4: c.last4,
+    isActive: c.is_active,
+  }));
+  const cardTxInputs = effectiveTransactions.map((t) => ({
+    id: t.id,
+    creditCardId: t.credit_card_id,
+    statementMonth: t.statement_month,
+    type: t.type,
+    amountCents: t.amount_cents,
+    date: t.date,
+    status: t.status,
+    statementPaymentId: t.statement_payment_id,
+    notes: t.notes,
+    isCltPayrollLoan: t.is_clt_payroll_loan,
+    isNeutralTransferOrCardPayment: isNeutralForBudgetTotals(t),
+    installmentTotal: t.installment_total,
+  }));
+  const statementInputs = (params.creditCardStatements ?? []).map((s) => ({
+    id: s.id,
+    creditCardId: s.credit_card_id,
+    statementMonth: s.statement_month,
+    status: s.status,
+    paidAmountCents: s.paid_amount_cents,
+    paidAt: s.paid_at,
+    paidAccountId: s.paid_account_id,
+  }));
+
   const { budgetTransactions: txInputs } =
     buildBudgetTransactionsWithCardStatements({
-      cards: (params.creditCards ?? []).map((c) => ({
-        id: c.id,
-        name: c.name,
-        color: c.color,
-        limitCents: c.limit_cents,
-        personalLimitCents: c.personal_limit_cents,
-        closingDay: c.closing_day,
-        dueDay: c.due_day,
-        last4: c.last4,
-        isActive: c.is_active,
-      })),
-      transactions: effectiveTransactions.map((t) => ({
-        id: t.id,
-        creditCardId: t.credit_card_id,
-        statementMonth: t.statement_month,
-        type: t.type,
-        amountCents: t.amount_cents,
-        date: t.date,
-        status: t.status,
-        statementPaymentId: t.statement_payment_id,
-        notes: t.notes,
-        isCltPayrollLoan: t.is_clt_payroll_loan,
-        isNeutralTransferOrCardPayment: isNeutralForBudgetTotals(t),
-        installmentTotal: t.installment_total,
-      })),
-      statements: (params.creditCardStatements ?? []).map((s) => ({
-        id: s.id,
-        creditCardId: s.credit_card_id,
-        statementMonth: s.statement_month,
-        status: s.status,
-        paidAmountCents: s.paid_amount_cents,
-        paidAt: s.paid_at,
-        paidAccountId: s.paid_account_id,
-      })),
+      cards: cardInputs,
+      transactions: cardTxInputs,
+      statements: statementInputs,
       referenceDateIso: params.todayIso,
+    });
+
+  const creditCardsDigest: DigestCreditCardSummary[] = cardInputs
+    .filter((c) => c.isActive !== false)
+    .map((card) => {
+      const nextStmtYm = computeStatementMonth(
+        params.todayIso,
+        card.closingDay,
+        card.dueDay,
+      );
+      const summary = computeCardStatementSummary(
+        card,
+        nextStmtYm,
+        cardTxInputs,
+        {
+          referenceDateIso: params.todayIso,
+          statements: statementInputs,
+        },
+      );
+      return {
+        id: card.id,
+        name: card.name,
+        limitCents: card.limitCents,
+        usedLimitCents: summary.usedLimitCents,
+        availableLimitCents: summary.availableLimitCents,
+        personalLimitCents: summary.personalLimitCents,
+        closingDay: card.closingDay,
+        dueDay: card.dueDay,
+        nextStatementMonth: nextStmtYm,
+        nextStatementPendingCents: summary.statementPendingCents,
+      };
     });
 
   const holidayInputs = params.holidays.map((h) => ({
@@ -720,6 +774,8 @@ export function buildPlanFinancialDigest(params: {
     planName: params.plan.name,
     referenceDate: params.todayIso,
     currentMonth,
+    inAccountsTodayCents: balanceBase.inAccountsTodayCents,
+    creditCards: creditCardsDigest,
     cycle: {
       cycleStartDate: cycle.cycleStartDate,
       cycleEndDate: cycle.cycleEndDate,

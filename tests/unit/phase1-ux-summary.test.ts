@@ -282,7 +282,7 @@ describe("Fase 1 — Resumo do Mês, Posso Comprar, Sugestão Local, Ícones e I
     expect(reply.content).toContain("Meta concreta");
     expect(reply.content).toContain("---DETALHES---");
     const beforeDetails = reply.content.split("---DETALHES---")[0] ?? "";
-    const actionsSection = beforeDetails.split("**Onde economizar na prática:**")[1] ?? "";
+    const actionsSection = beforeDetails.split("Onde economizar na prática:")[1] ?? "";
     const actionBullets = actionsSection
       .split("\n")
       .filter((line) => line.trim().startsWith("•"));

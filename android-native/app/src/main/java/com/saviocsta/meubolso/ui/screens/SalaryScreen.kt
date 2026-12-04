@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -77,6 +79,7 @@ import com.saviocsta.meubolso.ui.ComputedDashboardState
 import com.saviocsta.meubolso.ui.components.AnimatedBrlText
 import com.saviocsta.meubolso.ui.components.AnimatedMonthLabel
 import com.saviocsta.meubolso.ui.components.MbCard
+import com.saviocsta.meubolso.ui.components.MbDateField
 import com.saviocsta.meubolso.ui.components.MbHeroCard
 import com.saviocsta.meubolso.ui.components.MbSegmentedControl
 import com.saviocsta.meubolso.ui.components.StatusPill
@@ -89,6 +92,8 @@ fun SalaryScreen(
     dashboard: ComputedDashboardState,
     hideValues: Boolean,
     addEventTrigger: Int = 0,
+    externalSelectedMonth: String? = null,
+    onExternalSelectMonth: ((String) -> Unit)? = null,
     onSavePayEvent: (label: String, eventType: String, dateIso: String, amountCents: Long) -> Unit,
     onConfirmPayEventReceived: (String) -> Unit,
     onDeletePayEvent: (String) -> Unit,
@@ -113,7 +118,11 @@ fun SalaryScreen(
     val snap = dashboard.snapshot
     val cycle = dashboard.cycleSummary
     val today = dashboard.todayIso
-    var selectedMonth by remember { mutableStateOf(today.take(7)) }
+    var localSelectedMonth by remember { mutableStateOf(today.take(7)) }
+    val selectedMonth = externalSelectedMonth ?: localSelectedMonth
+    val setMonth: (String) -> Unit = { next ->
+        if (onExternalSelectMonth != null) onExternalSelectMonth(next) else localSelectedMonth = next
+    }
     var showAddEventModal by remember { mutableStateOf(false) }
     var editingSchedule by remember { mutableStateOf<PayScheduleEntity?>(null) }
     var showScheduleModal by remember { mutableStateOf(false) }
@@ -222,7 +231,7 @@ fun SalaryScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = { selectedMonth = MoneyAndDates.addYearMonths(selectedMonth, -1) }) {
+                    IconButton(onClick = { setMonth(MoneyAndDates.addYearMonths(selectedMonth, -1)) }) {
                         Icon(Icons.Rounded.ChevronLeft, contentDescription = "Mês anterior", tint = MbColors.Fg)
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -237,7 +246,7 @@ fun SalaryScreen(
                             color = MbColors.Success,
                         )
                     }
-                    IconButton(onClick = { selectedMonth = MoneyAndDates.addYearMonths(selectedMonth, 1) }) {
+                    IconButton(onClick = { setMonth(MoneyAndDates.addYearMonths(selectedMonth, 1)) }) {
                         Icon(Icons.Rounded.ChevronRight, contentDescription = "Próximo mês", tint = MbColors.Fg)
                     }
                 }
@@ -536,7 +545,14 @@ fun SalaryScreen(
     if (showAddEventModal) {
         var label by remember { mutableStateOf("") }
         var amountText by remember { mutableStateOf("") }
-        var dateText by remember { mutableStateOf("$selectedMonth-15") }
+        var dateBr by remember {
+            mutableStateOf(
+                MoneyAndDates.formatIsoBr(
+                    if (selectedMonth == today.take(7)) today else "$selectedMonth-15",
+                ),
+            )
+        }
+        var dateError by remember { mutableStateOf<String?>(null) }
         var eventType by remember { mutableStateOf("extra") }
 
         val eventTypes = listOf(
@@ -548,7 +564,16 @@ fun SalaryScreen(
         )
 
         ModalBottomSheet(onDismissRequest = { showAddEventModal = false }, containerColor = MbColors.Background, contentColor = MbColors.Fg) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Novo evento de renda", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
                     IconButton(onClick = { showAddEventModal = false }) {
@@ -570,12 +595,23 @@ fun SalaryScreen(
                 }
                 OutlinedTextField(value = label, onValueChange = { label = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Descrição") }, placeholder = { Text("Ex.: 13º salário, Bônus, Freela") }, singleLine = true, shape = RoundedCornerShape(14.dp), colors = mbTextFieldColors())
                 OutlinedTextField(value = amountText, onValueChange = { amountText = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Valor líquido (R$)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, shape = RoundedCornerShape(14.dp), colors = mbTextFieldColors())
-                OutlinedTextField(value = dateText, onValueChange = { dateText = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Data de recebimento (AAAA-MM-DD)") }, singleLine = true, shape = RoundedCornerShape(14.dp), colors = mbTextFieldColors())
+                MbDateField(
+                    valueBr = dateBr,
+                    onValueBrChange = {
+                        dateBr = it
+                        dateError = null
+                    },
+                    todayIso = today,
+                    label = "Data de recebimento",
+                    errorText = dateError,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Button(
                     onClick = {
                         val cents = MoneyAndDates.parseBrlToCents(amountText)
-                        val validDate = if (Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(dateText.trim())) dateText.trim() else today
-                        if (label.isNotBlank() && cents > 0L) {
+                        val validDate = MoneyAndDates.parseBrDateToIso(dateBr)
+                        dateError = if (validDate == null) "Use dd/mm/aaaa." else null
+                        if (label.isNotBlank() && cents > 0L && validDate != null) {
                             onSavePayEvent(label.trim(), eventType, validDate, cents)
                             showAddEventModal = false
                         }

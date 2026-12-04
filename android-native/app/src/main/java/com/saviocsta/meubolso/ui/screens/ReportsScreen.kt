@@ -63,10 +63,16 @@ import com.saviocsta.meubolso.ui.components.StatusPill
 fun ReportsScreen(
     dashboard: ComputedDashboardState,
     hideValues: Boolean,
+    externalSelectedMonth: String? = null,
+    onExternalSelectMonth: ((String) -> Unit)? = null,
 ) {
     val snap = dashboard.snapshot
     val today = dashboard.todayIso
-    var selectedMonth by remember { mutableStateOf(today.take(7)) }
+    var localSelectedMonth by remember { mutableStateOf(today.take(7)) }
+    val selectedMonth = externalSelectedMonth ?: localSelectedMonth
+    val setMonth: (String) -> Unit = { next ->
+        if (onExternalSelectMonth != null) onExternalSelectMonth(next) else localSelectedMonth = next
+    }
 
     val autoIn = remember(selectedMonth, snap.paySchedules, snap.payEvents, snap.holidays, today) {
         AccountAndCycleEngine.buildEffectivePayEvents(
@@ -108,7 +114,7 @@ fun ReportsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    IconButton(onClick = { selectedMonth = MoneyAndDates.addYearMonths(selectedMonth, -1) }) {
+                    IconButton(onClick = { setMonth(MoneyAndDates.addYearMonths(selectedMonth, -1)) }) {
                         Icon(Icons.Rounded.ChevronLeft, contentDescription = "Mês anterior", tint = MbColors.FgMuted)
                     }
                     AnimatedMonthLabel(
@@ -116,7 +122,7 @@ fun ReportsScreen(
                         text = MoneyAndDates.formatMonthLabel(selectedMonth).replaceFirstChar { it.uppercase() },
                         fontSize = 15.sp,
                     )
-                    IconButton(onClick = { selectedMonth = MoneyAndDates.addYearMonths(selectedMonth, 1) }) {
+                    IconButton(onClick = { setMonth(MoneyAndDates.addYearMonths(selectedMonth, 1)) }) {
                         Icon(Icons.Rounded.ChevronRight, contentDescription = "Próximo mês", tint = MbColors.FgMuted)
                     }
                 }

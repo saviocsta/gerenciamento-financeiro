@@ -8,11 +8,17 @@
  */
 
 import { addYearMonths } from "@/lib/finance/forecast";
-import { formatCentsToBrl, sumCents, type Cents } from "@/lib/finance/money";
+import {
+  formatCentsToBrl,
+  parseBrlToCents,
+  sumCents,
+  type Cents,
+} from "@/lib/finance/money";
 import { stripAccents } from "@/lib/import-export/parse";
 import {
   containsInvestmentAdviceRequest,
   INVESTMENT_REFUSAL_MESSAGE,
+  type DigestCreditCardSummary,
   type DigestMonthSummary,
   type PlanFinancialDigest,
   type ProposedAiAction,
@@ -93,6 +99,242 @@ function formatYmBr(ym: string): string {
   const idx = Number(m) - 1;
   const short = MONTH_NAMES_PT_SHORT[idx];
   return short ? `${short}/${y}` : `${m}/${y}`;
+}
+
+/**
+ * Remove marcações Markdown visíveis (###, **, *, crases e aspas decorativas),
+ * mantendo o texto limpo para formatação nativa no app e na web.
+ */
+export function sanitizeAiPlainText(raw: string): string {
+  return raw
+    .replace(/\u00a0/g, " ")
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((line) => {
+      let clean = line.trimEnd();
+      if (clean.trim() === "---DETALHES---") return "---DETALHES---";
+      clean = clean.replace(/^#{1,6}\s+/, "");
+      clean = clean.replace(/^\s*[-*]\s+/, "• ");
+      clean = clean.replace(/\*\*(.+?)\*\*/g, "$1");
+      clean = clean.replace(/__(.+?)__/g, "$1");
+      clean = clean.replace(/\*([^*\n]+)\*/g, "$1");
+      clean = clean.replace(/`([^`\n]+)`/g, "$1");
+      return clean;
+    })
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function extractAmountCentsFromText(text: string): Cents | null {
+  const m =
+    /(?:r\$\s*)?(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)\b/i.exec(
+      text,
+    );
+  if (!m) return null;
+  try {
+    const val = Math.abs(parseBrlToCents(m[1]));
+    return val > 0 ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+function findMentionedCard(
+  text: string,
+  cards: readonly DigestCreditCardSummary[],
+): DigestCreditCardSummary | null {
+  const normCompact = stripAccents(text).replace(/\s+/g, "");
+  for (const card of cards) {
+    const cardCompact = stripAccents(card.name).replace(/\s+/g, "");
+    if (cardCompact.length >= 2 && normCompact.includes(cardCompact)) {
+      return card;
+    }
+  }
+  return null;
+}
+
+function extractInstallmentsFromText(text: string): number | null {
+  const m = /\b(?:em\s+)?(\d{1,2})\s*(?:x|vezes|parcelas?)\b/i.exec(
+    stripAccents(text),
+  );
+  if (!m) return null;
+  const n = Number(m[1]);
+  return Number.isFinite(n) && n >= 1 && n <= 48 ? n : null;
+}
+
+function isPurchaseQuestion(text: string): boolean {
+  const norm = stripAccents(text);
+  return (
+    norm.includes("posso comprar") ||
+    norm.includes("posso assinar") ||
+    norm.includes("da pra comprar") ||
+    norm.includes("da pra assinar") ||
+    norm.includes("consigo comprar") ||
+    norm.includes("consigo assinar") ||
+    norm.includes("cabe no meu") ||
+    norm.includes("vale a pena comprar")
+  );
+}
+
+function buildPurchaseDecisionReply(
+  userMessage: string,
+  digest: PlanFinancialDigest,
+  history: { role: "user" | "assistant"; content: string }[],
+): string | null {
+  const norm = stripAccents(userMessage);
+  const directPurchase = isPurchaseQuestion(userMessage);
+  const prevUserMsgs = history
+    .filter((h) => h.role === "user")
+    .map((h) => h.content)
+    .reverse();
+  const prevPurchaseUser = prevUserMsgs.find((m) => isPurchaseQuestion(m));
+
+  const looksLikeFollowUp =
+    !directPurchase &&
+    Boolean(prevPurchaseUser) &&
+    (/^e\s+(no|na|em|se|com|à|a)\b/.test(norm) ||
+      Boolean(findMentionedCard(userMessage, digest.creditCards)) ||
+      extractInstallmentsFromText(userMessage) !== null);
+
+  if (!directPurchase && !looksLikeFollowUp) {
+    return null;
+  }
+
+  const baseSource = directPurchase ? userMessage : (prevPurchaseUser ?? "");
+  const amountCents =
+    extractAmountCentsFromText(userMessage) ??
+    extractAmountCentsFromText(baseSource);
+  const isSub =
+    norm.includes("assinar") ||
+    norm.includes("assinatura") ||
+    norm.includes("mensal") ||
+    stripAccents(baseSource).includes("assinar") ||
+    stripAccents(baseSource).includes("assinatura");
+  const installments = isSub
+    ? 1
+    : (extractInstallmentsFromText(userMessage) ??
+      extractInstallmentsFromText(baseSource) ??
+      1);
+
+  const curCard = findMentionedCard(userMessage, digest.creditCards);
+  const prevCard = !curCard
+    ? findMentionedCard(baseSource, digest.creditCards)
+    : null;
+  const selectedCard =
+    curCard ??
+    prevCard ??
+    ((norm.includes("cartao") || stripAccents(baseSource).includes("cartao")) &&
+    digest.creditCards.length === 1
+      ? digest.creditCards[0]!
+      : null);
+
+  const asksCard =
+    Boolean(selectedCard) ||
+    norm.includes("cartao") ||
+    norm.includes("credito") ||
+    (!looksLikeFollowUp
+      ? false
+      : stripAccents(baseSource).includes("cartao") ||
+        Boolean(findMentionedCard(baseSource, digest.creditCards)));
+
+  const kindLabel = isSub ? "assinatura" : "compra";
+  const parcLabel = isSub
+    ? ", mensal"
+    : installments > 1
+      ? `, em ${installments}x`
+      : ", à vista";
+  const cardPart = selectedCard ? ` no ${selectedCard.name}` : "";
+
+  const understoodLine = amountCents
+    ? `Entendi: ${kindLabel} de ${formatCentsToBrl(amountCents)}${cardPart}${parcLabel}.`
+    : `Entendi: ${kindLabel}${cardPart}${parcLabel}.`;
+
+  if (!amountCents) {
+    return sanitizeAiPlainText(
+      `${understoodLine}\n\nQual é o valor exato dessa ${kindLabel}?`,
+    );
+  }
+
+  if (asksCard && !selectedCard) {
+    if (digest.creditCards.length === 0) {
+      return sanitizeAiPlainText(
+        `${understoodLine}\n\nDepende: você ainda não tem cartão cadastrado. Abra Contas > Cartões para cadastrar ou use o simulador Posso comprar? no Início.`,
+      );
+    }
+    const cardNames = digest.creditCards.map((c) => c.name).join(" ou ");
+    return sanitizeAiPlainText(
+      `${understoodLine}\n\nEm qual cartão você quer lançar (${cardNames})?`,
+    );
+  }
+
+  const perInstallmentCents = Math.round(amountCents / Math.max(1, installments));
+
+  if (selectedCard) {
+    const remainingLimit = selectedCard.availableLimitCents - amountCents;
+    const stmtMonth = selectedCard.nextStatementMonth;
+    const stmtMonthSummary =
+      digest.monthlyBreakdown.find((m) => m.month === stmtMonth) ??
+      digest.monthlyBreakdown[0];
+    const closingAfter =
+      (stmtMonthSummary?.closingBalanceCents ?? digest.inAccountsTodayCents) -
+      perInstallmentCents;
+    const exceedsPersonal =
+      selectedCard.personalLimitCents !== null &&
+      selectedCard.nextStatementPendingCents + perInstallmentCents >
+        selectedCard.personalLimitCents;
+
+    let decision = "";
+    if (remainingLimit < 0) {
+      decision = `Não recomendo agora: o valor excede em ${formatCentsToBrl(Math.abs(remainingLimit))} o limite disponível de ${formatCentsToBrl(selectedCard.availableLimitCents)} no ${selectedCard.name}.`;
+    } else if (closingAfter < 0) {
+      decision = `Não recomendo agora: no ${selectedCard.name} o limite cai para ${formatCentsToBrl(remainingLimit)} e o saldo previsto de ${formatYmBr(stmtMonth)} fica negativo em ${formatCentsToBrl(closingAfter)}.`;
+    } else if (exceedsPersonal || digest.cycle.remainingCents - perInstallmentCents < 0) {
+      decision = `Depende: cabe no limite do ${selectedCard.name} (${formatCentsToBrl(remainingLimit)} livres), mas aperta sua meta/sobra em ${formatYmBr(stmtMonth)}.`;
+    } else {
+      decision = `Sim: no ${selectedCard.name} ainda sobram ${formatCentsToBrl(remainingLimit)} de limite e ${formatCentsToBrl(closingAfter)} previstos em ${formatYmBr(stmtMonth)}.`;
+    }
+
+    const bullets = [
+      `• Limite do ${selectedCard.name}: disponível atual de ${formatCentsToBrl(selectedCard.availableLimitCents)}, ficando em ${formatCentsToBrl(remainingLimit)}.`,
+      `• Fatura ${formatYmBr(stmtMonth)}: vencimento dia ${String(selectedCard.dueDay).padStart(2, "0")}, fechamento previsto da conta no mês em ${formatCentsToBrl(closingAfter)}.`,
+      `• Para ajustar teto ou revisar itens, abra Contas > Cartões > ${selectedCard.name}.`,
+    ];
+
+    return sanitizeAiPlainText(
+      [
+        understoodLine,
+        decision,
+        bullets.join("\n"),
+        "Quer simular outro cartão ou parcelamento?",
+      ].join("\n\n"),
+    );
+  }
+
+  // Compra fora do cartão (à vista na conta/ciclo)
+  const balanceAfter = digest.inAccountsTodayCents - amountCents;
+  const cycleAfter = digest.cycle.remainingCents - amountCents;
+  let decision = "";
+  if (cycleAfter < 0 || balanceAfter < 0) {
+    decision = `Não recomendo agora: essa saída deixa a sobra do ciclo em ${formatCentsToBrl(cycleAfter)} e o saldo atual iria para ${formatCentsToBrl(balanceAfter)}.`;
+  } else {
+    decision = `Sim: seu saldo atual vai para ${formatCentsToBrl(balanceAfter)} e ainda restam ${formatCentsToBrl(cycleAfter)} no ciclo.`;
+  }
+
+  const bullets = [
+    `• Saldo atual hoje: ${formatCentsToBrl(digest.inAccountsTodayCents)}, indo para ${formatCentsToBrl(balanceAfter)}.`,
+    `• Sobra do ciclo: ${formatCentsToBrl(digest.cycle.remainingCents)}, ficando em ${formatCentsToBrl(cycleAfter)}.`,
+    `• Você também pode testar opções no botão Simular do Início.`,
+  ];
+
+  return sanitizeAiPlainText(
+    [
+      understoodLine,
+      decision,
+      bullets.join("\n"),
+      "Quer simular em outra data ou no cartão?",
+    ].join("\n\n"),
+  );
 }
 
 /**
@@ -263,7 +505,7 @@ function buildSavingsAnalysisReply(
   );
 
   lines.push(
-    `### Plano prático de economia para **${digest.planName}** (${periodLabel})`,
+    `Entendi: plano de economia ${periodLabel} em ${digest.planName}.`,
   );
 
   // 1) Diagnóstico numérico do período pedido
@@ -276,12 +518,12 @@ function buildSavingsAnalysisReply(
     );
     const neededPerMonth = Math.ceil(deficitCents / monthsToWorst);
     lines.push(
-      `No período (${monthCount} ${monthCount === 1 ? "mês" : "meses"}), suas entradas somam **${formatCentsToBrl(totalInflows)}** contra **${formatCentsToBrl(totalOutflows)}** em saídas. O ponto mais crítico é **${formatYmBr(worstInWindow.month)}**, fechando em **${formatCentsToBrl(worstInWindow.closingBalanceCents)}**.\n` +
-        `• **Meta concreta:** cortar gastos ou reforçar renda em **${formatCentsToBrl(neededPerMonth)}/mês** até ${formatYmBr(worstInWindow.month)} zera o vermelho.`,
+      `No período (${monthCount} ${monthCount === 1 ? "mês" : "meses"}), as entradas somam ${formatCentsToBrl(totalInflows)} e as saídas ${formatCentsToBrl(totalOutflows)}, com ponto crítico em ${formatYmBr(worstInWindow.month)} (${formatCentsToBrl(worstInWindow.closingBalanceCents)}).\n` +
+        `Meta concreta: reduzir gastos ou reforçar renda em ${formatCentsToBrl(neededPerMonth)}/mês até ${formatYmBr(worstInWindow.month)} zera o vermelho.`,
     );
   } else if (endingMonth) {
     lines.push(
-      `Nesse período (${monthCount} ${monthCount === 1 ? "mês" : "meses"}), suas entradas somam **${formatCentsToBrl(totalInflows)}** e as saídas **${formatCentsToBrl(totalOutflows)}**, terminando **${formatYmBr(endingMonth.month)}** com saldo projetado de **${formatCentsToBrl(endingMonth.closingBalanceCents)}**.`,
+      `Nesse período (${monthCount} ${monthCount === 1 ? "mês" : "meses"}), as entradas somam ${formatCentsToBrl(totalInflows)} contra ${formatCentsToBrl(totalOutflows)} em saídas, fechando ${formatYmBr(endingMonth.month)} em ${formatCentsToBrl(endingMonth.closingBalanceCents)}.`,
     );
   }
 
@@ -369,10 +611,10 @@ function buildSavingsAnalysisReply(
           e.count > 1
             ? `${formatCentsToBrl(e.totalCents)} total · ~${formatCentsToBrl(avg)}/mês em ${e.count}x`
             : formatCentsToBrl(e.totalCents);
-        return `• **${e.description}** (${e.categoryName} · ${tag}): **${freqText}**`;
+        return `• ${e.description} (${e.categoryName} · ${tag}): ${freqText}`;
       })
       .join("\n");
-    detailLines.push(`**Maiores despesas registradas nesse período:**\n${topList}`);
+    detailLines.push(`Maiores despesas registradas nesse período:\n${topList}`);
   }
 
   if (negativeInWindow.length > 0 && windowMonths.length > 1) {
@@ -380,17 +622,17 @@ function buildSavingsAnalysisReply(
       .slice(0, 5)
       .map(
         (m) =>
-          `• **${formatYmBr(m.month)}:** entradas ${formatCentsToBrl(m.payInflowsCents + m.otherInflowsCents)} − saídas ${formatCentsToBrl(m.totalOutflowsCents)} → saldo acumulado **${formatCentsToBrl(m.closingBalanceCents)}**`,
+          `• ${formatYmBr(m.month)}: entradas ${formatCentsToBrl(m.payInflowsCents + m.otherInflowsCents)} menos saídas ${formatCentsToBrl(m.totalOutflowsCents)} fecha em ${formatCentsToBrl(m.closingBalanceCents)}`,
       )
       .join("\n");
-    detailLines.push(`**Meses no vermelho nesse intervalo:**\n${redLines}`);
+    detailLines.push(`Meses no vermelho nesse intervalo:\n${redLines}`);
   }
 
   if (detailLines.length > 0) {
     lines.push(`---DETALHES---\n\n${detailLines.join("\n\n")}`);
   }
 
-  return lines.join("\n\n");
+  return sanitizeAiPlainText(lines.join("\n\n"));
 }
 
 function buildMonthDetailReply(
@@ -398,46 +640,56 @@ function buildMonthDetailReply(
   planName: string,
 ): string {
   const totalIn = monthSummary.payInflowsCents + monthSummary.otherInflowsCents;
-  const lines: string[] = [
-    `### Raio-X de **${formatYmBr(monthSummary.month)}** (${planName})`,
-    `• **Entradas previstas:** +${formatCentsToBrl(totalIn)} (salário/renda: ${formatCentsToBrl(monthSummary.payInflowsCents)}${monthSummary.otherInflowsCents > 0 ? ` · outras: ${formatCentsToBrl(monthSummary.otherInflowsCents)}` : ""})\n` +
-      `• **Saídas previstas:** -${formatCentsToBrl(monthSummary.totalOutflowsCents)}\n` +
-      `• **Resultado do mês:** **${formatCentsToBrl(monthSummary.netMonthCents)}**\n` +
-      `• **Saldo acumulado ao final do mês:** **${formatCentsToBrl(monthSummary.closingBalanceCents)}**`,
+  const bullets: string[] = [
+    `• Entradas previstas: +${formatCentsToBrl(totalIn)} e saídas previstas de -${formatCentsToBrl(monthSummary.totalOutflowsCents)}.`,
+    `• Resultado de ${formatYmBr(monthSummary.month)}: ${formatCentsToBrl(monthSummary.netMonthCents)}, fechando o saldo acumulado em ${formatCentsToBrl(monthSummary.closingBalanceCents)}.`,
   ];
 
   if (monthSummary.topExpenses.length > 0) {
-    const expLines = monthSummary.topExpenses
-      .slice(0, 6)
+    const topNames = monthSummary.topExpenses
+      .slice(0, 2)
       .map(
         (e) =>
-          `• **${e.description}**${e.installmentLabel ? ` (${e.installmentLabel})` : ""}: **-${formatCentsToBrl(e.amountCents)}** · ${e.categoryName} (${e.isMandatory ? "Obrigatório" : "Opcional"})`,
+          `${e.description} (${formatCentsToBrl(e.amountCents)})`,
       )
-      .join("\n");
-    lines.push(`**Principais contas desse mês:**\n${expLines}`);
+      .join(" e ");
+    bullets.push(`• Maiores contas do mês: ${topNames} — veja tudo em Gastos.`);
   } else {
-    lines.push("Nenhuma despesa cadastrada especificamente para esse mês.");
+    bullets.push(`• Nenhuma despesa lançada para ${formatYmBr(monthSummary.month)}; use Previsão para acompanhar o ciclo.`);
   }
 
-  return lines.join("\n\n");
+  return sanitizeAiPlainText(
+    [
+      `Entendi: consulta sobre a sobra e previsão de ${formatYmBr(monthSummary.month)} em ${planName}.`,
+      bullets.slice(0, 3).join("\n"),
+      "Quer comparar com outro mês ou ver onde economizar?",
+    ].join("\n\n"),
+  );
 }
 
 function buildDeterministicReply(
   userMessage: string,
   digest: PlanFinancialDigest,
   proposedAction: ProposedAiAction | null,
+  history: { role: "user" | "assistant"; content: string }[] = [],
 ): string {
   const norm = stripAccents(userMessage);
   const lines: string[] = [];
 
   if (proposedAction) {
     lines.push(
-      `Preparei uma sugestão de alteração para o planejamento **${digest.planName}**: **${proposedAction.label}**.`,
+      `Entendi: solicitação para ${proposedAction.label}.`,
     );
     lines.push(
-      "Nenhuma mudança foi gravada ainda — clique em **Confirmar alteração** abaixo se quiser aplicá-la.",
+      `Nenhuma mudança foi gravada ainda — confirme abaixo para aplicar no planejamento ${digest.planName}.`,
     );
-    return lines.join("\n\n");
+    return sanitizeAiPlainText(lines.join("\n\n"));
+  }
+
+  // 0) Decisão de compra / assinatura (com manutenção de contexto da conversa)
+  const purchaseReply = buildPurchaseDecisionReply(userMessage, digest, history);
+  if (purchaseReply) {
+    return purchaseReply;
   }
 
   // 1) Economia / cortar gastos / sair do vermelho (com suporte a período "até março de 2027")
@@ -452,7 +704,7 @@ function buildDeterministicReply(
     return buildSavingsAnalysisReply(userMessage, digest);
   }
 
-  // 2) Pergunta sobre um mês específico (ex.: "como fica janeiro de 2027?", "gastos de dezembro")
+  // 2) Pergunta sobre um mês específico (ex.: "quanto sobra em dezembro?", "gastos de dezembro")
   const { targetMonth, isRangeUntil } = extractTargetMonthFromQuestion(
     userMessage,
     digest.currentMonth,
@@ -485,34 +737,28 @@ function buildDeterministicReply(
         ? digest.monthlyBreakdown.filter((m) => m.month <= targetMonth)
         : digest.monthlyBreakdown.slice(0, 6);
     const list = monthsToShow.length > 0 ? monthsToShow : digest.monthlyBreakdown.slice(0, 6);
-
-    lines.push(
-      `### Previsão mês a mês de **${digest.planName}** (${formatYmBr(list[0]!.month)} a ${formatYmBr(list.at(-1)!.month)})`,
-    );
-
-    const monthRows = list
-      .map((m) => {
-        const totalIn = m.payInflowsCents + m.otherInflowsCents;
-        const statusFlag = m.closingBalanceCents < 0 ? "⚠️" : "✓";
-        return `• ${statusFlag} **${formatYmBr(m.month)}:** entradas +${formatCentsToBrl(totalIn)} · saídas -${formatCentsToBrl(m.totalOutflowsCents)} · saldo final **${formatCentsToBrl(m.closingBalanceCents)}**`;
-      })
-      .join("\n");
-    lines.push(monthRows);
-
     const negs = list.filter((m) => m.closingBalanceCents < 0);
-    if (negs.length > 0) {
-      const worst = negs.reduce((a, b) =>
-        b.closingBalanceCents < a.closingBalanceCents ? b : a,
-      );
-      lines.push(
-        `Atenção: há **${negs.length} mês(es) no vermelho** nesse período. O menor saldo é **${formatCentsToBrl(worst.closingBalanceCents)}** em **${formatYmBr(worst.month)}**. Pergunte **"onde posso economizar até ${formatYmBr(worst.month)}"** para ver exatamente quais contas atacam esse saldo.`,
-      );
-    } else {
-      lines.push(
-        `Nenhum mês negativo previsto nesse período! O saldo final projetado é de **${formatCentsToBrl(list.at(-1)!.closingBalanceCents)}**.`,
-      );
-    }
-    return lines.join("\n\n");
+    const worst = negs.length > 0
+      ? negs.reduce((a, b) => (b.closingBalanceCents < a.closingBalanceCents ? b : a))
+      : null;
+
+    const bullets = list.slice(0, 3).map((m) => {
+      const totalIn = m.payInflowsCents + m.otherInflowsCents;
+      return `• ${formatYmBr(m.month)}: entradas +${formatCentsToBrl(totalIn)}, saídas -${formatCentsToBrl(m.totalOutflowsCents)} e saldo final de ${formatCentsToBrl(m.closingBalanceCents)}.`;
+    });
+
+    const summaryLine = worst
+      ? `Há ${negs.length} mês(es) no vermelho até ${formatYmBr(list.at(-1)!.month)}, chegando a ${formatCentsToBrl(worst.closingBalanceCents)} em ${formatYmBr(worst.month)}.`
+      : `Nenhum mês negativo previsto nesse período, fechando ${formatYmBr(list.at(-1)!.month)} em ${formatCentsToBrl(list.at(-1)!.closingBalanceCents)}.`;
+
+    return sanitizeAiPlainText(
+      [
+        `Entendi: previsão de ${formatYmBr(list[0]!.month)} a ${formatYmBr(list.at(-1)!.month)} em ${digest.planName}.`,
+        summaryLine,
+        bullets.join("\n"),
+        "Abra Previsão para ver todos os meses ou pergunte onde economizar.",
+      ].join("\n\n"),
+    );
   }
 
   // 4) Salário, empréstimos CLT, aumentos
@@ -522,37 +768,21 @@ function buildDeterministicReply(
     norm.includes("renda") ||
     norm.includes("aumento")
   ) {
-    lines.push(`### Salário e descontos em **${digest.planName}**`);
     if (digest.activeSchedules.length === 0) {
-      lines.push(
-        "Você ainda não cadastrou uma regra de salário ativa em **Salário e Renda**.",
+      return sanitizeAiPlainText(
+        `Entendi: consulta sobre salário e renda em ${digest.planName}.\n\nVocê ainda não cadastrou regra de salário ativa; abra Salário ou toque em + > Renda.\n\nQuer lançar uma renda agora?`,
       );
-    } else {
-      for (const s of digest.activeSchedules) {
-        lines.push(
-          `• **${s.name}** (${s.frequency === "biweekly" ? "Quinzenal" : "Mensal"}): líquido atual **${formatCentsToBrl(s.currentMonthNetCents)}/mês**`,
-        );
-        if (s.loans.length > 0) {
-          const loansText = s.loans
-            .map(
-              (l) =>
-                `  - ${l.label}: -${formatCentsToBrl(l.totalCents)}/mês (${l.startMonth ? `início ${formatYmBr(l.startMonth)}` : "já ativo"}${l.endMonth ? `, fim ${formatYmBr(l.endMonth)}` : ""})`,
-            )
-            .join("\n");
-          lines.push(loansText);
-        }
-        if (s.salaryAdjustments.length > 0) {
-          const adjText = s.salaryAdjustments
-            .map(
-              (a) =>
-                `  - ${a.label}: a partir de ${formatYmBr(a.effectiveMonth)} → líquido base ${formatCentsToBrl(a.netBeforeLoansCents)}/mês`,
-            )
-            .join("\n");
-          lines.push(adjText);
-        }
-      }
     }
-    return lines.join("\n\n");
+    const bullets = digest.activeSchedules.slice(0, 3).map((s) =>
+      `• ${s.name} (${s.frequency === "biweekly" ? "Quinzenal" : "Mensal"}): líquido atual de ${formatCentsToBrl(s.currentMonthNetCents)}/mês.`,
+    );
+    return sanitizeAiPlainText(
+      [
+        `Entendi: consulta sobre salário e descontos em ${digest.planName}.`,
+        bullets.join("\n"),
+        "Abra Salário para conferir eventos ou editar regras.",
+      ].join("\n\n"),
+    );
   }
 
   // 5) Categorias / maiores pesos / cartões
@@ -563,81 +793,66 @@ function buildDeterministicReply(
     norm.includes("mais pesam") ||
     norm.includes("cartao")
   ) {
-    lines.push(
-      `### O que mais pesa em **${digest.planName}**`,
+    const bullets: string[] = [];
+    for (const cat of digest.topExpenseCategories.slice(0, 2)) {
+      const limitPart =
+        cat.monthlyLimitCents !== null
+          ? ` de ${formatCentsToBrl(cat.monthlyLimitCents)} (${cat.usagePct}%)`
+          : "";
+      bullets.push(`• ${cat.name}: ${formatCentsToBrl(cat.spentCents)}${limitPart} em ${formatYmBr(digest.currentMonth)}.`);
+    }
+    if (digest.creditCards.length > 0 && bullets.length < 3) {
+      const c = digest.creditCards[0]!;
+      bullets.push(`• Cartão ${c.name}: limite disponível de ${formatCentsToBrl(c.availableLimitCents)}; ajuste em Contas > Cartões > ${c.name}.`);
+    }
+    if (bullets.length === 0) {
+      bullets.push("• Ainda não há despesas suficientes neste mês; lance um gasto ou revise Categorias.");
+    }
+    return sanitizeAiPlainText(
+      [
+        `Entendi: consulta sobre categorias e cartões em ${digest.planName}.`,
+        bullets.slice(0, 3).join("\n"),
+        "Quer ver onde pode economizar neste mês?",
+      ].join("\n\n"),
     );
-    if (digest.topExpenseCategories.length > 0) {
-      const catLines = digest.topExpenseCategories
-        .slice(0, 6)
-        .map((cat) => {
-          const limitPart =
-            cat.monthlyLimitCents !== null
-              ? ` (limite ${formatCentsToBrl(cat.monthlyLimitCents)} · ${cat.usagePct}%)`
-              : "";
-          return `• **${cat.name}:** ${formatCentsToBrl(cat.spentCents)}${limitPart}`;
-        })
-        .join("\n");
-      lines.push(`**Categorias em ${formatYmBr(digest.currentMonth)}:**\n${catLines}`);
-    }
-    if (digest.topExpensesInHorizon.length > 0) {
-      const expLines = digest.topExpensesInHorizon
-        .slice(0, 6)
-        .map(
-          (e) =>
-            `• **${e.description}** (${e.categoryName}): **${formatCentsToBrl(e.totalCents)}** nos próximos meses (~${formatCentsToBrl(e.monthlyAvgCents)}/mês)`,
-        )
-        .join("\n");
-      lines.push(`**Maiores contas nos próximos 6 meses:**\n${expLines}`);
-    }
-    return lines.join("\n\n");
   }
 
-  // 6) Resumo geral do ciclo + mês + próximos meses
-  lines.push(
-    `### Resumo de **${digest.planName}** (ciclo ${digest.cycle.cycleStartDate.split("-").reverse().join("/")} a ${digest.cycle.cycleEndDate.split("-").reverse().join("/")})`,
-  );
-  lines.push(
-    `• **Sobra no ciclo atual:** **${formatCentsToBrl(digest.cycle.remainingCents)}** (**${formatCentsToBrl(digest.cycle.availablePerDayCents)}/dia** nos próximos ${digest.cycle.remainingDays} dia(s)).\n` +
-      `• **Em ${formatYmBr(digest.currentMonth)}:** entradas de **+${formatCentsToBrl(digest.currentMonthTotals.incomeCents)}**, saídas de **-${formatCentsToBrl(digest.currentMonthTotals.expenseCents)}** (${formatCentsToBrl(digest.currentMonthTotals.mandatoryExpenseCents)} obrigatórias) e guardado de **${formatCentsToBrl(digest.currentMonthTotals.savingsCents)}**.`,
-  );
-
-  if (digest.topExpensesInHorizon.length > 0) {
-    const top3 = digest.topExpensesInHorizon
-      .slice(0, 3)
-      .map(
-        (e) =>
-          `${e.description} (${formatCentsToBrl(e.monthlyAvgCents)}/mês)`,
-      )
-      .join(", ");
-    lines.push(`• **Maiores compromissos próximos:** ${top3}.`);
-  }
-
+  // 6) Resumo geral do saldo atual + ciclo + próximos meses
+  const bullets = [
+    `• Saldo atual hoje: ${formatCentsToBrl(digest.inAccountsTodayCents)}, com sobra no ciclo de ${formatCentsToBrl(digest.cycle.remainingCents)}.`,
+    `• Em ${formatYmBr(digest.currentMonth)}: entradas de +${formatCentsToBrl(digest.currentMonthTotals.incomeCents)} e saídas de -${formatCentsToBrl(digest.currentMonthTotals.expenseCents)}.`,
+  ];
   if (digest.forecast6m.negativeMonths.length > 0 && digest.forecast6m.lowestBalanceMonth) {
-    lines.push(
-      `• **Alerta dos próximos 6 meses:** há **${digest.forecast6m.negativeMonths.length} mês(es)** no vermelho, chegando a **${formatCentsToBrl(digest.forecast6m.lowestBalanceMonth.closingBalanceCents)}** em **${formatYmBr(digest.forecast6m.lowestBalanceMonth.month)}**.`,
+    bullets.push(
+      `• Atenção em Previsão: menor saldo nos próximos 6 meses é ${formatCentsToBrl(digest.forecast6m.lowestBalanceMonth.closingBalanceCents)} em ${formatYmBr(digest.forecast6m.lowestBalanceMonth.month)}.`,
+    );
+  } else {
+    bullets.push(
+      `• Previsão para os próximos 6 meses está positiva, fechando em ${formatCentsToBrl(digest.forecast6m.finalBalanceCents)}.`,
     );
   }
 
-  lines.push(
-    'Você pode perguntar por exemplo: **"onde posso economizar até março de 2027?"**, **"como vai ficar dezembro?"**, **"quais gastos mais pesam?"** ou pedir **"definir limite de Cartão de crédito para 500"**.',
+  return sanitizeAiPlainText(
+    [
+      `Entendi: resumo geral de ${digest.planName}.`,
+      bullets.slice(0, 3).join("\n"),
+      "Quer perguntar se cabe uma compra ou ver quanto sobra em algum mês?",
+    ].join("\n\n"),
   );
-
-  return lines.join("\n\n");
 }
 
 function buildSystemPrompt(digest: PlanFinancialDigest): string {
   return [
-    "Você é o assistente financeiro pessoal do aplicativo Meu Bolso, falando em português do Brasil (pt-BR) de forma direta, prática, amigável e bem estruturada.",
+    "Você é o assistente financeiro pessoal do aplicativo Meu Bolso, falando em português do Brasil (pt-BR) de forma direta, objetiva e amigável.",
     "REGRAS OBRIGATÓRIAS:",
-    "1. Use EXCLUSIVAMENTE os valores exatos em centavos (divida por 100 para formatar em R$ X.XXX,XX) e os nomes reais de despesas, categorias, salários, empréstimos e meses fornecidos no JSON abaixo. NUNCA invente números.",
-    "2. Responda ESPECIFICAMENTE ao que o usuário perguntou (por exemplo, se ele perguntou 'até março de 2027', analise exatamente os meses de currentMonth até 2027-03, cite as despesas reais desse período, o saldo projetado mês a mês e onde ele pode cortar/segurar gastos na prática).",
-    "3. NUNCA sugira cortar despesas já pagas (status: 'paid') nem parcelas fixas / financiamentos / empréstimos já assumidos (isFixedInstallment: true). Sugira cortes apenas sobre gastos variáveis/opcionais ainda pendentes (status: 'pending', isFixedInstallment: false) ou oriente a frear novas compras futuras no cartão.",
-    "4. Você analisa apenas o planejamento ativo informado. Nunca misture com outros planejamentos.",
-    "5. NUNCA faça recomendações de investimentos (ações, FIIs, criptomoedas, CDBs, Tesouro, fundos ou ativos financeiros). Se pedirem, recuse educadamente e foque em orçamento, gastos e metas.",
-    "6. NUNCA diga que alterou dados automaticamente. Qualquer alteração exige confirmação explícita do usuário na interface.",
-    "7. Responda de forma objetiva neste formato: comece com a **Meta** principal em 1-2 linhas, liste **no máximo 3 ações práticas** com marcadores (• ) e, se houver detalhamento mês a mês ou lista completa de contas, coloque após uma linha contendo apenas `---DETALHES---` para ficar recolhido em 'Ver detalhes'.",
+    "1. FONTE ÚNICA DE NÚMEROS: use EXCLUSIVAMENTE os valores exatos em centavos (divida por 100 para R$ X.XXX,XX) do JSON abaixo (inAccountsTodayCents como Saldo atual, cycle.remainingCents como Sobra no ciclo, creditCards, monthlyBreakdown, topExpenseCategories). NUNCA calcule valores do zero nem invente dados; se algum dado não existir no JSON, diga que não tem essa informação.",
+    "2. NÃO USE MARKDOWN VISÍVEL: nunca escreva ###, **, *, crases ou aspas soltas de destaque. Use apenas texto limpo, títulos curtos em linha própria e tópicos com `• `.",
+    "3. CONFIRME E DECIDA CURTO: comece confirmando em 1 linha (`Entendi: ...`). Em perguntas de compra ou assinatura (`posso comprar...`, `posso assinar...`), comece a decisão com Sim, Não recomendo agora ou Depende seguido do motivo em 1 frase. Se faltar valor ou cartão, pergunte só o que falta em 1 frase. Use no máximo 3 pontos (`• `), cada um com 1 frase, e termine com uma pergunta curta de próxima ação.",
+    "4. SUGESTÕES SOMENTE DE TELAS REAIS DO APP: só cite funções existentes no Meu Bolso: Lançar, Gastos, Contas, Cartões, Metas, Previsão e Simular (ex.: 'Abra Contas > Cartões > Nubank para ajustar o limite').",
+    "5. NUNCA mencione 'disponível por dia' (mostre apenas Saldo atual e Sobra no ciclo). NUNCA sugira cortar contas já pagas ou parcelas fixas assumidas (`isFixedInstallment: true`). NUNCA recomende investimentos.",
+    "6. MANTENHA O CONTEXTO DA CONVERSA: se a pergunta anterior falava de uma compra/cartão e o usuário disser 'e no PicPay?', aplique o mesmo valor/item ao outro cartão.",
     "",
-    "DADOS PRÉ-CALCULADOS DO PLANEJAMENTO ATIVO (valores em centavos; ex.: 15000 = R$ 150,00):",
+    "DADOS PRÉ-CALCULADOS DO PLANEJAMENTO ATIVO (centavos inteiros; ex.: 11000 = R$ 110,00):",
     JSON.stringify(digest),
   ].join("\n");
 }
@@ -703,6 +918,7 @@ export async function generateAiAssistantReply(params: {
         params.userMessage,
         params.digest,
         params.proposedAction,
+        params.history,
       ),
       mode: getConfiguredAiMode(params.oidcToken),
     };
@@ -715,6 +931,7 @@ export async function generateAiAssistantReply(params: {
         params.userMessage,
         params.digest,
         params.proposedAction,
+        params.history,
       ),
       mode,
     };
@@ -754,7 +971,7 @@ export async function generateAiAssistantReply(params: {
         };
         const text = json.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
         if (text) {
-          return { content: text, mode: "gemini" };
+          return { content: sanitizeAiPlainText(text), mode: "gemini" };
         }
       }
     } else if (mode === "openai") {
@@ -790,7 +1007,7 @@ export async function generateAiAssistantReply(params: {
         };
         const text = json.choices?.[0]?.message?.content?.trim();
         if (text) {
-          return { content: text, mode: "openai" };
+          return { content: sanitizeAiPlainText(text), mode: "openai" };
         }
       }
     } else if (mode === "ai_gateway") {
@@ -811,7 +1028,10 @@ export async function generateAiAssistantReply(params: {
           userMessage: params.userMessage,
         });
         if (primaryText) {
-          return { content: primaryText, mode: "ai_gateway" };
+          return {
+            content: sanitizeAiPlainText(primaryText),
+            mode: "ai_gateway",
+          };
         }
 
         // Fallback leve caso o modelo primário esteja indisponível
@@ -824,7 +1044,10 @@ export async function generateAiAssistantReply(params: {
             userMessage: params.userMessage,
           });
           if (fallbackText) {
-            return { content: fallbackText, mode: "ai_gateway" };
+            return {
+              content: sanitizeAiPlainText(fallbackText),
+              mode: "ai_gateway",
+            };
           }
         }
       }
@@ -838,6 +1061,7 @@ export async function generateAiAssistantReply(params: {
       params.userMessage,
       params.digest,
       params.proposedAction,
+      params.history,
     ),
     mode: "local_deterministic",
   };

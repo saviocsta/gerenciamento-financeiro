@@ -15,7 +15,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -32,53 +31,69 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.TrendingDown
 import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -105,11 +120,13 @@ import com.saviocsta.meubolso.core.theme.MbColors
 import com.saviocsta.meubolso.core.theme.MeuBolsoTheme
 import com.saviocsta.meubolso.data.local.TransactionEntity
 import com.saviocsta.meubolso.data.sync.SyncStatus
+import com.saviocsta.meubolso.domain.finance.MoneyAndDates
 import com.saviocsta.meubolso.domain.finance.ParsedQuickEntry
 import com.saviocsta.meubolso.nativefeatures.AppUpdateState
 import com.saviocsta.meubolso.nativefeatures.BiometricLockManager
 import com.saviocsta.meubolso.ui.MainViewModel
 import com.saviocsta.meubolso.ui.components.AnimatedProgressBar
+import com.saviocsta.meubolso.ui.components.OnboardingOverlay
 import com.saviocsta.meubolso.ui.components.QuickEntryBottomSheet
 import com.saviocsta.meubolso.ui.components.TransactionFormBottomSheet
 import com.saviocsta.meubolso.ui.components.bounceClick
@@ -232,6 +249,7 @@ class MainActivity : AppCompatActivity() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MeuBolsoRoot(
     activity: AppCompatActivity,
@@ -243,6 +261,7 @@ private fun MeuBolsoRoot(
     val remindersEnabled by viewModel.remindersEnabled.collectAsState()
     val hideValues by viewModel.hideValues.collectAsState()
     val isLightTheme by viewModel.isLightTheme.collectAsState()
+    val showOnboarding by viewModel.showOnboarding.collectAsState()
     val planGoals by viewModel.planGoals.collectAsState()
     val syncStatus by viewModel.syncStatus.collectAsState()
     val pendingSyncCount by viewModel.pendingSyncCount.collectAsState()
@@ -326,17 +345,29 @@ private fun MeuBolsoRoot(
     var currentTab by remember { mutableStateOf(MainTab.HOME) }
     var accountsSubTab by remember { mutableStateOf("accounts") }
     var overlayPage by remember { mutableStateOf(OverlayPage.NONE) }
+    var selectedMonth by remember { mutableStateOf(dashboard.todayIso.take(7)) }
 
     var showQuickEntry by remember { mutableStateOf(false) }
     var showTxForm by remember { mutableStateOf(false) }
+    var showFabMenu by remember { mutableStateOf(false) }
+    var showFabMoreSheet by remember { mutableStateOf(false) }
+    var showScreenSwitcher by remember { mutableStateOf(false) }
     var salaryAddTrigger by remember { mutableIntStateOf(0) }
+    var addAccountTrigger by remember { mutableIntStateOf(0) }
+    var addGoalTrigger by remember { mutableIntStateOf(0) }
     var editingTx by remember { mutableStateOf<TransactionEntity?>(null) }
     var presetTxDate by remember { mutableStateOf<String?>(null) }
+    var presetTxType by remember { mutableStateOf<String?>(null) }
+    var presetTxPaymentMethod by remember { mutableStateOf<String?>(null) }
     var quickPresetForForm by remember { mutableStateOf<ParsedQuickEntry?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
-    BackHandler(enabled = overlayPage != OverlayPage.NONE) {
+    BackHandler(enabled = showFabMenu) {
+        showFabMenu = false
+    }
+
+    BackHandler(enabled = overlayPage != OverlayPage.NONE && !showFabMenu) {
         overlayPage = OverlayPage.NONE
     }
 
@@ -349,7 +380,7 @@ private fun MeuBolsoRoot(
     )
 
     val fabRotation by animateFloatAsState(
-        targetValue = if (showTxForm) 45f else 0f,
+        targetValue = if (showFabMenu || showTxForm) 45f else 0f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "fabRot",
     )
@@ -365,73 +396,105 @@ private fun MeuBolsoRoot(
     LaunchedEffect(newTxTrigger) {
         if (newTxTrigger > 0) {
             overlayPage = OverlayPage.NONE
+            showFabMenu = false
             currentTab = MainTab.TRANSACTIONS
             editingTx = null
             quickPresetForForm = null
+            presetTxType = "expense"
+            presetTxPaymentMethod = "pix"
             presetTxDate = dashboard.todayIso
             showTxForm = true
         }
     }
 
-    Scaffold(
+    val currentScreenTitle = when {
+        overlayPage != OverlayPage.NONE -> overlayPage.title
+        currentTab == MainTab.ACCOUNTS && accountsSubTab == "categories" -> "Categorias"
+        else -> currentTab.label
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MbColors.Background),
-        containerColor = MbColors.Background,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = {
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier
-                    .navigationBarsPadding()
-                    .padding(bottom = 86.dp),
-            )
-        },
-        topBar = {
-            Surface(
-                color = MbColors.Background,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding(),
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (overlayPage != OverlayPage.NONE) {
-                            IconButton(onClick = { overlayPage = OverlayPage.NONE }) {
-                                Icon(Icons.Rounded.ArrowBack, contentDescription = "Voltar", tint = MbColors.Fg)
+    ) {
+        Scaffold(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MbColors.Background),
+            containerColor = MbColors.Background,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            snackbarHost = {
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .padding(bottom = 84.dp),
+                )
+            },
+            topBar = {
+                Surface(
+                    color = MbColors.Background,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding(),
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (overlayPage != OverlayPage.NONE) {
+                                IconButton(
+                                    onClick = { overlayPage = OverlayPage.NONE },
+                                    modifier = Modifier.size(36.dp),
+                                ) {
+                                    Icon(Icons.Rounded.ArrowBack, contentDescription = "Voltar", tint = MbColors.Fg)
+                                }
+                                Spacer(Modifier.width(2.dp))
                             }
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = overlayPage.title,
-                                fontSize = 19.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MbColors.Fg,
-                                modifier = Modifier.weight(1f),
-                            )
-                        } else {
-                            Column(modifier = Modifier.weight(1f)) {
-                                AnimatedContent(
-                                    targetState = currentTab.label,
-                                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
-                                    label = "topBarTitle",
-                                ) { title ->
-                                    Text(
-                                        text = title,
-                                        fontSize = 20.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MbColors.Fg,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        showFabMenu = false
+                                        showScreenSwitcher = true
+                                    }
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    AnimatedContent(
+                                        targetState = currentScreenTitle,
+                                        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+                                        label = "topBarTitle",
+                                    ) { title ->
+                                        Text(
+                                            text = title,
+                                            fontSize = 19.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MbColors.Fg,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Icon(
+                                        Icons.Rounded.KeyboardArrowDown,
+                                        contentDescription = "Trocar de tela",
+                                        tint = MbColors.FgMuted,
+                                        modifier = Modifier.size(20.dp),
                                     )
                                 }
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 ) {
                                     val dotColor by animateColorAsState(
                                         targetValue = when {
@@ -447,7 +510,7 @@ private fun MeuBolsoRoot(
                                             append(activePlan?.name ?: "Meu Bolso")
                                             if (pendingSyncCount > 0) append(" · $pendingSyncCount offline")
                                         },
-                                        fontSize = 12.sp,
+                                        fontSize = 11.sp,
                                         color = MbColors.FgMuted,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -455,34 +518,64 @@ private fun MeuBolsoRoot(
                                 }
                             }
 
-                            IconButton(onClick = { overlayPage = OverlayPage.AI }) {
-                                Icon(Icons.Rounded.AutoAwesome, contentDescription = "Assistente IA", tint = MbColors.Purple)
+                            Spacer(Modifier.width(6.dp))
+
+                            // Seletor compacto de mês no topo
+                            Surface(
+                                shape = CircleShape,
+                                color = MbColors.Surface,
+                                border = BorderStroke(0.6.dp, MbColors.Border),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
+                                ) {
+                                    IconButton(
+                                        onClick = { selectedMonth = MoneyAndDates.addYearMonths(selectedMonth, -1) },
+                                        modifier = Modifier.size(28.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.ChevronLeft, contentDescription = "Mês anterior", tint = MbColors.FgMuted, modifier = Modifier.size(17.dp))
+                                    }
+                                    Text(
+                                        text = MoneyAndDates.formatYearMonthPt(selectedMonth).replaceFirstChar { it.uppercase() },
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MbColors.Fg,
+                                    )
+                                    IconButton(
+                                        onClick = { selectedMonth = MoneyAndDates.addYearMonths(selectedMonth, 1) },
+                                        modifier = Modifier.size(28.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.ChevronRight, contentDescription = "Próximo mês", tint = MbColors.FgMuted, modifier = Modifier.size(17.dp))
+                                    }
+                                }
                             }
+
                             IconButton(
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     viewModel.toggleHideValues()
                                 },
+                                modifier = Modifier.size(36.dp),
                             ) {
                                 Icon(
                                     imageVector = if (hideValues) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                                     contentDescription = if (hideValues) "Mostrar valores" else "Ocultar valores",
                                     tint = if (hideValues) MbColors.AccentBright else MbColors.FgMuted,
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
                             IconButton(
                                 onClick = { viewModel.syncNow() },
                                 enabled = syncStatus !is SyncStatus.Syncing,
+                                modifier = Modifier.size(36.dp),
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Sync,
                                     contentDescription = "Sincronizar",
                                     tint = if (syncStatus is SyncStatus.Syncing) MbColors.AccentBright else MbColors.FgMuted,
-                                    modifier = Modifier.rotate(if (syncStatus is SyncStatus.Syncing) syncSpinAngle else 0f),
+                                    modifier = Modifier.size(20.dp).rotate(if (syncStatus is SyncStatus.Syncing) syncSpinAngle else 0f),
                                 )
-                            }
-                            IconButton(onClick = { overlayPage = OverlayPage.SETTINGS }) {
-                                Icon(Icons.Rounded.Settings, contentDescription = "Configurações", tint = MbColors.FgMuted)
                             }
                         }
                     }
@@ -556,41 +649,6 @@ private fun MeuBolsoRoot(
                 }
             }
         },
-        floatingActionButton = {
-            AnimatedVisibility(
-                visible = overlayPage == OverlayPage.NONE,
-                enter = fadeIn(tween(180)),
-                exit = fadeOut(tween(120)),
-            ) {
-                FloatingActionButton(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        if (currentTab == MainTab.SALARY) {
-                            salaryAddTrigger += 1
-                        } else {
-                            editingTx = null
-                            quickPresetForForm = null
-                            presetTxDate = dashboard.todayIso
-                            showTxForm = true
-                        }
-                    },
-                    shape = CircleShape,
-                    containerColor = MbColors.Accent,
-                    contentColor = MbColors.AccentFg,
-                    elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 8.dp),
-                    modifier = Modifier
-                        .navigationBarsPadding()
-                        .padding(bottom = 82.dp)
-                        .bounceClick(0.92f),
-                ) {
-                    Icon(
-                        Icons.Rounded.Add,
-                        contentDescription = if (currentTab == MainTab.SALARY) "Novo evento de renda" else "Novo lançamento",
-                        modifier = Modifier.size(26.dp).rotate(fabRotation),
-                    )
-                }
-            }
-        },
     ) { innerPadding ->
         Box(
             modifier = Modifier
@@ -646,6 +704,10 @@ private fun MeuBolsoRoot(
                         onCheckUpdate = { viewModel.checkForAppUpdate() },
                         onDownloadUpdate = { viewModel.downloadAndInstallUpdate(it) },
                         onInstallReadyUpdate = { viewModel.triggerInstallReadyApk() },
+                        onReopenOnboarding = {
+                            overlayPage = OverlayPage.NONE
+                            viewModel.reopenOnboarding()
+                        },
                         onSignOut = {
                             overlayPage = OverlayPage.NONE
                             viewModel.signOut()
@@ -655,6 +717,8 @@ private fun MeuBolsoRoot(
                     OverlayPage.REPORTS -> ReportsScreen(
                         dashboard = dashboard,
                         hideValues = hideValues,
+                        externalSelectedMonth = selectedMonth,
+                        onExternalSelectMonth = { selectedMonth = it },
                     )
 
                     OverlayPage.AI -> AiAssistantScreen(
@@ -708,6 +772,8 @@ private fun MeuBolsoRoot(
                                 dashboard = dashboard,
                                 hideValues = hideValues,
                                 addEventTrigger = salaryAddTrigger,
+                                externalSelectedMonth = selectedMonth,
+                                onExternalSelectMonth = { selectedMonth = it },
                                 onSavePayEvent = { label, type, dateIso, cents ->
                                     viewModel.savePayEvent(label, type, dateIso, cents)
                                 },
@@ -723,16 +789,22 @@ private fun MeuBolsoRoot(
                                 dashboard = dashboard,
                                 trashTransactions = trashTransactions,
                                 hideValues = hideValues,
+                                externalSelectedMonth = selectedMonth,
+                                onExternalSelectMonth = { selectedMonth = it },
                                 onOpenQuickEntry = { showQuickEntry = true },
                                 onOpenNewForDate = { iso ->
                                     editingTx = null
                                     quickPresetForForm = null
+                                    presetTxType = "expense"
+                                    presetTxPaymentMethod = "pix"
                                     presetTxDate = iso
                                     showTxForm = true
                                 },
                                 onEditTransaction = { tx ->
                                     editingTx = tx
                                     quickPresetForForm = null
+                                    presetTxType = null
+                                    presetTxPaymentMethod = null
                                     presetTxDate = tx.date
                                     showTxForm = true
                                 },
@@ -745,6 +817,10 @@ private fun MeuBolsoRoot(
                                 dashboard = dashboard,
                                 hideValues = hideValues,
                                 initialSubTab = accountsSubTab,
+                                externalSelectedMonth = selectedMonth,
+                                onExternalSelectMonth = { selectedMonth = it },
+                                addAccountTrigger = addAccountTrigger,
+                                addGoalTrigger = addGoalTrigger,
                                 onSaveAccount = { id, name, cents, dateIso, color ->
                                     viewModel.saveAccount(id, name, cents, dateIso, color)
                                 },
@@ -791,101 +867,389 @@ private fun MeuBolsoRoot(
                     }
                 }
             }
+        }
+    }
 
-            // Bottom Navigation flutuante com pílula deslizante em mola (120fps)
-            AnimatedVisibility(
-                visible = overlayPage == OverlayPage.NONE,
-                enter = fadeIn(tween(200)),
-                exit = fadeOut(tween(150)),
+        // Fundo escurecido quando o menu do "+" está aberto (fecha ao tocar fora ou arrastar para baixo)
+        AnimatedVisibility(
+            visible = showFabMenu,
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(120)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Box(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-            ) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(32.dp),
-                    color = MbColors.Surface.copy(alpha = 0.96f),
-                    border = BorderStroke(0.75.dp, MbColors.BorderStrong),
-                    shadowElevation = 14.dp,
-                ) {
-                    BoxWithConstraints(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(62.dp)
-                            .padding(6.dp),
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.56f))
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures { _, dragAmount ->
+                            if (dragAmount > 18f) showFabMenu = false
+                        }
+                    }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
                     ) {
-                        val tabs = MainTab.entries
-                        val slotWidth = maxWidth / tabs.size
-                        val pillOffset by animateDpAsState(
-                            targetValue = slotWidth * currentTab.ordinal,
-                            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
-                            label = "navPillOffset",
-                        )
+                        showFabMenu = false
+                    },
+            )
+        }
 
-                        Box(
-                            modifier = Modifier
-                                .offset(x = pillOffset)
-                                .width(slotWidth)
-                                .fillMaxHeight()
-                                .clip(RoundedCornerShape(24.dp))
-                                .background(MbColors.ActiveSurface),
-                        )
-
-                        Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                            tabs.forEach { tab ->
-                                val selected = currentTab == tab
-                                val iconScale by animateFloatAsState(
-                                    targetValue = if (selected) 1.1f else 1f,
-                                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-                                    label = "tabScale",
-                                )
-                                val contentColor by animateColorAsState(
-                                    targetValue = if (selected) MbColors.AccentBright else MbColors.FgMuted,
-                                    animationSpec = tween(180),
-                                    label = "tabColor",
-                                )
-
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight()
-                                        .clip(RoundedCornerShape(24.dp))
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null,
-                                        ) {
-                                            if (!selected) {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                currentTab = tab
-                                            }
-                                        },
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = tab.icon,
-                                        contentDescription = tab.label,
-                                        tint = contentColor,
-                                        modifier = Modifier.size(20.dp).graphicsLayer {
-                                            scaleX = iconScale
-                                            scaleY = iconScale
-                                        },
-                                    )
-                                    Spacer(Modifier.height(2.dp))
-                                    Text(
-                                        text = tab.label,
-                                        fontSize = 10.sp,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                        color = contentColor,
-                                        maxLines = 1,
-                                    )
+        // Menu curto acima do botão "+" e FAB único no canto inferior direito
+        val showFloatingPlus = overlayPage != OverlayPage.AI && overlayPage != OverlayPage.SETTINGS
+        if (showFloatingPlus) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = 16.dp, bottom = 16.dp),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                AnimatedVisibility(
+                    visible = showFabMenu,
+                    enter = fadeIn(tween(160)) + expandVertically(tween(180), expandFrom = Alignment.Bottom),
+                    exit = fadeOut(tween(120)) + shrinkVertically(tween(150), shrinkTowards = Alignment.Bottom),
+                ) {
+                    Surface(
+                        modifier = Modifier
+                            .widthIn(min = 248.dp, max = 310.dp)
+                            .pointerInput(Unit) {
+                                detectVerticalDragGestures { _, dragAmount ->
+                                    if (dragAmount > 16f) showFabMenu = false
                                 }
-                            }
+                            },
+                        shape = RoundedCornerShape(24.dp),
+                        color = MbColors.SurfaceElevated,
+                        border = BorderStroke(1.dp, MbColors.BorderStrong),
+                        shadowElevation = 18.dp,
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            FabMenuItemRow(
+                                icon = Icons.Rounded.TrendingDown,
+                                iconTint = MbColors.Danger,
+                                label = "Gasto",
+                                subtitle = "Pix, débito ou dinheiro",
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showFabMenu = false
+                                    editingTx = null
+                                    quickPresetForForm = null
+                                    presetTxType = "expense"
+                                    presetTxPaymentMethod = "pix"
+                                    presetTxDate = dashboard.todayIso
+                                    showTxForm = true
+                                },
+                            )
+                            FabMenuItemRow(
+                                icon = Icons.Rounded.TrendingUp,
+                                iconTint = MbColors.AccentBright,
+                                label = "Renda",
+                                subtitle = "Salário, freela ou extra",
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showFabMenu = false
+                                    editingTx = null
+                                    quickPresetForForm = null
+                                    presetTxType = "income"
+                                    presetTxPaymentMethod = "pix"
+                                    presetTxDate = dashboard.todayIso
+                                    showTxForm = true
+                                },
+                            )
+                            FabMenuItemRow(
+                                icon = Icons.Rounded.CreditCard,
+                                iconTint = MbColors.Purple,
+                                label = "Gasto no cartão",
+                                subtitle = "À vista, parcelado ou assinatura",
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showFabMenu = false
+                                    editingTx = null
+                                    quickPresetForForm = null
+                                    presetTxType = "expense"
+                                    presetTxPaymentMethod = "credit_card"
+                                    presetTxDate = dashboard.todayIso
+                                    showTxForm = true
+                                },
+                            )
+                            FabMenuItemRow(
+                                icon = Icons.Rounded.Flag,
+                                iconTint = MbColors.Warning,
+                                label = "Meta",
+                                subtitle = "Novo objetivo de economia",
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showFabMenu = false
+                                    overlayPage = OverlayPage.NONE
+                                    accountsSubTab = "accounts"
+                                    currentTab = MainTab.ACCOUNTS
+                                    addGoalTrigger += 1
+                                },
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                                color = MbColors.Border,
+                            )
+                            FabMenuItemRow(
+                                icon = Icons.Rounded.MoreHoriz,
+                                iconTint = MbColors.FgMuted,
+                                label = "Mais",
+                                subtitle = "Previsão, Contas, Relatórios...",
+                                trailingChevron = true,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showFabMenu = false
+                                    showFabMoreSheet = true
+                                },
+                            )
                         }
                     }
                 }
+
+                FloatingActionButton(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        showFabMenu = !showFabMenu
+                    },
+                    shape = CircleShape,
+                    containerColor = MbColors.Accent,
+                    contentColor = MbColors.AccentFg,
+                    elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 10.dp),
+                    modifier = Modifier
+                        .size(58.dp)
+                        .bounceClick(0.92f),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = if (showFabMenu) "Fechar menu rápido" else "Abrir ações rápidas",
+                        modifier = Modifier
+                            .size(28.dp)
+                            .rotate(fabRotation),
+                    )
+                }
+            }
+        }
+    }
+
+    // Lista de telas ao tocar no nome da tela no topo
+    if (showScreenSwitcher) {
+        val switcherState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showScreenSwitcher = false },
+            sheetState = switcherState,
+            containerColor = MbColors.Background,
+            contentColor = MbColors.Fg,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("Ir para tela", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MbColors.Fg)
+                Text("Principais", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MbColors.FgMuted)
+                NavSheetItemRow(
+                    icon = Icons.Rounded.Home,
+                    iconTint = MbColors.AccentBright,
+                    title = "Início",
+                    selected = overlayPage == OverlayPage.NONE && currentTab == MainTab.HOME,
+                    onClick = {
+                        overlayPage = OverlayPage.NONE
+                        currentTab = MainTab.HOME
+                        showScreenSwitcher = false
+                    },
+                )
+                NavSheetItemRow(
+                    icon = Icons.Rounded.ReceiptLong,
+                    iconTint = MbColors.Danger,
+                    title = "Gastos",
+                    selected = overlayPage == OverlayPage.NONE && currentTab == MainTab.TRANSACTIONS,
+                    onClick = {
+                        overlayPage = OverlayPage.NONE
+                        currentTab = MainTab.TRANSACTIONS
+                        showScreenSwitcher = false
+                    },
+                )
+                NavSheetItemRow(
+                    icon = Icons.Rounded.Payments,
+                    iconTint = MbColors.AccentBright,
+                    title = "Salário",
+                    selected = overlayPage == OverlayPage.NONE && currentTab == MainTab.SALARY,
+                    onClick = {
+                        overlayPage = OverlayPage.NONE
+                        currentTab = MainTab.SALARY
+                        showScreenSwitcher = false
+                    },
+                )
+                NavSheetItemRow(
+                    icon = Icons.Rounded.AccountBalance,
+                    iconTint = MbColors.Info,
+                    title = "Contas e Cartões",
+                    selected = overlayPage == OverlayPage.NONE && currentTab == MainTab.ACCOUNTS && accountsSubTab != "categories",
+                    onClick = {
+                        overlayPage = OverlayPage.NONE
+                        accountsSubTab = "accounts"
+                        currentTab = MainTab.ACCOUNTS
+                        showScreenSwitcher = false
+                    },
+                )
+
+                Spacer(Modifier.height(4.dp))
+                Text("Ferramentas", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MbColors.FgMuted)
+                NavSheetItemRow(
+                    icon = Icons.Rounded.TrendingUp,
+                    iconTint = MbColors.AccentBright,
+                    title = "Previsão",
+                    selected = overlayPage == OverlayPage.NONE && currentTab == MainTab.FORECAST,
+                    onClick = {
+                        overlayPage = OverlayPage.NONE
+                        currentTab = MainTab.FORECAST
+                        showScreenSwitcher = false
+                    },
+                )
+                NavSheetItemRow(
+                    icon = Icons.Rounded.BarChart,
+                    iconTint = MbColors.Info,
+                    title = "Relatórios",
+                    selected = overlayPage == OverlayPage.REPORTS,
+                    onClick = {
+                        overlayPage = OverlayPage.REPORTS
+                        showScreenSwitcher = false
+                    },
+                )
+                NavSheetItemRow(
+                    icon = Icons.Rounded.Category,
+                    iconTint = MbColors.Warning,
+                    title = "Categorias",
+                    selected = overlayPage == OverlayPage.NONE && currentTab == MainTab.ACCOUNTS && accountsSubTab == "categories",
+                    onClick = {
+                        overlayPage = OverlayPage.NONE
+                        accountsSubTab = "categories"
+                        currentTab = MainTab.ACCOUNTS
+                        showScreenSwitcher = false
+                    },
+                )
+                NavSheetItemRow(
+                    icon = Icons.Rounded.AutoAwesome,
+                    iconTint = MbColors.Purple,
+                    title = "Assistente IA",
+                    selected = overlayPage == OverlayPage.AI,
+                    onClick = {
+                        overlayPage = OverlayPage.AI
+                        showScreenSwitcher = false
+                    },
+                )
+                NavSheetItemRow(
+                    icon = Icons.Rounded.Settings,
+                    iconTint = MbColors.FgMuted,
+                    title = "Configurações",
+                    selected = overlayPage == OverlayPage.SETTINGS,
+                    onClick = {
+                        overlayPage = OverlayPage.SETTINGS
+                        showScreenSwitcher = false
+                    },
+                )
+            }
+        }
+    }
+
+    // Lista "Mais" aberta a partir do menu do "+"
+    if (showFabMoreSheet) {
+        val moreSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showFabMoreSheet = false },
+            sheetState = moreSheetState,
+            containerColor = MbColors.Background,
+            contentColor = MbColors.Fg,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("Mais opções", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MbColors.Fg)
+                NavSheetItemRow(
+                    icon = Icons.Rounded.TrendingUp,
+                    iconTint = MbColors.AccentBright,
+                    title = "Previsão",
+                    subtitle = "Projeção dos próximos meses e faturas",
+                    selected = overlayPage == OverlayPage.NONE && currentTab == MainTab.FORECAST,
+                    onClick = {
+                        overlayPage = OverlayPage.NONE
+                        currentTab = MainTab.FORECAST
+                        showFabMoreSheet = false
+                    },
+                )
+                NavSheetItemRow(
+                    icon = Icons.Rounded.AccountBalance,
+                    iconTint = MbColors.Info,
+                    title = "Contas",
+                    subtitle = "Bancos, cartões e limites",
+                    selected = overlayPage == OverlayPage.NONE && currentTab == MainTab.ACCOUNTS && accountsSubTab != "categories",
+                    onClick = {
+                        overlayPage = OverlayPage.NONE
+                        accountsSubTab = "accounts"
+                        currentTab = MainTab.ACCOUNTS
+                        showFabMoreSheet = false
+                    },
+                )
+                NavSheetItemRow(
+                    icon = Icons.Rounded.BarChart,
+                    iconTint = MbColors.AccentBright,
+                    title = "Relatórios",
+                    subtitle = "Gastos por categoria e método",
+                    selected = overlayPage == OverlayPage.REPORTS,
+                    onClick = {
+                        overlayPage = OverlayPage.REPORTS
+                        showFabMoreSheet = false
+                    },
+                )
+                NavSheetItemRow(
+                    icon = Icons.Rounded.Category,
+                    iconTint = MbColors.Warning,
+                    title = "Categorias",
+                    subtitle = "Limites mensais e organização",
+                    selected = overlayPage == OverlayPage.NONE && currentTab == MainTab.ACCOUNTS && accountsSubTab == "categories",
+                    onClick = {
+                        overlayPage = OverlayPage.NONE
+                        accountsSubTab = "categories"
+                        currentTab = MainTab.ACCOUNTS
+                        showFabMoreSheet = false
+                    },
+                )
+                NavSheetItemRow(
+                    icon = Icons.Rounded.AutoAwesome,
+                    iconTint = MbColors.Purple,
+                    title = "Assistente IA",
+                    subtitle = "Simule compras e tire dúvidas dos seus números",
+                    selected = overlayPage == OverlayPage.AI,
+                    onClick = {
+                        overlayPage = OverlayPage.AI
+                        showFabMoreSheet = false
+                    },
+                )
+                NavSheetItemRow(
+                    icon = Icons.Rounded.Settings,
+                    iconTint = MbColors.FgMuted,
+                    title = "Configurações",
+                    subtitle = "Tema, biometria, atualizações e guia",
+                    selected = overlayPage == OverlayPage.SETTINGS,
+                    onClick = {
+                        overlayPage = OverlayPage.SETTINGS
+                        showFabMoreSheet = false
+                    },
+                )
             }
         }
     }
@@ -904,6 +1268,8 @@ private fun MeuBolsoRoot(
                 showQuickEntry = false
                 editingTx = null
                 quickPresetForForm = parsed
+                presetTxType = null
+                presetTxPaymentMethod = null
                 presetTxDate = parsed.date
                 showTxForm = true
             },
@@ -932,6 +1298,8 @@ private fun MeuBolsoRoot(
                     showQuickEntry = false
                     editingTx = null
                     quickPresetForForm = parsed
+                    presetTxType = null
+                    presetTxPaymentMethod = null
                     presetTxDate = parsed.date
                     showTxForm = true
                 }
@@ -945,6 +1313,8 @@ private fun MeuBolsoRoot(
         TransactionFormBottomSheet(
             todayIso = dashboard.todayIso,
             presetDate = presetTxDate,
+            presetType = presetTxType,
+            presetPaymentMethod = presetTxPaymentMethod,
             editing = editingTx,
             quickPreset = quickPresetForForm,
             categories = snap.categories,
@@ -955,6 +1325,8 @@ private fun MeuBolsoRoot(
                 showTxForm = false
                 editingTx = null
                 quickPresetForForm = null
+                presetTxType = null
+                presetTxPaymentMethod = null
             },
             onDelete = { id -> viewModel.deleteTransaction(id) },
             onSave = { existingId, type, desc, cents, date, status, pm, catId, accId, cardId, isSub, subDay, occ, notes ->
@@ -977,7 +1349,106 @@ private fun MeuBolsoRoot(
                 showTxForm = false
                 editingTx = null
                 quickPresetForForm = null
+                presetTxType = null
+                presetTxPaymentMethod = null
             },
         )
+    }
+
+    OnboardingOverlay(
+        visible = showOnboarding,
+        onDismiss = { viewModel.completeOnboarding() },
+        onStartCreateAccount = {
+            viewModel.completeOnboarding()
+            overlayPage = OverlayPage.NONE
+            accountsSubTab = "accounts"
+            currentTab = MainTab.ACCOUNTS
+            addAccountTrigger += 1
+        },
+    )
+}
+
+@Composable
+private fun FabMenuItemRow(
+    icon: ImageVector,
+    iconTint: Color,
+    label: String,
+    subtitle: String,
+    trailingChevron: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(iconTint.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(18.dp))
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, fontSize = 11.sp, color = MbColors.FgMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (trailingChevron) {
+            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MbColors.FgMuted, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+@Composable
+private fun NavSheetItemRow(
+    icon: ImageVector,
+    iconTint: Color,
+    title: String,
+    subtitle: String? = null,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = if (selected) MbColors.Accent.copy(alpha = 0.14f) else MbColors.Surface,
+        border = BorderStroke(1.dp, if (selected) MbColors.Accent.copy(alpha = 0.45f) else MbColors.Border),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(iconTint.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(18.dp))
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    fontSize = 14.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                    color = MbColors.Fg,
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(subtitle, fontSize = 11.sp, color = MbColors.FgMuted)
+                }
+            }
+            if (selected) {
+                Icon(Icons.Rounded.Check, contentDescription = null, tint = MbColors.AccentBright, modifier = Modifier.size(18.dp))
+            }
+        }
     }
 }
