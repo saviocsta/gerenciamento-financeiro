@@ -33,7 +33,7 @@ export interface AppVersionApiResponse {
   checkedAt: string;
 }
 
-export const CURRENT_APP_VERSION = "2.4.0";
+export const CURRENT_APP_VERSION = "2.4.1";
 
 export const ANDROID_RELEASE_TAG = "android-latest";
 export const ANDROID_REPO_SLUG = "saviocsta/gerenciamento-financeiro";
@@ -47,6 +47,16 @@ export const DISMISSED_ANDROID_BUILD_STORAGE_KEY =
 export const OPEN_WHATS_NEW_EVENT = "meubolso:open-whats-new";
 
 export const APP_CHANGELOG: readonly AppReleaseEntry[] = [
+  {
+    version: "2.4.1",
+    date: "2026-12-04",
+    title: "Navegação clássica mais compacta com Contas bem clean no topo",
+    highlights: [
+      "Volta ao fluxo clássico mais prático com barra inferior compacta de 4 abas (Início, Salário, Gastos e Previsão) e botão '+' direto.",
+      "Removida a aba Contas do menu inferior e adicionado um atalho discreto e clean para Contas no cabeçalho superior.",
+      "Mantidos o seletor compacto de data (dd/mm/aaaa), o seletor de dia do mês (1 a 31), o Assistente IA revisado e o guia de introdução para novos usuários.",
+    ],
+  },
   {
     version: "2.4.0",
     date: "2026-12-03",
