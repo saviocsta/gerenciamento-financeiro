@@ -578,9 +578,8 @@ private fun MeuBolsoRoot(
                                 )
                             }
                         }
-                    }
 
-                    // Banner animado de atualização nativa in-app
+                        // Banner animado de atualização nativa in-app
                     val showBanner = overlayPage == OverlayPage.NONE && (
                         updateState is AppUpdateState.Available ||
                             updateState is AppUpdateState.Downloading ||
@@ -920,7 +919,7 @@ private fun MeuBolsoRoot(
                                 }
                             },
                         shape = RoundedCornerShape(24.dp),
-                        color = MbColors.SurfaceElevated,
+                        color = MbColors.SurfaceLight,
                         border = BorderStroke(1.dp, MbColors.BorderStrong),
                         shadowElevation = 18.dp,
                     ) {
@@ -1090,7 +1089,7 @@ private fun MeuBolsoRoot(
                 )
                 NavSheetItemRow(
                     icon = Icons.Rounded.AccountBalance,
-                    iconTint = MbColors.Info,
+                    iconTint = MbColors.AccentBright,
                     title = "Contas e Cartões",
                     selected = overlayPage == OverlayPage.NONE && currentTab == MainTab.ACCOUNTS && accountsSubTab != "categories",
                     onClick = {
@@ -1116,7 +1115,7 @@ private fun MeuBolsoRoot(
                 )
                 NavSheetItemRow(
                     icon = Icons.Rounded.BarChart,
-                    iconTint = MbColors.Info,
+                    iconTint = MbColors.AccentBright,
                     title = "Relatórios",
                     selected = overlayPage == OverlayPage.REPORTS,
                     onClick = {
@@ -1193,7 +1192,7 @@ private fun MeuBolsoRoot(
                 )
                 NavSheetItemRow(
                     icon = Icons.Rounded.AccountBalance,
-                    iconTint = MbColors.Info,
+                    iconTint = MbColors.AccentBright,
                     title = "Contas",
                     subtitle = "Bancos, cartões e limites",
                     selected = overlayPage == OverlayPage.NONE && currentTab == MainTab.ACCOUNTS && accountsSubTab != "categories",
