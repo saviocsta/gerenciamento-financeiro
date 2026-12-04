@@ -479,9 +479,9 @@ export function CanIBuyButton({
                     </p>
                   </div>
                   <div>
-                    <p className="text-[12px] text-[var(--fg-muted)]">Novo disponível/dia</p>
+                    <p className="text-[12px] text-[var(--fg-muted)]">Nova sobra no ciclo</p>
                     <p className="text-[14px] font-medium text-[var(--fg)]">
-                      {formatMoney(evaluation.newAvailablePerDayCents)}
+                      {formatMoney(evaluation.newRemainingInCycleCents)}
                     </p>
                   </div>
                 </div>

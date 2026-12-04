@@ -23,7 +23,7 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="Disponível por dia"
+            android:text="Saldo atual"
             android:textColor="#94A3B8"
             android:textSize="12sp" />
 

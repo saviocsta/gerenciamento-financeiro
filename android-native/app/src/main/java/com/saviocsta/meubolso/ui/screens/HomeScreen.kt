@@ -238,7 +238,7 @@ fun HomeScreen(
             }
         }
 
-        // Card principal hero: Em conta hoje + Disponível por dia animado + Mini sparkline + Sobra no ciclo + Barra animada
+        // Card principal hero: Saldo atual + Mini sparkline + Sobra no ciclo + Barra animada
         item {
             StaggeredAppear(index = 0) {
                 MbHeroCard(cornerRadius = 26.dp, contentPadding = 20.dp) {
@@ -258,15 +258,7 @@ fun HomeScreen(
                                 modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text("Em conta hoje ", fontSize = 11.sp, color = MbColors.FgMuted)
-                                val inAcc = balanceBase?.inAccountsTodayCents ?: 0L
-                                AnimatedBrlText(
-                                    cents = inAcc,
-                                    hideValues = hideValues,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (inAcc < 0L) MbColors.Danger else MbColors.Fg,
-                                )
+                                Text("Contas", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MbColors.Fg)
                                 Icon(
                                     Icons.Rounded.ChevronRight,
                                     contentDescription = null,
@@ -295,10 +287,10 @@ fun HomeScreen(
 
                     Spacer(Modifier.height(16.dp))
 
-                    val perDay = cycle?.availablePerDayCents ?: 0L
-                    val perDayColor = when {
-                        perDay < 0L -> MbColors.Danger
-                        perDay > 0L -> MbColors.Success
+                    val currentBalance = balanceBase?.inAccountsTodayCents ?: 0L
+                    val currentBalanceColor = when {
+                        currentBalance < 0L -> MbColors.Danger
+                        currentBalance > 0L -> MbColors.Success
                         else -> MbColors.Fg
                     }
                     val rem = cycle?.remainingCents ?: 0L
@@ -308,15 +300,15 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Disponível por dia", fontSize = 12.sp, color = MbColors.FgMuted)
+                            Text("Saldo atual", fontSize = 12.sp, color = MbColors.FgMuted)
                             Spacer(Modifier.height(2.dp))
                             AnimatedBrlText(
-                                cents = perDay,
+                                cents = currentBalance,
                                 hideValues = hideValues,
                                 fontSize = 36.sp,
                                 lineHeight = 40.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = perDayColor,
+                                color = currentBalanceColor,
                             )
                             Spacer(Modifier.height(6.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -765,7 +757,7 @@ fun HomeScreen(
         var simAmount by remember { mutableStateOf("") }
         val cents = MoneyAndDates.parseBrlToCents(simAmount)
         val newRemaining = cycle.remainingCents - cents
-        val newPerDay = kotlin.math.floor(newRemaining.toDouble() / cycle.remainingDays.coerceAtLeast(1)).toLong()
+        val currentAfter = (balanceBase?.inAccountsTodayCents ?: 0L) - cents
         ModalBottomSheet(
             onDismissRequest = { showCanIBuy = false },
             containerColor = MbColors.Background,
@@ -808,7 +800,7 @@ fun HomeScreen(
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "Nova sobra: ${MoneyAndDates.formatBrl(newRemaining, hideValues)} · Novo disponível/dia: ${MoneyAndDates.formatBrl(newPerDay, hideValues)}",
+                            text = "Nova sobra: ${MoneyAndDates.formatBrl(newRemaining, hideValues)} · Saldo atual após compra: ${MoneyAndDates.formatBrl(currentAfter, hideValues)}",
                             fontSize = 13.sp,
                             color = MbColors.Fg,
                         )

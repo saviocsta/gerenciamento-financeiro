@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -54,6 +56,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -1011,27 +1014,85 @@ fun AccountsCardsScreen(
     // Sheet Criar / Editar Conta
     if (showAccountModal) {
         val ed = editingAccount
+        val accountSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         var name by remember(ed?.id) { mutableStateOf(ed?.name ?: "") }
         var balance by remember(ed?.id) { mutableStateOf(if (ed != null) MoneyAndDates.centsToInput(ed.initialBalanceCents) else "") }
-        var dateStr by remember(ed?.id) { mutableStateOf(ed?.balanceDate ?: today) }
+        var dateBr by remember(ed?.id) { mutableStateOf(MoneyAndDates.formatIsoBr(ed?.balanceDate ?: today)) }
         var colorHex by remember(ed?.id) { mutableStateOf(ed?.color ?: "#3FB6A0") }
+        var nameError by remember(ed?.id) { mutableStateOf<String?>(null) }
+        var dateError by remember(ed?.id) { mutableStateOf<String?>(null) }
 
-        ModalBottomSheet(onDismissRequest = { showAccountModal = false }, containerColor = MbColors.Background, contentColor = MbColors.Fg) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ModalBottomSheet(
+            onDismissRequest = { showAccountModal = false },
+            sheetState = accountSheetState,
+            containerColor = MbColors.Background,
+            contentColor = MbColors.Fg,
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Text(if (ed != null) "Editar conta bancária" else "Nova conta bancária", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nome da conta") }, placeholder = { Text("Ex.: Nubank, Inter") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = mbTextFieldColors())
-                OutlinedTextField(value = balance, onValueChange = { balance = it }, label = { Text("Saldo inicial (R$)") }, placeholder = { Text("0,00") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = mbTextFieldColors())
-                OutlinedTextField(value = dateStr, onValueChange = { dateStr = it }, label = { Text("Data de início do saldo (AAAA-MM-DD)") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = mbTextFieldColors())
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = {
+                        name = it
+                        if (nameError != null) nameError = null
+                    },
+                    label = { Text("Nome do banco ou conta") },
+                    placeholder = { Text("Ex.: Nubank, Inter, Itaú") },
+                    isError = nameError != null,
+                    supportingText = nameError?.let { err -> { Text(err, color = MbColors.Danger) } },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = mbTextFieldColors(),
+                )
+                OutlinedTextField(
+                    value = balance,
+                    onValueChange = { balance = it },
+                    label = { Text("Saldo atual na conta (R$)") },
+                    placeholder = { Text("0,00") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = mbTextFieldColors(),
+                )
+                OutlinedTextField(
+                    value = dateBr,
+                    onValueChange = {
+                        dateBr = MoneyAndDates.formatBrDateInput(it)
+                        if (dateError != null) dateError = null
+                    },
+                    label = { Text("Válido a partir de (dd/mm/aaaa)") },
+                    placeholder = { Text("dd/mm/aaaa") },
+                    isError = dateError != null,
+                    supportingText = dateError?.let { err -> { Text(err, color = MbColors.Danger) } },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = mbTextFieldColors(),
+                )
                 ColorPickerRow(selectedHex = colorHex, onSelect = { colorHex = it })
                 Button(
                     onClick = {
-                        if (name.isNotBlank()) {
-                            val safeDate = if (Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(dateStr.trim())) dateStr.trim() else today
-                            onSaveAccount(ed?.id, name.trim(), MoneyAndDates.parseBrlToCents(balance), safeDate, colorHex)
+                        val cleanName = name.trim()
+                        val parsedIso = MoneyAndDates.parseBrDateToIso(dateBr)
+                        nameError = if (cleanName.isBlank()) "Informe o nome do banco ou conta." else null
+                        dateError = if (parsedIso == null) "Use uma data válida (dd/mm/aaaa)." else null
+                        if (cleanName.isNotBlank() && parsedIso != null) {
+                            onSaveAccount(ed?.id, cleanName, MoneyAndDates.parseBrlToCents(balance), parsedIso, colorHex)
                             showAccountModal = false
                         }
                     },
-                    enabled = name.isNotBlank(),
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(containerColor = MbColors.Accent, contentColor = MbColors.AccentFg),
@@ -1046,7 +1107,7 @@ fun AccountsCardsScreen(
     adjustingAccountSummary?.let { sum ->
         var targetText by remember(sum.account.id) { mutableStateOf(MoneyAndDates.centsToInput(sum.currentBalanceCents)) }
         ModalBottomSheet(onDismissRequest = { adjustingAccountSummary = null }, containerColor = MbColors.Background, contentColor = MbColors.Fg) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 28.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Ajustar saldo · ${sum.account.name}", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
                 Text("Saldo atual calculado: ${MoneyAndDates.formatBrl(sum.currentBalanceCents, hideValues)}", fontSize = 12.sp, color = MbColors.FgMuted)
                 OutlinedTextField(value = targetText, onValueChange = { targetText = it }, label = { Text("Qual o saldo real hoje no banco? (R$)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = mbTextFieldColors())
@@ -1071,7 +1132,7 @@ fun AccountsCardsScreen(
         var toId by remember { mutableStateOf(activeAccounts[1].id) }
         var amountText by remember { mutableStateOf("") }
         ModalBottomSheet(onDismissRequest = { showTransferModal = false }, containerColor = MbColors.Background, contentColor = MbColors.Fg) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 28.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Transferência entre contas", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
                 Text("Sai de:", fontSize = 12.sp, color = MbColors.FgMuted)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1118,7 +1179,7 @@ fun AccountsCardsScreen(
         var colorHex by remember(ed?.id) { mutableStateOf(ed?.color ?: "#8B5CF6") }
 
         ModalBottomSheet(onDismissRequest = { showCardModal = false }, containerColor = MbColors.Background, contentColor = MbColors.Fg) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 28.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(if (ed != null) "Editar cartão de crédito" else "Novo cartão de crédito", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nome do cartão") }, placeholder = { Text("Ex.: Nubank, PicPay") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = mbTextFieldColors())
                 OutlinedTextField(value = limit, onValueChange = { limit = it }, label = { Text("Limite total (R$)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = mbTextFieldColors())
@@ -1162,7 +1223,7 @@ fun AccountsCardsScreen(
         var limitText by remember(ed?.id) { mutableStateOf(ed?.monthlyLimitCents?.let { MoneyAndDates.centsToInput(it) } ?: "") }
 
         ModalBottomSheet(onDismissRequest = { showCategoryModal = false }, containerColor = MbColors.Background, contentColor = MbColors.Fg) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 28.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(if (ed != null) "Editar categoria" else "Nova categoria", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nome") }, placeholder = { Text("Ex.: Alimentação, Moradia") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = mbTextFieldColors())
                 OutlinedTextField(value = limitText, onValueChange = { limitText = it }, label = { Text("Limite mensal (opcional, R$)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = mbTextFieldColors())
@@ -1194,7 +1255,7 @@ fun AccountsCardsScreen(
         var colorHex by remember(ed?.id) { mutableStateOf(ed?.color ?: "#3FB6A0") }
 
         ModalBottomSheet(onDismissRequest = { showGoalModal = false }, containerColor = MbColors.Background, contentColor = MbColors.Fg) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 28.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(if (ed != null) "Editar meta" else "Nova meta financeira", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
                 OutlinedTextField(
                     value = name,
@@ -1251,7 +1312,7 @@ fun AccountsCardsScreen(
     depositGoal?.let { goal ->
         var amountText by remember(goal.id) { mutableStateOf("") }
         ModalBottomSheet(onDismissRequest = { depositGoal = null }, containerColor = MbColors.Background, contentColor = MbColors.Fg) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 28.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Aportar em ${goal.name}", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
                 Text(
                     "Atual: ${MoneyAndDates.formatBrl(goal.currentCents, hideValues = hideValues)} de ${MoneyAndDates.formatBrl(goal.targetCents, hideValues = hideValues)}",

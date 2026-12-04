@@ -61,7 +61,7 @@ fun AiAssistantScreen(
     val listState = rememberLazyListState()
 
     val quickSuggestions = listOf(
-        "Quanto posso gastar por dia?",
+        "Qual é meu saldo atual?",
         "Resumo das minhas faturas",
         "Onde estou gastando mais?",
         "Como estão os próximos 6 meses?",

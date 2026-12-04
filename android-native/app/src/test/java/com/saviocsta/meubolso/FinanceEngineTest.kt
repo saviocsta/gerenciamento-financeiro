@@ -266,4 +266,18 @@ class FinanceEngineTest {
         assertEquals("2026-12-03", valid.parsedDateIso)
         assertTrue(MoneyAndDates.formatBrl(8750L, hideValues = true).contains("••"))
     }
+
+    @Test
+    fun newAccountInFreshPlanReflectsImmediatelyInCurrentBalance() {
+        val base = AccountAndCycleEngine.resolvePlanBalanceBase(
+            planInitialBalanceCents = 0L,
+            planInitialBalanceDate = "2026-12-03",
+            accounts = listOf(nubankAccount),
+            transactions = emptyList(),
+        )
+        assertTrue(base.usesAccounts)
+        assertEquals(10201L, base.inAccountsTodayCents)
+        assertEquals(1, base.accountsOverview.summaries.size)
+        assertEquals("Nubank", base.accountsOverview.summaries.first().account.name)
+    }
 }

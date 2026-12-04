@@ -4,5 +4,5 @@
     <string name="shortcut_new_expense_short">Novo gasto</string>
     <string name="shortcut_new_expense_long">Lançar novo gasto rápido</string>
     <string name="notification_listener_label">Meu Bolso · Captura de gastos bancários</string>
-    <string name="widget_available_per_day_desc">Mostra quanto você tem disponível por dia e atalho para novo gasto</string>
+    <string name="widget_available_per_day_desc">Mostra seu saldo atual e atalho para novo gasto</string>
 </resources>

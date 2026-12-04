@@ -118,7 +118,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             AiChatMessage(
                 id = "welcome",
                 isUser = false,
-                text = "Olá! Sou o Assistente Financeiro do Meu Bolso. Pergunte sobre seu disponível por dia, faturas, gastos por categoria ou próximos meses.",
+                text = "Olá! Sou o Assistente Financeiro do Meu Bolso. Pergunte sobre seu saldo atual, faturas, gastos por categoria ou próximos meses.",
             ),
         ),
     )
@@ -221,8 +221,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         AvailablePerDayWidgetProvider.updateWidgetData(
             context = app,
-            valueText = MoneyAndDates.formatBrl(cycle.availablePerDayCents, hideValues = false),
-            subtitle = "${cycle.remainingDays} ${if (cycle.remainingDays == 1) "dia" else "dias"} até o pagamento",
+            valueText = MoneyAndDates.formatBrl(balanceBase.inAccountsTodayCents, hideValues = false),
+            subtitle = "Saldo em contas",
             hidden = hidden,
         )
 
@@ -244,8 +244,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
-            if (sessionManager.session.value != null) {
-                syncEngine.syncNow()
+            var lastSyncedUserId: String? = null
+            sessionManager.session.collect { sess ->
+                val uid = sess?.userId
+                if (uid != null && uid != lastSyncedUserId) {
+                    lastSyncedUserId = uid
+                    syncEngine.syncNow()
+                } else if (uid == null) {
+                    lastSyncedUserId = null
+                }
             }
         }
         viewModelScope.launch {
@@ -255,6 +262,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+    }
+
+    private suspend fun ensureActivePlanId(): String? {
+        activePlan.value?.id?.let { return it }
+        val localPlan = repository.dao.getPlansOnce().firstOrNull { !it.isArchived }
+        if (localPlan != null) {
+            sessionManager.setActivePlanId(localPlan.id)
+            return localPlan.id
+        }
+        val created = repository.savePlan(
+            existingId = null,
+            name = "Minhas Finanças",
+            description = "Seu espaço principal para salário e contas do mês",
+            initialBalanceCents = 0L,
+            initialBalanceDate = MoneyAndDates.todayIso(),
+        ).getOrNull() ?: return null
+        sessionManager.setActivePlanId(created.id)
+        return created.id
     }
 
     fun checkForAppUpdate() {
@@ -350,20 +375,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         currentCents: Long,
         color: String,
     ) {
-        val planId = activePlan.value?.id ?: return
-        val cur = sessionManager.goals.value.toMutableList()
-        val item = FinancialGoal(
-            id = existingId ?: java.util.UUID.randomUUID().toString(),
-            planId = planId,
-            name = name.trim(),
-            targetCents = targetCents.coerceAtLeast(100L),
-            currentCents = currentCents.coerceAtLeast(0L),
-            color = color,
-        )
-        val idx = cur.indexOfFirst { it.id == item.id }
-        if (idx >= 0) cur[idx] = item else cur.add(item)
-        sessionManager.saveGoals(cur)
-        showToast("Meta '${item.name}' salva!")
+        viewModelScope.launch {
+            val planId = ensureActivePlanId() ?: run {
+                showToast("Sessão expirada. Entre novamente.")
+                return@launch
+            }
+            val cur = sessionManager.goals.value.toMutableList()
+            val item = FinancialGoal(
+                id = existingId ?: java.util.UUID.randomUUID().toString(),
+                planId = planId,
+                name = name.trim(),
+                targetCents = targetCents.coerceAtLeast(100L),
+                currentCents = currentCents.coerceAtLeast(0L),
+                color = color,
+            )
+            val idx = cur.indexOfFirst { it.id == item.id }
+            if (idx >= 0) cur[idx] = item else cur.add(item)
+            sessionManager.saveGoals(cur)
+            showToast("Meta '${item.name}' salva!")
+        }
     }
 
     fun addGoalDeposit(goalId: String, amountCents: Long) {
@@ -434,8 +464,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         occurrences: Int = 1,
         notes: String = "",
     ) {
-        val planId = activePlan.value?.id ?: return
         viewModelScope.launch {
+            val planId = ensureActivePlanId() ?: run {
+                showToast("Sessão expirada. Entre novamente.")
+                return@launch
+            }
             val res = repository.saveTransactionOfflineFirst(
                 planId = planId,
                 existingId = existingId,
@@ -465,10 +498,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         balanceDate: String,
         color: String,
     ) {
-        val planId = activePlan.value?.id ?: return
         viewModelScope.launch {
+            val planId = ensureActivePlanId() ?: run {
+                showToast("Sessão expirada. Entre novamente.")
+                return@launch
+            }
             val res = repository.saveAccount(planId, existingId, name, initialBalanceCents, balanceDate, color)
-            res.onSuccess { showToast(it) }
+            res.onSuccess { showToast("Conta '${name.trim()}' salva!") }
                 .onFailure { showToast(it.message ?: "Erro ao salvar conta.") }
         }
     }
@@ -480,8 +516,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun adjustAccountBalance(account: AccountEntity, currentBalanceCents: Long, targetBalanceCents: Long) {
-        val planId = activePlan.value?.id ?: return
         viewModelScope.launch {
+            val planId = ensureActivePlanId() ?: run {
+                showToast("Sessão expirada. Entre novamente.")
+                return@launch
+            }
             repository.adjustAccountBalance(planId, account, currentBalanceCents, targetBalanceCents, MoneyAndDates.todayIso())
                 .onSuccess { showToast("Saldo de ${account.name} ajustado.") }
                 .onFailure { showToast(it.message ?: "Erro ao ajustar saldo.") }
@@ -489,8 +528,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun transferBetweenAccounts(from: AccountEntity, to: AccountEntity, amountCents: Long, dateIso: String) {
-        val planId = activePlan.value?.id ?: return
         viewModelScope.launch {
+            val planId = ensureActivePlanId() ?: run {
+                showToast("Sessão expirada. Entre novamente.")
+                return@launch
+            }
             repository.transferBetweenAccounts(planId, from, to, amountCents, dateIso)
                 .onSuccess { showToast(it) }
                 .onFailure { showToast(it.message ?: "Erro ao transferir.") }
@@ -498,8 +540,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun linkOldTransactionsToAccount(account: AccountEntity) {
-        val planId = activePlan.value?.id ?: return
         viewModelScope.launch {
+            val planId = ensureActivePlanId() ?: run {
+                showToast("Sessão expirada. Entre novamente.")
+                return@launch
+            }
             repository.linkOldTransactionsToAccount(planId, account)
                 .onSuccess { showToast(it) }
                 .onFailure { showToast(it.message ?: "Erro ao vincular.") }
@@ -515,8 +560,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         dueDay: Int,
         color: String,
     ) {
-        val planId = activePlan.value?.id ?: return
         viewModelScope.launch {
+            val planId = ensureActivePlanId() ?: run {
+                showToast("Sessão expirada. Entre novamente.")
+                return@launch
+            }
             val res = repository.saveCreditCard(planId, existingId, name, limitCents, personalLimitCents, closingDay, dueDay, color)
             res.onSuccess { showToast(it) }
                 .onFailure { showToast(it.message ?: "Erro ao salvar cartão.") }
@@ -530,8 +578,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveManualCardStatement(card: CreditCardEntity, statementMonth: String, amountCents: Long) {
-        val planId = activePlan.value?.id ?: return
         viewModelScope.launch {
+            val planId = ensureActivePlanId() ?: run {
+                showToast("Sessão expirada. Entre novamente.")
+                return@launch
+            }
             repository.saveManualCardStatement(planId, card, statementMonth, amountCents)
                 .onSuccess { showToast(it) }
                 .onFailure { showToast(it.message ?: "Erro ao salvar fatura manual.") }
@@ -544,8 +595,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         paidAmountCents: Long,
         paidAccountId: String?,
     ) {
-        val planId = activePlan.value?.id ?: return
         viewModelScope.launch {
+            val planId = ensureActivePlanId() ?: run {
+                showToast("Sessão expirada. Entre novamente.")
+                return@launch
+            }
             val res = repository.payCardStatement(
                 planId = planId,
                 card = card,
@@ -565,8 +619,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         description: String,
         amountCents: Long,
     ) {
-        val planId = activePlan.value?.id ?: return
         viewModelScope.launch {
+            val planId = ensureActivePlanId() ?: run {
+                showToast("Sessão expirada. Entre novamente.")
+                return@launch
+            }
             val res = repository.saveCardCredit(
                 planId = planId,
                 card = card,
@@ -587,8 +644,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         color: String,
         monthlyLimitCents: Long?,
     ) {
-        val planId = activePlan.value?.id ?: return
         viewModelScope.launch {
+            val planId = ensureActivePlanId() ?: run {
+                showToast("Sessão expirada. Entre novamente.")
+                return@launch
+            }
             repository.saveCategory(planId, existingId, name, kind, color, monthlyLimitCents)
                 .onSuccess { showToast(it) }
                 .onFailure { showToast(it.message ?: "Erro ao salvar categoria.") }
@@ -617,8 +677,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         cltLoanQ2Cents: Long = 0L,
         cltLoanEndMonth: String? = null,
     ) {
-        val planId = activePlan.value?.id ?: return
         viewModelScope.launch {
+            val planId = ensureActivePlanId() ?: run {
+                showToast("Sessão expirada. Entre novamente.")
+                return@launch
+            }
             repository.savePaySchedule(
                 planId = planId,
                 existingId = existingId,
@@ -653,8 +716,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         dateIso: String,
         amountCents: Long,
     ) {
-        val planId = activePlan.value?.id ?: return
         viewModelScope.launch {
+            val planId = ensureActivePlanId() ?: run {
+                showToast("Sessão expirada. Entre novamente.")
+                return@launch
+            }
             val res = repository.savePayEvent(planId, label, eventType, dateIso, amountCents)
             res.onSuccess { showToast(it) }
                 .onFailure { showToast(it.message ?: "Erro ao salvar evento.") }
@@ -713,8 +779,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun importFileContent(rawContent: String) {
-        val planId = activePlan.value?.id ?: return
         viewModelScope.launch {
+            val planId = ensureActivePlanId() ?: run {
+                showToast("Sessão expirada. Entre novamente.")
+                return@launch
+            }
             val rows = CltAndExtrasEngine.parseImportedFileContent(rawContent, MoneyAndDates.todayIso())
             if (rows.isEmpty()) {
                 showToast("Nenhum lançamento válido encontrado no arquivo (use CSV, OFX ou JSON).")
@@ -746,7 +815,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun sendAiMessage(prompt: String) {
         val clean = prompt.trim()
-        val planId = activePlan.value?.id ?: return
         if (clean.length < 2) return
 
         val userMsg = AiChatMessage("u_${System.currentTimeMillis()}", true, clean)
@@ -754,6 +822,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _aiLoading.value = true
 
         viewModelScope.launch {
+            val planId = ensureActivePlanId()
+            if (planId == null) {
+                _aiLoading.value = false
+                _aiMessages.value = _aiMessages.value + AiChatMessage("a_${System.currentTimeMillis()}", false, buildOfflineAiAnswer(clean), true)
+                return@launch
+            }
             val payload = buildJsonObject {
                 put("planId", planId)
                 put("message", clean)
@@ -812,9 +886,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             } else if (c != null) {
-                appendLine("• Em conta hoje: ${MoneyAndDates.formatBrl(bal?.inAccountsTodayCents ?: 0L)}")
-                appendLine("• Disponível por dia: ${MoneyAndDates.formatBrl(c.availablePerDayCents)} (faltam ${c.remainingDays} dias até ${MoneyAndDates.formatIsoBr(c.nextPayDate)})")
-                appendLine("• Sobra no ciclo: ${MoneyAndDates.formatBrl(c.remainingCents)}")
+                appendLine("• Saldo atual: ${MoneyAndDates.formatBrl(bal?.inAccountsTodayCents ?: 0L)}")
+                appendLine("• Sobra no ciclo: ${MoneyAndDates.formatBrl(c.remainingCents)} (faltam ${c.remainingDays} dias até ${MoneyAndDates.formatIsoBr(c.nextPayDate)})")
                 val nextNeg = d.forecast6m.firstOrNull { it.closingBalanceCents < 0L }
                 if (nextNeg != null) {
                     append("• Atenção: previsão negativa em ${MoneyAndDates.formatYearMonthPt(nextNeg.month)} (${MoneyAndDates.formatBrl(nextNeg.closingBalanceCents)}).")
@@ -831,8 +904,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         imageDataUrl: String,
         onParsed: (ParsedQuickEntry) -> Unit,
     ) {
-        val planId = activePlan.value?.id ?: return
         viewModelScope.launch {
+            val planId = ensureActivePlanId() ?: run {
+                showToast("Sessão expirada. Entre novamente.")
+                return@launch
+            }
             showToast("Lendo comprovante com IA...")
             val payload = buildJsonObject {
                 put("planId", planId)
@@ -871,8 +947,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun approveBankDraft(draft: BankNotificationDraftEntity) {
-        val planId = activePlan.value?.id ?: return
         viewModelScope.launch {
+            val planId = ensureActivePlanId() ?: run {
+                showToast("Sessão expirada. Entre novamente.")
+                return@launch
+            }
             val res = repository.approveBankNotificationDraft(planId, draft)
             res.onSuccess { showToast("Lançamento aprovado e salvo!") }
                 .onFailure { showToast(it.message ?: "Erro ao aprovar.") }

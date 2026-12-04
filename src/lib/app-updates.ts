@@ -33,7 +33,7 @@ export interface AppVersionApiResponse {
   checkedAt: string;
 }
 
-export const CURRENT_APP_VERSION = "2.3.0";
+export const CURRENT_APP_VERSION = "2.3.1";
 
 export const ANDROID_RELEASE_TAG = "android-latest";
 export const ANDROID_REPO_SLUG = "saviocsta/gerenciamento-financeiro";
@@ -47,6 +47,16 @@ export const DISMISSED_ANDROID_BUILD_STORAGE_KEY =
 export const OPEN_WHATS_NEW_EVENT = "meubolso:open-whats-new";
 
 export const APP_CHANGELOG: readonly AppReleaseEntry[] = [
+  {
+    version: "2.3.1",
+    date: "2026-12-03",
+    title: "Correção ao salvar contas bancárias em perfis novos e foco no Saldo atual",
+    highlights: [
+      "Correção crítica no Android para perfis novos: ao criar ou abrir o aplicativo pela primeira vez, o planejamento padrão é garantido automaticamente online e offline, evitando que o salvamento de uma nova conta bancária fosse ignorado.",
+      "Modal 'Nova conta bancária' melhorado: ajusta altura com teclado aberto (rolagem e padding automático), usa data em dd/mm/aaaa e valida o nome do banco diretamente no campo.",
+      "Interface simplificada no Android (Início, Salário, Widget e Assistente) e na Web: removido 'Disponível por dia', deixando em destaque apenas o seu Saldo atual.",
+    ],
+  },
   {
     version: "2.3.0",
     date: "2026-12-03",

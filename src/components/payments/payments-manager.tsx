@@ -827,13 +827,6 @@ export function PaymentsManager({
       100,
   );
 
-  const availablePerDayColor =
-    cycleSummary.availablePerDayCents < 0
-      ? "text-[var(--danger)]"
-      : cycleSummary.availablePerDayCents > 0
-        ? "text-[var(--success)]"
-        : "text-[var(--fg)]";
-
   const remainingCycleColor =
     cycleSummary.remainingCents < 0
       ? "text-[var(--danger)]"
@@ -906,23 +899,13 @@ export function PaymentsManager({
             {/* Valor principal em 36px */}
             <div className="mt-4">
               <p className="text-[12px] font-normal text-[var(--fg-muted)]">
-                Disponível por dia
+                Sobra no ciclo
               </p>
               <p
-                className={`mt-1 text-[36px] font-medium leading-[1.08] tracking-tight tabular-nums ${availablePerDayColor}`}
+                className={`mt-1 text-[36px] font-medium leading-[1.08] tracking-tight tabular-nums ${remainingCycleColor}`}
               >
-                <MoneyValue cents={cycleSummary.availablePerDayCents} />
-              </p>
-            </div>
-
-            {/* Sobra no ciclo embaixo */}
-            <div className="mt-3 flex items-baseline gap-2">
-              <span className="text-[12px] font-normal text-[var(--fg-muted)]">
-                Sobra no ciclo
-              </span>
-              <span className={`text-[14px] font-medium tabular-nums ${remainingCycleColor}`}>
                 <MoneyValue cents={cycleSummary.remainingCents} />
-              </span>
+              </p>
             </div>
 
             {/* Barra do ciclo com datas e dias restantes */}

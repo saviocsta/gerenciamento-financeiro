@@ -9,6 +9,7 @@ import androidx.work.WorkManager
 import com.saviocsta.meubolso.core.auth.SessionManager
 import com.saviocsta.meubolso.data.local.MeuBolsoDao
 import com.saviocsta.meubolso.data.local.PendingSyncOpEntity
+import com.saviocsta.meubolso.data.local.PlanEntity
 import com.saviocsta.meubolso.data.remote.AccountDto
 import com.saviocsta.meubolso.data.remote.CategoryDto
 import com.saviocsta.meubolso.data.remote.CreditCardDto
@@ -20,7 +21,9 @@ import com.saviocsta.meubolso.data.remote.PlanDto
 import com.saviocsta.meubolso.data.remote.ProfileActivePlanDto
 import com.saviocsta.meubolso.data.remote.SupabaseClient
 import com.saviocsta.meubolso.data.remote.TransactionDto
+import com.saviocsta.meubolso.data.remote.toDto
 import com.saviocsta.meubolso.data.remote.toEntity
+import com.saviocsta.meubolso.domain.finance.MoneyAndDates
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -31,6 +34,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import java.util.UUID
 
 sealed interface SyncStatus {
     data object Idle : SyncStatus
@@ -163,8 +169,47 @@ class SyncEngine(
                         )
                     }
 
-                    val plans = plansDef.await().map { it.toEntity() }
-                    val remoteActivePlan = profileDef.await()
+                    var plans = plansDef.await().map { it.toEntity() }
+                    var categoriesList = categoriesDef.await().map { it.toEntity() }
+                    var remoteActivePlan = profileDef.await()
+
+                    val activeSession = sessionManager.session.value
+                    if (plans.none { !it.isArchived } && activeSession != null) {
+                        val defaultPlan = PlanEntity(
+                            id = UUID.randomUUID().toString(),
+                            userId = activeSession.userId,
+                            name = "Minhas Finanças",
+                            description = "Seu espaço principal para salário e contas do mês",
+                            color = "#0F766E",
+                            icon = "wallet",
+                            initialBalanceCents = 0L,
+                            initialBalanceDate = MoneyAndDates.todayIso(),
+                            isArchived = false,
+                            sortOrder = 0,
+                        )
+                        supabase.restUpsert(
+                            "plans",
+                            json.encodeToString(PlanDto.serializer(), defaultPlan.toDto()),
+                        )
+                        runCatching {
+                            supabase.restPatchById(
+                                "profiles",
+                                activeSession.userId,
+                                buildJsonObject { put("active_plan_id", defaultPlan.id) }.toString(),
+                            )
+                        }
+                        runCatching {
+                            val refreshedCats = json.decodeFromString(
+                                ListSerializer(CategoryDto.serializer()),
+                                supabase.restGet("categories", "select=*&order=sort_order.asc&limit=1000"),
+                            ).map { it.toEntity() }
+                            if (refreshedCats.isNotEmpty()) {
+                                categoriesList = refreshedCats
+                            }
+                        }
+                        plans = plans + defaultPlan
+                        remoteActivePlan = defaultPlan.id
+                    }
 
                     // Só substitui se não surgiram novas operações offline durante o pull
                     if (dao.getPendingSyncOps().isEmpty()) {
@@ -173,7 +218,7 @@ class SyncEngine(
                             accounts = accountsDef.await().map { it.toEntity() },
                             cards = cardsDef.await().map { it.toEntity() },
                             statements = statementsDef.await().map { it.toEntity() },
-                            categories = categoriesDef.await().map { it.toEntity() },
+                            categories = categoriesList,
                             transactions = transactionsDef.await().map { it.toEntity() },
                             paySchedules = schedulesDef.await().map { it.toEntity() },
                             payEvents = eventsDef.await().map { it.toEntity() },

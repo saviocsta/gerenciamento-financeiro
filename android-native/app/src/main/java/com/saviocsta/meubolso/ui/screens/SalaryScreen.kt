@@ -177,17 +177,18 @@ fun SalaryScreen(
                             contentPadding = 14.dp,
                             modifier = Modifier.weight(1f),
                         ) {
+                            val currentBalance = dashboard.balanceBase?.inAccountsTodayCents ?: 0L
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null, tint = MbColors.AccentBright, modifier = Modifier.size(16.dp))
-                                Text("Disponível/dia", fontSize = 11.sp, color = MbColors.FgMuted)
+                                Text("Saldo atual", fontSize = 11.sp, color = MbColors.FgMuted)
                             }
                             Spacer(Modifier.height(6.dp))
                             AnimatedBrlText(
-                                cents = cycle.availablePerDayCents,
+                                cents = currentBalance,
                                 hideValues = hideValues,
                                 fontSize = 19.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (cycle.availablePerDayCents < 0L) MbColors.Danger else MbColors.Success,
+                                color = if (currentBalance < 0L) MbColors.Danger else MbColors.Success,
                             )
                         }
                         MbCard(

@@ -366,10 +366,10 @@ export default async function InicioPage({
     categoryAlerts.length > 0 ||
     unconfirmedPastEvents.length > 0;
 
-  const availablePerDayColor =
-    cycleSummary.availablePerDayCents < 0
+  const currentBalanceColor =
+    balanceBase.inAccountsTodayCents < 0
       ? "text-[var(--danger)]"
-      : cycleSummary.availablePerDayCents > 0
+      : balanceBase.inAccountsTodayCents > 0
         ? "text-[var(--success)]"
         : "text-[var(--fg)]";
 
@@ -390,26 +390,13 @@ export default async function InicioPage({
   const cycleBlock = (
     <section className="space-y-4">
       <div className="mb-card p-5">
-        {/* Em conta hoje acima do Disponível por dia (mesma fonte das Contas) */}
+        {/* Atalho Contas e Posso comprar? acima do Saldo atual */}
         <div className="mb-3 flex items-center justify-between gap-2 border-b-[0.5px] border-[var(--border)] pb-3">
           <Link
             href="/categorias?aba=contas"
-            className="inline-flex items-baseline gap-2 transition-opacity hover:opacity-85"
+            className="inline-flex items-baseline gap-1.5 text-[12px] font-medium text-[var(--fg-muted)] transition-opacity hover:text-[var(--fg)] hover:opacity-85"
           >
-            <span className="text-[12px] font-normal text-[var(--fg-muted)]">
-              Em conta hoje
-            </span>
-            <span
-              className={`text-[15px] font-medium tabular-nums ${
-                balanceBase.inAccountsTodayCents < 0
-                  ? "text-[var(--danger)]"
-                  : balanceBase.inAccountsTodayCents > 0
-                    ? "text-[var(--fg)]"
-                    : "text-[var(--fg-muted)]"
-              }`}
-            >
-              <MoneyValue cents={balanceBase.inAccountsTodayCents} />
-            </span>
+            <span>Ver contas →</span>
           </Link>
 
           <CanIBuyButton
@@ -423,15 +410,15 @@ export default async function InicioPage({
           />
         </div>
 
-        {/* Valor principal (36px) */}
+        {/* Valor principal (36px): Saldo atual */}
         <div className="min-w-0">
           <p className="text-[12px] font-normal text-[var(--fg-muted)]">
-            Disponível por dia
+            Saldo atual
           </p>
           <p
-            className={`mt-1 text-[36px] font-medium leading-[1.08] tracking-tight ${availablePerDayColor}`}
+            className={`mt-1 text-[36px] font-medium leading-[1.08] tracking-tight ${currentBalanceColor}`}
           >
-            <MoneyValue cents={cycleSummary.availablePerDayCents} />
+            <MoneyValue cents={balanceBase.inAccountsTodayCents} />
           </p>
         </div>
 
