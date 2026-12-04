@@ -83,6 +83,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -156,7 +157,22 @@ class MainActivity : AppCompatActivity() {
         handleIncomingIntent(intent)
 
         setContent {
-            MeuBolsoTheme {
+            val isLightTheme by viewModel.isLightTheme.collectAsState()
+            LaunchedEffect(isLightTheme) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (isLightTheme) {
+                        SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    },
+                    navigationBarStyle = if (isLightTheme) {
+                        SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    },
+                )
+            }
+            MeuBolsoTheme(isLightTheme = isLightTheme) {
                 MeuBolsoRoot(
                     activity = this,
                     viewModel = viewModel,
@@ -226,6 +242,8 @@ private fun MeuBolsoRoot(
     val biometricEnabled by viewModel.biometricEnabled.collectAsState()
     val remindersEnabled by viewModel.remindersEnabled.collectAsState()
     val hideValues by viewModel.hideValues.collectAsState()
+    val isLightTheme by viewModel.isLightTheme.collectAsState()
+    val planGoals by viewModel.planGoals.collectAsState()
     val syncStatus by viewModel.syncStatus.collectAsState()
     val pendingSyncCount by viewModel.pendingSyncCount.collectAsState()
     val lastSyncAtMs by viewModel.lastSyncAtMs.collectAsState()
@@ -311,6 +329,7 @@ private fun MeuBolsoRoot(
 
     var showQuickEntry by remember { mutableStateOf(false) }
     var showTxForm by remember { mutableStateOf(false) }
+    var salaryAddTrigger by remember { mutableIntStateOf(0) }
     var editingTx by remember { mutableStateOf<TransactionEntity?>(null) }
     var presetTxDate by remember { mutableStateOf<String?>(null) }
     var quickPresetForForm by remember { mutableStateOf<ParsedQuickEntry?>(null) }
@@ -546,10 +565,14 @@ private fun MeuBolsoRoot(
                 FloatingActionButton(
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        editingTx = null
-                        quickPresetForForm = null
-                        presetTxDate = dashboard.todayIso
-                        showTxForm = true
+                        if (currentTab == MainTab.SALARY) {
+                            salaryAddTrigger += 1
+                        } else {
+                            editingTx = null
+                            quickPresetForForm = null
+                            presetTxDate = dashboard.todayIso
+                            showTxForm = true
+                        }
                     },
                     shape = CircleShape,
                     containerColor = MbColors.Accent,
@@ -560,7 +583,11 @@ private fun MeuBolsoRoot(
                         .padding(bottom = 82.dp)
                         .bounceClick(0.92f),
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Novo lançamento", modifier = Modifier.size(26.dp).rotate(fabRotation))
+                    Icon(
+                        Icons.Rounded.Add,
+                        contentDescription = if (currentTab == MainTab.SALARY) "Novo evento de renda" else "Novo lançamento",
+                        modifier = Modifier.size(26.dp).rotate(fabRotation),
+                    )
                 }
             }
         },
@@ -593,6 +620,7 @@ private fun MeuBolsoRoot(
                         pendingSyncCount = pendingSyncCount,
                         lastSyncAtMs = lastSyncAtMs,
                         hideValues = hideValues,
+                        isLightTheme = isLightTheme,
                         biometricEnabled = biometricEnabled,
                         remindersEnabled = remindersEnabled,
                         updateState = updateState,
@@ -612,6 +640,7 @@ private fun MeuBolsoRoot(
                         onImportFileContent = { viewModel.importFileContent(it) },
                         onSyncNow = { viewModel.syncNow() },
                         onToggleHideValues = { viewModel.toggleHideValues() },
+                        onSetLightTheme = { viewModel.setLightTheme(it) },
                         onSetBiometricEnabled = { viewModel.setBiometricEnabled(it) },
                         onSetRemindersEnabled = { viewModel.setRemindersEnabled(it) },
                         onCheckUpdate = { viewModel.checkForAppUpdate() },
@@ -653,6 +682,7 @@ private fun MeuBolsoRoot(
                                 dashboard = dashboard,
                                 hideValues = hideValues,
                                 pendingBankDrafts = pendingBankDrafts,
+                                goals = planGoals,
                                 onOpenAccounts = {
                                     accountsSubTab = "accounts"
                                     currentTab = MainTab.ACCOUNTS
@@ -665,6 +695,10 @@ private fun MeuBolsoRoot(
                                 onOpenQuickEntry = { showQuickEntry = true },
                                 onOpenReports = { overlayPage = OverlayPage.REPORTS },
                                 onOpenAi = { overlayPage = OverlayPage.AI },
+                                onOpenGoals = {
+                                    accountsSubTab = "accounts"
+                                    currentTab = MainTab.ACCOUNTS
+                                },
                                 onToggleBillPaid = { viewModel.toggleTransactionStatus(it) },
                                 onApproveBankDraft = { viewModel.approveBankDraft(it) },
                                 onDismissBankDraft = { viewModel.dismissBankDraft(it) },
@@ -673,6 +707,7 @@ private fun MeuBolsoRoot(
                             MainTab.SALARY -> SalaryScreen(
                                 dashboard = dashboard,
                                 hideValues = hideValues,
+                                addEventTrigger = salaryAddTrigger,
                                 onSavePayEvent = { label, type, dateIso, cents ->
                                     viewModel.savePayEvent(label, type, dateIso, cents)
                                 },
@@ -738,6 +773,14 @@ private fun MeuBolsoRoot(
                                     viewModel.saveCategory(id, name, kind, color, limit)
                                 },
                                 onDeleteCategory = { viewModel.deleteCategory(it) },
+                                goals = planGoals,
+                                onSaveGoal = { id, name, target, curr, color ->
+                                    viewModel.saveGoal(id, name, target, curr, color)
+                                },
+                                onAddGoalDeposit = { goalId, amount ->
+                                    viewModel.addGoalDeposit(goalId, amount)
+                                },
+                                onDeleteGoal = { viewModel.deleteGoal(it) },
                             )
 
                             MainTab.FORECAST -> ForecastScreen(
@@ -907,6 +950,7 @@ private fun MeuBolsoRoot(
             categories = snap.categories,
             creditCards = snap.creditCards,
             accounts = snap.accounts,
+            hideValues = hideValues,
             onDismiss = {
                 showTxForm = false
                 editingTx = null

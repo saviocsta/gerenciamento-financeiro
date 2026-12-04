@@ -1,6 +1,9 @@
 package com.saviocsta.meubolso.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -34,6 +37,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -60,11 +64,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.saviocsta.meubolso.core.auth.FinancialGoal
 import com.saviocsta.meubolso.core.theme.MbColors
 import com.saviocsta.meubolso.core.theme.parseHexColor
 import com.saviocsta.meubolso.data.local.AccountEntity
@@ -108,6 +115,10 @@ fun AccountsCardsScreen(
     onSaveManualStatement: (card: CreditCardEntity, statementMonth: String, amountCents: Long) -> Unit,
     onSaveCategory: (existingId: String?, name: String, kind: String, color: String, monthlyLimitCents: Long?) -> Unit,
     onDeleteCategory: (String) -> Unit,
+    goals: List<FinancialGoal> = emptyList(),
+    onSaveGoal: (existingId: String?, name: String, targetCents: Long, currentCents: Long, color: String) -> Unit = { _, _, _, _, _ -> },
+    onAddGoalDeposit: (goalId: String, amountCents: Long) -> Unit = { _, _ -> },
+    onDeleteGoal: (String) -> Unit = {},
 ) {
     val snap = dashboard.snapshot
     val today = dashboard.todayIso
@@ -127,6 +138,10 @@ fun AccountsCardsScreen(
 
     var editingCategory by remember { mutableStateOf<CategoryEntity?>(null) }
     var showCategoryModal by remember { mutableStateOf(false) }
+
+    var editingGoal by remember { mutableStateOf<FinancialGoal?>(null) }
+    var showGoalModal by remember { mutableStateOf(false) }
+    var depositGoal by remember { mutableStateOf<FinancialGoal?>(null) }
 
     val overview = dashboard.balanceBase?.accountsOverview
     val activeAccounts = remember(snap.accounts) { snap.accounts.filter { it.isActive } }
@@ -357,6 +372,153 @@ fun AccountsCardsScreen(
                                     modifier = Modifier.size(32.dp),
                                 ) {
                                     Icon(Icons.Rounded.DeleteOutline, contentDescription = "Excluir", tint = MbColors.Danger.copy(alpha = 0.85f), modifier = Modifier.size(17.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Seção Metas Financeiras (Progresso circular + aporte rápido)
+                item {
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(Icons.Rounded.Flag, contentDescription = null, tint = MbColors.AccentBright, modifier = Modifier.size(18.dp))
+                            Text("Metas financeiras", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
+                        }
+                        Surface(
+                            onClick = {
+                                editingGoal = null
+                                showGoalModal = true
+                            },
+                            shape = RoundedCornerShape(50),
+                            color = MbColors.ActiveSurface,
+                            border = BorderStroke(0.6.dp, MbColors.Accent.copy(alpha = 0.45f)),
+                            modifier = Modifier.bounceClick(0.95f),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, tint = MbColors.AccentBright, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Nova meta", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MbColors.AccentBright)
+                            }
+                        }
+                    }
+                }
+
+                if (goals.isEmpty()) {
+                    item {
+                        MbCard(
+                            cornerRadius = 20.dp,
+                            contentPadding = 16.dp,
+                            onClick = {
+                                editingGoal = null
+                                showGoalModal = true
+                            },
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MbColors.ActiveSurface),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(Icons.Rounded.Flag, contentDescription = null, tint = MbColors.AccentBright, modifier = Modifier.size(20.dp))
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Defina novas metas", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
+                                    Text("Reserva de emergência, viagem ou moto com progresso visual.", fontSize = 12.sp, color = MbColors.FgMuted)
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Icon(Icons.Rounded.Add, contentDescription = "Criar meta", tint = MbColors.AccentBright, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    }
+                } else {
+                    items(goals, key = { it.id }) { goal ->
+                        val goalColor = parseHexColor(goal.color, MbColors.AccentBright)
+                        val target = goal.targetCents.coerceAtLeast(1L)
+                        val ratio = (goal.currentCents.toFloat() / target.toFloat()).coerceIn(0f, 1f)
+                        val pct = (ratio * 100f).toInt()
+                        val animProgress by animateFloatAsState(
+                            targetValue = ratio,
+                            animationSpec = tween(durationMillis = 550),
+                            label = "goalRing_${goal.id}",
+                        )
+                        val trackColor = MbColors.BorderStrong
+
+                        MbCard(cornerRadius = 20.dp, contentPadding = 14.dp) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier.size(56.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Canvas(modifier = Modifier.size(52.dp)) {
+                                        val strokeW = 5.5.dp.toPx()
+                                        drawArc(
+                                            color = trackColor,
+                                            startAngle = -90f,
+                                            sweepAngle = 360f,
+                                            useCenter = false,
+                                            style = Stroke(width = strokeW),
+                                        )
+                                        drawArc(
+                                            color = goalColor,
+                                            startAngle = -90f,
+                                            sweepAngle = 360f * animProgress,
+                                            useCenter = false,
+                                            style = Stroke(width = strokeW, cap = StrokeCap.Round),
+                                        )
+                                    }
+                                    Text("$pct%", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MbColors.Fg)
+                                }
+
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(goal.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Spacer(Modifier.height(3.dp))
+                                    Text(
+                                        "${MoneyAndDates.formatBrl(goal.currentCents, hideValues = hideValues)} / ${MoneyAndDates.formatBrl(goal.targetCents, hideValues = hideValues)}",
+                                        fontSize = 12.sp,
+                                        color = MbColors.FgMuted,
+                                    )
+                                }
+
+                                Surface(
+                                    onClick = { depositGoal = goal },
+                                    shape = RoundedCornerShape(50),
+                                    color = goalColor.copy(alpha = 0.16f),
+                                    border = BorderStroke(0.6.dp, goalColor.copy(alpha = 0.5f)),
+                                    modifier = Modifier.bounceClick(0.95f),
+                                ) {
+                                    Text(
+                                        "+ Aportar",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = goalColor,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    )
+                                }
+                                Spacer(Modifier.width(2.dp))
+                                IconButton(
+                                    onClick = { onDeleteGoal(goal.id) },
+                                    modifier = Modifier.size(30.dp),
+                                ) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Excluir meta", tint = MbColors.Danger.copy(alpha = 0.85f), modifier = Modifier.size(16.dp))
                                 }
                             }
                         }
@@ -1018,6 +1180,108 @@ fun AccountsCardsScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = MbColors.Accent, contentColor = MbColors.AccentFg),
                 ) {
                     Text(if (ed != null) "Salvar alterações" else "Salvar categoria", fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+
+    // Sheet Criar / Editar Meta Financeira
+    if (showGoalModal) {
+        val ed = editingGoal
+        var name by remember(ed?.id) { mutableStateOf(ed?.name ?: "") }
+        var targetText by remember(ed?.id) { mutableStateOf(ed?.targetCents?.let { MoneyAndDates.centsToInput(it) } ?: "") }
+        var currentText by remember(ed?.id) { mutableStateOf(ed?.currentCents?.let { MoneyAndDates.centsToInput(it) } ?: "") }
+        var colorHex by remember(ed?.id) { mutableStateOf(ed?.color ?: "#3FB6A0") }
+
+        ModalBottomSheet(onDismissRequest = { showGoalModal = false }, containerColor = MbColors.Background, contentColor = MbColors.Fg) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(if (ed != null) "Editar meta" else "Nova meta financeira", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Nome da meta") },
+                    placeholder = { Text("Ex.: Reserva de emergência") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = mbTextFieldColors(),
+                )
+                OutlinedTextField(
+                    value = targetText,
+                    onValueChange = { targetText = it },
+                    label = { Text("Valor alvo (R$)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = mbTextFieldColors(),
+                )
+                OutlinedTextField(
+                    value = currentText,
+                    onValueChange = { currentText = it },
+                    label = { Text("Já guardado (R$, opcional)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = mbTextFieldColors(),
+                )
+                ColorPickerRow(selectedHex = colorHex, onSelect = { colorHex = it })
+                Button(
+                    onClick = {
+                        val targetCents = MoneyAndDates.parseBrlToCents(targetText)
+                        val currentCents = MoneyAndDates.parseBrlToCents(currentText)
+                        if (name.isNotBlank() && targetCents > 0L) {
+                            onSaveGoal(ed?.id, name.trim(), targetCents, currentCents, colorHex)
+                            showGoalModal = false
+                        }
+                    },
+                    enabled = name.isNotBlank() && MoneyAndDates.parseBrlToCents(targetText) > 0L,
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(containerColor = MbColors.Accent, contentColor = MbColors.AccentFg),
+                ) {
+                    Text(if (ed != null) "Salvar alterações" else "Criar meta", fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+
+    // Sheet Aportar em Meta Financeira
+    depositGoal?.let { goal ->
+        var amountText by remember(goal.id) { mutableStateOf("") }
+        ModalBottomSheet(onDismissRequest = { depositGoal = null }, containerColor = MbColors.Background, contentColor = MbColors.Fg) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Aportar em ${goal.name}", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
+                Text(
+                    "Atual: ${MoneyAndDates.formatBrl(goal.currentCents, hideValues = hideValues)} de ${MoneyAndDates.formatBrl(goal.targetCents, hideValues = hideValues)}",
+                    fontSize = 12.sp,
+                    color = MbColors.FgMuted,
+                )
+                OutlinedTextField(
+                    value = amountText,
+                    onValueChange = { amountText = it },
+                    label = { Text("Valor do aporte (R$)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = mbTextFieldColors(),
+                )
+                Button(
+                    onClick = {
+                        val cents = MoneyAndDates.parseBrlToCents(amountText)
+                        if (cents > 0L) {
+                            onAddGoalDeposit(goal.id, cents)
+                            depositGoal = null
+                        }
+                    },
+                    enabled = MoneyAndDates.parseBrlToCents(amountText) > 0L,
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(containerColor = MbColors.Accent, contentColor = MbColors.AccentFg),
+                ) {
+                    Text("Adicionar aporte", fontWeight = FontWeight.SemiBold)
                 }
             }
         }

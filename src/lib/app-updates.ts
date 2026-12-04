@@ -33,7 +33,7 @@ export interface AppVersionApiResponse {
   checkedAt: string;
 }
 
-export const CURRENT_APP_VERSION = "2.2.0";
+export const CURRENT_APP_VERSION = "2.3.0";
 
 export const ANDROID_RELEASE_TAG = "android-latest";
 export const ANDROID_REPO_SLUG = "saviocsta/gerenciamento-financeiro";
@@ -47,6 +47,16 @@ export const DISMISSED_ANDROID_BUILD_STORAGE_KEY =
 export const OPEN_WHATS_NEW_EVENT = "meubolso:open-whats-new";
 
 export const APP_CHANGELOG: readonly AppReleaseEntry[] = [
+  {
+    version: "2.3.0",
+    date: "2026-12-03",
+    title: "Novo visual esmeralda, Tema Claro/Escuro, Metas, Salário corrigido e Novo lançamento reorganizado",
+    highlights: [
+      "Formulário 'Novo lançamento' reorganizado: valor em destaque com R$ fixo no topo e teclado numérico, seções Quanto / Quando / Como pagou / Onde / Categoria, data em dd/mm/aaaa com atalhos Hoje e Ontem, Pendente/Pago ao lado da data, remoção de 'Pix no crédito', cartão de crédito ocultando Conta, campos próprios para Parcelado e Assinatura, grade de categorias em 3 colunas iguais e botão Salvar sempre ativo destacando erros no campo.",
+      "Correção na aba Salário: tocar no botão '+' agora abre diretamente 'Novo evento de renda' em vez de gastos.",
+      "Novo visual e mais gráficos: alerta de vencimento próximo e mini sparkline no Início, distribuição semanal (S1–S4) em Salário, rosca de Gastos por categoria em Gastos, Metas financeiras com anel de progresso circular em Contas e alternador de Tema Escuro/Claro em Configurações.",
+    ],
+  },
   {
     version: "2.2.0",
     date: "2026-12-03",

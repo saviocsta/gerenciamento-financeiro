@@ -31,6 +31,33 @@ object MoneyAndDates {
         return if (parts.size == 3) "${parts[2]}/${parts[1]}/${parts[0]}" else iso
     }
 
+    /**
+     * Converte data digitada em `dd/mm/aaaa` para ISO `YYYY-MM-DD`, validando dias reais do mês.
+     */
+    fun parseBrDateToIso(br: String): String? {
+        val match = Regex("^(\\d{2})/(\\d{2})/(\\d{4})$").matchEntire(br.trim()) ?: return null
+        val day = match.groupValues[1].toIntOrNull() ?: return null
+        val month = match.groupValues[2].toIntOrNull() ?: return null
+        val year = match.groupValues[3].toIntOrNull() ?: return null
+        if (year !in 1900..2100 || month !in 1..12) return null
+        return runCatching {
+            LocalDate.of(year, month, day).format(ISO_FMT)
+        }.getOrNull()
+    }
+
+    /**
+     * Formata dígitos digitados progressivamente no padrão `dd/mm/aaaa`.
+     */
+    fun formatBrDateInput(raw: String): String {
+        val digits = raw.filter { it.isDigit() }.take(8)
+        return buildString {
+            digits.forEachIndexed { idx, c ->
+                if (idx == 2 || idx == 4) append('/')
+                append(c)
+            }
+        }
+    }
+
     fun formatShortDayMonth(iso: String): String {
         val parts = iso.take(10).split("-")
         return if (parts.size == 3) "${parts[2]}/${parts[1]}" else iso

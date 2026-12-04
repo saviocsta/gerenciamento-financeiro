@@ -5,6 +5,9 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 
 data class AuthSession(
     val userId: String,
@@ -14,9 +17,20 @@ data class AuthSession(
     val expiresAtEpochSec: Long,
 )
 
+@Serializable
+data class FinancialGoal(
+    val id: String,
+    val planId: String,
+    val name: String,
+    val targetCents: Long,
+    val currentCents: Long,
+    val color: String = "#3FB6A0",
+)
+
 class SessionManager(context: Context) {
     private val prefs: SharedPreferences =
         context.getSharedPreferences("meubolso_native_session", Context.MODE_PRIVATE)
+    private val json = Json { ignoreUnknownKeys = true }
 
     private val _session = MutableStateFlow(loadSession())
     val session: StateFlow<AuthSession?> = _session.asStateFlow()
@@ -30,8 +44,27 @@ class SessionManager(context: Context) {
     private val _biometricEnabled = MutableStateFlow(prefs.getBoolean(KEY_BIOMETRIC_ENABLED, false))
     val biometricEnabled: StateFlow<Boolean> = _biometricEnabled.asStateFlow()
 
+    private val _isLightTheme = MutableStateFlow(prefs.getBoolean(KEY_LIGHT_THEME, false))
+    val isLightTheme: StateFlow<Boolean> = _isLightTheme.asStateFlow()
+
     private val _lastSyncAtMs = MutableStateFlow(prefs.getLong(KEY_LAST_SYNC_MS, 0L))
     val lastSyncAtMs: StateFlow<Long> = _lastSyncAtMs.asStateFlow()
+
+    private val _goals = MutableStateFlow(loadGoals())
+    val goals: StateFlow<List<FinancialGoal>> = _goals.asStateFlow()
+
+    private fun loadGoals(): List<FinancialGoal> {
+        val raw = prefs.getString(KEY_GOALS_JSON, null) ?: return emptyList()
+        return runCatching {
+            json.decodeFromString(ListSerializer(FinancialGoal.serializer()), raw)
+        }.getOrDefault(emptyList())
+    }
+
+    fun saveGoals(list: List<FinancialGoal>) {
+        val encoded = json.encodeToString(ListSerializer(FinancialGoal.serializer()), list)
+        prefs.edit().putString(KEY_GOALS_JSON, encoded).apply()
+        _goals.value = list
+    }
 
     private fun loadSession(): AuthSession? {
         val userId = prefs.getString(KEY_USER_ID, null) ?: return null
@@ -78,6 +111,11 @@ class SessionManager(context: Context) {
         _biometricEnabled.value = enabled
     }
 
+    fun setLightTheme(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_LIGHT_THEME, enabled).apply()
+        _isLightTheme.value = enabled
+    }
+
     fun setLastSyncAtMs(timestampMs: Long) {
         prefs.edit().putLong(KEY_LAST_SYNC_MS, timestampMs).apply()
         _lastSyncAtMs.value = timestampMs
@@ -107,6 +145,8 @@ class SessionManager(context: Context) {
         private const val KEY_ACTIVE_PLAN_ID = "active_plan_id"
         private const val KEY_HIDE_VALUES = "hide_values"
         private const val KEY_BIOMETRIC_ENABLED = "biometric_enabled"
+        private const val KEY_LIGHT_THEME = "light_theme"
         private const val KEY_LAST_SYNC_MS = "last_sync_ms"
+        private const val KEY_GOALS_JSON = "financial_goals_json"
     }
 }

@@ -2,11 +2,14 @@ package com.saviocsta.meubolso.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -32,9 +35,13 @@ import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CreditCard
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.TrendingDown
+import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -54,7 +61,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +75,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.saviocsta.meubolso.core.auth.FinancialGoal
 import com.saviocsta.meubolso.core.theme.MbColors
 import com.saviocsta.meubolso.core.theme.parseHexColor
 import com.saviocsta.meubolso.data.local.BankNotificationDraftEntity
@@ -92,12 +106,14 @@ fun HomeScreen(
     dashboard: ComputedDashboardState,
     hideValues: Boolean,
     pendingBankDrafts: List<BankNotificationDraftEntity>,
+    goals: List<FinancialGoal> = emptyList(),
     onOpenAccounts: () -> Unit,
     onOpenCards: () -> Unit,
     onOpenTransactions: () -> Unit,
     onOpenQuickEntry: () -> Unit,
     onOpenReports: () -> Unit,
     onOpenAi: () -> Unit,
+    onOpenGoals: () -> Unit = onOpenAccounts,
     onToggleBillPaid: (String) -> Unit,
     onApproveBankDraft: (BankNotificationDraftEntity) -> Unit,
     onDismissBankDraft: (String) -> Unit,
@@ -150,6 +166,14 @@ fun HomeScreen(
         (nonCard + statements).sortedBy { it.dateIso }
     }
 
+    val urgentBill = remember(upcomingBills, today) {
+        val limitIso = MoneyAndDates.addDaysIso(today, 2L)
+        upcomingBills.firstOrNull { it.dateIso <= limitIso }
+    }
+    val completedGoalsCount = remember(goals) {
+        goals.count { it.targetCents > 0L && it.currentCents >= it.targetCents }
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -157,7 +181,64 @@ fun HomeScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 104.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Card principal hero: Em conta hoje + Disponível por dia animado + Sobra no ciclo + Barra animada
+        if (urgentBill != null) {
+            item {
+                StaggeredAppear(index = 0) {
+                    MbCard(
+                        cornerRadius = 20.dp,
+                        contentPadding = 14.dp,
+                        containerColor = MbColors.Danger.copy(alpha = 0.12f),
+                        borderColor = MbColors.Danger.copy(alpha = 0.45f),
+                        onClick = { if (urgentBill.isCardStatement) onOpenCards() else onOpenTransactions() },
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MbColors.Danger.copy(alpha = 0.22f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Rounded.WarningAmber,
+                                    contentDescription = null,
+                                    tint = MbColors.Danger,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (urgentBill.dateIso < today) "Conta vencida" else "Conta próxima do vencimento",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MbColors.Danger,
+                                )
+                                Text(
+                                    text = "${urgentBill.title} · ${MoneyAndDates.formatIsoBr(urgentBill.dateIso)}",
+                                    fontSize = 13.sp,
+                                    color = MbColors.Fg,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = MoneyAndDates.formatBrl(urgentBill.amountCents, hideValues = hideValues),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MbColors.Danger,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Card principal hero: Em conta hoje + Disponível por dia animado + Mini sparkline + Sobra no ciclo + Barra animada
         item {
             StaggeredAppear(index = 0) {
                 MbHeroCard(cornerRadius = 26.dp, contentPadding = 20.dp) {
@@ -214,38 +295,103 @@ fun HomeScreen(
 
                     Spacer(Modifier.height(16.dp))
 
-                    Text("Disponível por dia", fontSize = 12.sp, color = MbColors.FgMuted)
-                    Spacer(Modifier.height(2.dp))
                     val perDay = cycle?.availablePerDayCents ?: 0L
                     val perDayColor = when {
                         perDay < 0L -> MbColors.Danger
                         perDay > 0L -> MbColors.Success
                         else -> MbColors.Fg
                     }
-                    AnimatedBrlText(
-                        cents = perDay,
-                        hideValues = hideValues,
-                        fontSize = 38.sp,
-                        lineHeight = 42.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = perDayColor,
-                    )
+                    val rem = cycle?.remainingCents ?: 0L
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Disponível por dia", fontSize = 12.sp, color = MbColors.FgMuted)
+                            Spacer(Modifier.height(2.dp))
+                            AnimatedBrlText(
+                                cents = perDay,
+                                hideValues = hideValues,
+                                fontSize = 36.sp,
+                                lineHeight = 40.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = perDayColor,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Sobra no ciclo  ", fontSize = 12.sp, color = MbColors.FgMuted)
+                                AnimatedBrlText(
+                                    cents = rem,
+                                    hideValues = hideValues,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = when {
+                                        rem < 0L -> MbColors.Danger
+                                        rem > 0L -> MbColors.Success
+                                        else -> MbColors.Fg
+                                    },
+                                )
+                            }
+                        }
 
-                    Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Sobra no ciclo  ", fontSize = 12.sp, color = MbColors.FgMuted)
-                        val rem = cycle?.remainingCents ?: 0L
-                        AnimatedBrlText(
-                            cents = rem,
-                            hideValues = hideValues,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = when {
-                                rem < 0L -> MbColors.Danger
-                                rem > 0L -> MbColors.Success
-                                else -> MbColors.Fg
-                            },
-                        )
+                        if (!hideValues && cycle != null) {
+                            Spacer(Modifier.width(10.dp))
+                            val sparkAccent = if (rem < 0L) MbColors.Danger else MbColors.AccentBright
+                            val sparkAnim by animateFloatAsState(
+                                targetValue = 1f,
+                                animationSpec = tween(durationMillis = 650),
+                                label = "homeSparkAnim",
+                            )
+                            val openingNorm = (cycle.openingBalanceCents.coerceAtLeast(0L)).toFloat()
+                            val inflowNorm = (cycle.openingBalanceCents + cycle.totalInflowsCents).coerceAtLeast(1L).toFloat()
+                            val midNorm = ((openingNorm + inflowNorm) * 0.54f)
+                            val afterOutNorm = (inflowNorm - cycle.totalOutflowsCents * 0.65f).coerceAtLeast(0f)
+                            val remNorm = rem.coerceAtLeast(0L).toFloat()
+                            val pts = listOf(openingNorm, midNorm, inflowNorm, afterOutNorm, remNorm)
+                            val maxVal = (pts.maxOrNull() ?: 1f).coerceAtLeast(1f)
+                            Canvas(
+                                modifier = Modifier
+                                    .width(96.dp)
+                                    .height(52.dp),
+                            ) {
+                                val w = size.width
+                                val h = size.height
+                                val padY = 6f
+                                val usableH = (h - padY * 2f).coerceAtLeast(1f)
+                                val coords = pts.mapIndexed { idx, v ->
+                                    val x = if (pts.size <= 1) w else (idx.toFloat() / (pts.size - 1)) * w
+                                    val ratio = (v / maxVal).coerceIn(0.06f, 1f) * sparkAnim
+                                    val y = h - padY - (ratio * usableH)
+                                    Offset(x, y)
+                                }
+                                val linePath = Path().apply {
+                                    coords.forEachIndexed { idx, p ->
+                                        if (idx == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y)
+                                    }
+                                }
+                                val fillPath = Path().apply {
+                                    addPath(linePath)
+                                    lineTo(coords.last().x, h)
+                                    lineTo(coords.first().x, h)
+                                    close()
+                                }
+                                drawPath(
+                                    path = fillPath,
+                                    brush = Brush.verticalGradient(
+                                        listOf(sparkAccent.copy(alpha = 0.28f), Color.Transparent),
+                                    ),
+                                )
+                                drawPath(
+                                    path = linePath,
+                                    color = sparkAccent,
+                                    style = Stroke(width = 4.5f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                                )
+                                val lastPt = coords.last()
+                                drawCircle(color = sparkAccent.copy(alpha = 0.30f), radius = 10f, center = lastPt)
+                                drawCircle(color = sparkAccent, radius = 5f, center = lastPt)
+                            }
+                        }
                     }
 
                     if (cycle != null) {
@@ -316,6 +462,86 @@ fun HomeScreen(
                                     color = MbColors.Danger,
                                 )
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3 KPIs rápidos do ciclo: Receitas, Despesas e Metas
+        item {
+            StaggeredAppear(index = 1) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Surface(
+                        onClick = onOpenTransactions,
+                        modifier = Modifier.weight(1f).bounceClick(0.96f),
+                        shape = RoundedCornerShape(18.dp),
+                        color = MbColors.Surface,
+                        border = BorderStroke(0.6.dp, MbColors.Border),
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Icon(Icons.Rounded.TrendingUp, contentDescription = null, tint = MbColors.Success, modifier = Modifier.size(14.dp))
+                                Text("Receitas", fontSize = 11.sp, color = MbColors.FgMuted)
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            AnimatedBrlText(
+                                cents = cycle?.totalInflowsCents ?: 0L,
+                                hideValues = hideValues,
+                                prefix = "+",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MbColors.Success,
+                            )
+                        }
+                    }
+                    Surface(
+                        onClick = onOpenTransactions,
+                        modifier = Modifier.weight(1f).bounceClick(0.96f),
+                        shape = RoundedCornerShape(18.dp),
+                        color = MbColors.Surface,
+                        border = BorderStroke(0.6.dp, MbColors.Border),
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Icon(Icons.Rounded.TrendingDown, contentDescription = null, tint = MbColors.Danger, modifier = Modifier.size(14.dp))
+                                Text("Despesas", fontSize = 11.sp, color = MbColors.FgMuted)
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            AnimatedBrlText(
+                                cents = cycle?.totalOutflowsCents ?: 0L,
+                                hideValues = hideValues,
+                                prefix = "-",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MbColors.Danger,
+                            )
+                        }
+                    }
+                    Surface(
+                        onClick = onOpenGoals,
+                        modifier = Modifier.weight(1f).bounceClick(0.96f),
+                        shape = RoundedCornerShape(18.dp),
+                        color = MbColors.Surface,
+                        border = BorderStroke(0.6.dp, MbColors.Border),
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Icon(Icons.Rounded.Flag, contentDescription = null, tint = MbColors.AccentBright, modifier = Modifier.size(14.dp))
+                                Text("Metas", fontSize = 11.sp, color = MbColors.FgMuted)
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = if (goals.isEmpty()) "Criar meta" else "$completedGoalsCount/${goals.size}",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MbColors.Fg,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
@@ -456,85 +682,76 @@ fun HomeScreen(
             }
         }
 
-        // Atalhos rápidos 2x2 com bounce tátil (Lançar rápido, Contas, Relatórios, Assistente IA)
+        // CTA principal Lançar rápido + atalhos secundários compactos
         item {
             StaggeredAppear(index = 2) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    Button(
+                        onClick = onOpenQuickEntry,
+                        modifier = Modifier.fillMaxWidth().height(50.dp).bounceClick(0.97f),
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MbColors.Accent,
+                            contentColor = MbColors.AccentFg,
+                        ),
                     ) {
-                        Surface(
-                            onClick = onOpenQuickEntry,
-                            modifier = Modifier.weight(1f).bounceClick(0.96f),
-                            shape = RoundedCornerShape(18.dp),
-                            color = MbColors.ActiveSurface,
-                            border = BorderStroke(0.6.dp, MbColors.Accent.copy(alpha = 0.45f)),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 13.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                            ) {
-                                Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = MbColors.AccentBright, modifier = Modifier.size(17.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Lançar rápido", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MbColors.AccentBright)
-                            }
-                        }
-                        Surface(
-                            onClick = onOpenAccounts,
-                            modifier = Modifier.weight(1f).bounceClick(0.96f),
-                            shape = RoundedCornerShape(18.dp),
-                            color = MbColors.Surface,
-                            border = BorderStroke(0.6.dp, MbColors.Border),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 13.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                            ) {
-                                Icon(Icons.Rounded.AccountBalance, contentDescription = null, tint = MbColors.Accent, modifier = Modifier.size(17.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Contas e cartões", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
-                            }
-                        }
+                        Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Lançar rápido", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Surface(
-                            onClick = onOpenReports,
+                            onClick = onOpenAccounts,
                             modifier = Modifier.weight(1f).bounceClick(0.96f),
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(16.dp),
                             color = MbColors.Surface,
                             border = BorderStroke(0.6.dp, MbColors.Border),
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 13.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center,
                             ) {
-                                Icon(Icons.Rounded.BarChart, contentDescription = null, tint = MbColors.Accent, modifier = Modifier.size(17.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Relatórios", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
+                                Icon(Icons.Rounded.AccountBalance, contentDescription = null, tint = MbColors.Accent, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("Contas", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg, maxLines = 1)
+                            }
+                        }
+                        Surface(
+                            onClick = onOpenReports,
+                            modifier = Modifier.weight(1f).bounceClick(0.96f),
+                            shape = RoundedCornerShape(16.dp),
+                            color = MbColors.Surface,
+                            border = BorderStroke(0.6.dp, MbColors.Border),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(Icons.Rounded.BarChart, contentDescription = null, tint = MbColors.Accent, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("Relatórios", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg, maxLines = 1)
                             }
                         }
                         Surface(
                             onClick = onOpenAi,
                             modifier = Modifier.weight(1f).bounceClick(0.96f),
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(16.dp),
                             color = MbColors.Surface,
                             border = BorderStroke(0.6.dp, MbColors.Purple.copy(alpha = 0.45f)),
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 13.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center,
                             ) {
-                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MbColors.Purple, modifier = Modifier.size(17.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Assistente IA", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MbColors.Purple, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("IA", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg, maxLines = 1)
                             }
                         }
                     }

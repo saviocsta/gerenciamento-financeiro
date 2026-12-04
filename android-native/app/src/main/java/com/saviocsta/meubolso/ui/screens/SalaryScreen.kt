@@ -1,6 +1,9 @@
 package com.saviocsta.meubolso.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronLeft
@@ -30,6 +34,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -46,6 +51,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +59,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,6 +88,7 @@ import com.saviocsta.meubolso.ui.components.mbTextFieldColors
 fun SalaryScreen(
     dashboard: ComputedDashboardState,
     hideValues: Boolean,
+    addEventTrigger: Int = 0,
     onSavePayEvent: (label: String, eventType: String, dateIso: String, amountCents: Long) -> Unit,
     onConfirmPayEventReceived: (String) -> Unit,
     onDeletePayEvent: (String) -> Unit,
@@ -107,6 +118,12 @@ fun SalaryScreen(
     var editingSchedule by remember { mutableStateOf<PayScheduleEntity?>(null) }
     var showScheduleModal by remember { mutableStateOf(false) }
 
+    LaunchedEffect(addEventTrigger) {
+        if (addEventTrigger > 0) {
+            showAddEventModal = true
+        }
+    }
+
     val monthEvents = remember(selectedMonth, snap.paySchedules, snap.payEvents, snap.holidays) {
         AccountAndCycleEngine.buildEffectivePayEvents(
             schedules = snap.paySchedules,
@@ -127,34 +144,44 @@ fun SalaryScreen(
     ) {
         if (cycle != null) {
             item {
-                MbHeroCard(cornerRadius = 24.dp, contentPadding = 18.dp) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column {
-                            Text("Ciclo atual", fontSize = 12.sp, color = MbColors.FgMuted)
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                "${MoneyAndDates.formatIsoBr(cycle.cycleStartDate)} → ${MoneyAndDates.formatIsoBr(cycle.nextPayDate)}",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MbColors.Fg,
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MbHeroCard(cornerRadius = 22.dp, contentPadding = 16.dp) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column {
+                                Text("Ciclo atual", fontSize = 12.sp, color = MbColors.FgMuted)
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    "${MoneyAndDates.formatIsoBr(cycle.cycleStartDate)} → ${MoneyAndDates.formatIsoBr(cycle.nextPayDate)}",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MbColors.Fg,
+                                )
+                            }
+                            StatusPill(
+                                text = "Faltam ${cycle.remainingDays} ${if (cycle.remainingDays == 1) "dia" else "dias"}",
+                                color = MbColors.AccentBright,
                             )
                         }
-                        StatusPill(
-                            text = "Faltam ${cycle.remainingDays} ${if (cycle.remainingDays == 1) "dia" else "dias"}",
-                            color = MbColors.AccentBright,
-                        )
                     }
-                    Spacer(Modifier.height(12.dp))
-                    HorizontalDivider(color = MbColors.Border, thickness = 0.5.dp)
-                    Spacer(Modifier.height(12.dp))
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Disponível/dia", fontSize = 11.sp, color = MbColors.FgMuted)
-                            Spacer(Modifier.height(3.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        MbCard(
+                            cornerRadius = 18.dp,
+                            contentPadding = 14.dp,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null, tint = MbColors.AccentBright, modifier = Modifier.size(16.dp))
+                                Text("Disponível/dia", fontSize = 11.sp, color = MbColors.FgMuted)
+                            }
+                            Spacer(Modifier.height(6.dp))
                             AnimatedBrlText(
                                 cents = cycle.availablePerDayCents,
                                 hideValues = hideValues,
@@ -163,9 +190,16 @@ fun SalaryScreen(
                                 color = if (cycle.availablePerDayCents < 0L) MbColors.Danger else MbColors.Success,
                             )
                         }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Sobra no ciclo", fontSize = 11.sp, color = MbColors.FgMuted)
-                            Spacer(Modifier.height(3.dp))
+                        MbCard(
+                            cornerRadius = 18.dp,
+                            contentPadding = 14.dp,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Rounded.Savings, contentDescription = null, tint = MbColors.Purple, modifier = Modifier.size(16.dp))
+                                Text("Sobra no ciclo", fontSize = 11.sp, color = MbColors.FgMuted)
+                            }
+                            Spacer(Modifier.height(6.dp))
                             AnimatedBrlText(
                                 cents = cycle.remainingCents,
                                 hideValues = hideValues,
@@ -204,6 +238,71 @@ fun SalaryScreen(
                     }
                     IconButton(onClick = { selectedMonth = MoneyAndDates.addYearMonths(selectedMonth, 1) }) {
                         Icon(Icons.Rounded.ChevronRight, contentDescription = "Próximo mês", tint = MbColors.Fg)
+                    }
+                }
+
+                // Distribuição semanal dos recebimentos (S1..S4)
+                val weeklyBuckets = remember(monthEvents) {
+                    val b = LongArray(4)
+                    monthEvents.forEach { ev ->
+                        val day = ev.adjustedDate.takeLast(2).toIntOrNull() ?: 1
+                        val idx = when {
+                            day <= 7 -> 0
+                            day <= 14 -> 1
+                            day <= 21 -> 2
+                            else -> 3
+                        }
+                        b[idx] += ev.amountCents.coerceAtLeast(0L)
+                    }
+                    b
+                }
+                if (!hideValues && weeklyBuckets.any { it > 0L }) {
+                    Spacer(Modifier.height(10.dp))
+                    val barProgress by animateFloatAsState(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 550),
+                        label = "salaryWeeklyBars",
+                    )
+                    val maxBucket = weeklyBuckets.maxOrNull()?.coerceAtLeast(1L) ?: 1L
+                    val trackColor = MbColors.Background.copy(alpha = 0.7f)
+                    val accentTop = MbColors.AccentBright
+                    val accentBottom = MbColors.Accent
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(78.dp),
+                    ) {
+                        val slotW = size.width / 4f
+                        val barW = (slotW * 0.44f).coerceAtMost(44.dp.toPx())
+                        val maxBarH = size.height - 8.dp.toPx()
+                        for (i in 0 until 4) {
+                            val left = slotW * i + (slotW - barW) / 2f
+                            drawRoundRect(
+                                color = trackColor,
+                                topLeft = Offset(left, 4.dp.toPx()),
+                                size = Size(barW, maxBarH),
+                                cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
+                            )
+                            val ratio = (weeklyBuckets[i].toFloat() / maxBucket.toFloat()).coerceIn(0f, 1f)
+                            val h = if (weeklyBuckets[i] > 0L) (maxBarH * ratio * barProgress).coerceAtLeast(8.dp.toPx()) else 0f
+                            if (h > 0f) {
+                                val top = 4.dp.toPx() + (maxBarH - h)
+                                drawRoundRect(
+                                    brush = Brush.verticalGradient(listOf(accentTop, accentBottom)),
+                                    topLeft = Offset(left, top),
+                                    size = Size(barW, h),
+                                    cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        listOf("S1 (1–7)", "S2 (8–14)", "S3 (15–21)", "S4 (22+)").forEach { lbl ->
+                            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                Text(lbl, fontSize = 10.sp, color = MbColors.FgMuted)
+                            }
+                        }
                     }
                 }
 

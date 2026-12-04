@@ -2,11 +2,13 @@ package com.saviocsta.meubolso.ui.screens
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -67,6 +69,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
@@ -190,6 +194,34 @@ fun TransactionsScreen(
 
     val monthNet = monthIncomes - monthExpenses - monthSavings
     val accumulatedBalance = openingBalance + monthNet
+
+    val topExpenseCategories = remember(monthTransactions, catById) {
+        val expList = monthTransactions.filter {
+            it.type == "expense" && !it.isCltPayrollLoan && !CreditCardEngine.isNeutralForBudgetTotals(it) && it.amountCents > 0L
+        }
+        val total = expList.sumOf { it.amountCents }
+        if (total <= 0L) emptyList() else {
+            val grouped = expList
+                .groupBy { it.categoryId ?: "__none__" }
+                .map { (catId, list) ->
+                    val sum = list.sumOf { it.amountCents }
+                    val cat = if (catId == "__none__") null else catById[catId]
+                    Triple(
+                        cat?.name ?: "Sem categoria",
+                        parseHexColor(cat?.color, MbColors.AccentBright),
+                        sum,
+                    )
+                }
+                .sortedByDescending { it.third }
+            val top4 = grouped.take(4)
+            val others = grouped.drop(4).sumOf { it.third }
+            val combined = if (others > 0L) top4 + Triple("Outros", MbColors.FgMuted, others) else top4
+            combined.map { (name, color, sum) ->
+                val pct = ((sum * 100.0) / total.toDouble()).toInt().coerceIn(1, 100)
+                Triple(name, color, pct)
+            }
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -570,6 +602,80 @@ fun TransactionsScreen(
                 }
             }
         } else {
+            if (!hideValues && topExpenseCategories.isNotEmpty()) {
+                item {
+                    val sweepAnim by animateFloatAsState(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 600),
+                        label = "donutSweep",
+                    )
+                    val topPct = topExpenseCategories.first().third
+                    val sumPct = topExpenseCategories.sumOf { it.third }.coerceAtLeast(1)
+                    MbCard(cornerRadius = 20.dp, contentPadding = 16.dp) {
+                        Text("Gastos por categoria", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier.size(96.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Canvas(modifier = Modifier.size(88.dp)) {
+                                    val strokeW = 13.dp.toPx()
+                                    var startAngle = -90f
+                                    topExpenseCategories.forEach { (_, color, pct) ->
+                                        val sweep = (pct.toFloat() / sumPct.toFloat()) * 360f * sweepAnim
+                                        drawArc(
+                                            color = color,
+                                            startAngle = startAngle,
+                                            sweepAngle = (sweep - 3f).coerceAtLeast(1f),
+                                            useCenter = false,
+                                            style = Stroke(width = strokeW, cap = StrokeCap.Round),
+                                        )
+                                        startAngle += sweep
+                                    }
+                                }
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text("$topPct%", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MbColors.Fg)
+                                    Text("maior", fontSize = 9.sp, color = MbColors.FgMuted)
+                                }
+                            }
+                            Spacer(Modifier.width(16.dp))
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                topExpenseCategories.forEach { (catName, color, pct) ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(9.dp)
+                                                .clip(CircleShape)
+                                                .background(color),
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = catName,
+                                            fontSize = 12.sp,
+                                            color = MbColors.Fg,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("$pct%", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MbColors.FgMuted)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             if (monthTransactions.isEmpty()) {
                 item {
                     MbCard {

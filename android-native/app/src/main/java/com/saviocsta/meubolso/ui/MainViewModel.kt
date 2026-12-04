@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.saviocsta.meubolso.AvailablePerDayWidgetProvider
 import com.saviocsta.meubolso.MeuBolsoApp
 import com.saviocsta.meubolso.core.auth.AuthSession
+import com.saviocsta.meubolso.core.auth.FinancialGoal
 import com.saviocsta.meubolso.data.local.AccountEntity
 import com.saviocsta.meubolso.data.local.BankNotificationDraftEntity
 import com.saviocsta.meubolso.data.local.CategoryEntity
@@ -89,6 +90,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val session: StateFlow<AuthSession?> = sessionManager.session
     val hideValues: StateFlow<Boolean> = sessionManager.hideValues
     val biometricEnabled: StateFlow<Boolean> = sessionManager.biometricEnabled
+    val isLightTheme: StateFlow<Boolean> = sessionManager.isLightTheme
     val syncStatus: StateFlow<SyncStatus> = syncEngine.status
     val lastSyncAtMs: StateFlow<Long> = sessionManager.lastSyncAtMs
 
@@ -128,6 +130,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val activePlan: StateFlow<PlanEntity?> = combine(plans, sessionManager.activePlanId) { list, activeId ->
         list.firstOrNull { it.id == activeId } ?: list.firstOrNull()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val planGoals: StateFlow<List<FinancialGoal>> = combine(sessionManager.goals, activePlan) { all, plan ->
+        val pid = plan?.id ?: return@combine emptyList()
+        all.filter { it.planId == pid }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val trashTransactions: StateFlow<List<TransactionEntity>> = activePlan.flatMapLatest { plan ->
         if (plan == null) flowOf(emptyList()) else repository.dao.observeTrashTransactions(plan.id)
@@ -330,6 +337,47 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setBiometricEnabled(enabled: Boolean) {
         sessionManager.setBiometricEnabled(enabled)
+    }
+
+    fun setLightTheme(enabled: Boolean) {
+        sessionManager.setLightTheme(enabled)
+    }
+
+    fun saveGoal(
+        existingId: String? = null,
+        name: String,
+        targetCents: Long,
+        currentCents: Long,
+        color: String,
+    ) {
+        val planId = activePlan.value?.id ?: return
+        val cur = sessionManager.goals.value.toMutableList()
+        val item = FinancialGoal(
+            id = existingId ?: java.util.UUID.randomUUID().toString(),
+            planId = planId,
+            name = name.trim(),
+            targetCents = targetCents.coerceAtLeast(100L),
+            currentCents = currentCents.coerceAtLeast(0L),
+            color = color,
+        )
+        val idx = cur.indexOfFirst { it.id == item.id }
+        if (idx >= 0) cur[idx] = item else cur.add(item)
+        sessionManager.saveGoals(cur)
+        showToast("Meta '${item.name}' salva!")
+    }
+
+    fun addGoalDeposit(goalId: String, amountCents: Long) {
+        if (amountCents <= 0L) return
+        val cur = sessionManager.goals.value.map { g ->
+            if (g.id == goalId) g.copy(currentCents = (g.currentCents + amountCents).coerceAtLeast(0L)) else g
+        }
+        sessionManager.saveGoals(cur)
+        showToast("Aporte adicionado à meta!")
+    }
+
+    fun deleteGoal(goalId: String) {
+        sessionManager.saveGoals(sessionManager.goals.value.filterNot { it.id == goalId })
+        showToast("Meta removida.")
     }
 
     fun setRemindersEnabled(enabled: Boolean) {

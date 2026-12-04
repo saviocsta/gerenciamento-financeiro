@@ -9,10 +9,14 @@ import com.saviocsta.meubolso.domain.finance.AccountAndCycleEngine
 import com.saviocsta.meubolso.domain.finance.BankNotificationParser
 import com.saviocsta.meubolso.domain.finance.CltAndExtrasEngine
 import com.saviocsta.meubolso.domain.finance.CreditCardEngine
+import com.saviocsta.meubolso.domain.finance.FORM_PAYMENT_METHODS
+import com.saviocsta.meubolso.domain.finance.MoneyAndDates
 import com.saviocsta.meubolso.domain.finance.QuickEntryParser
+import com.saviocsta.meubolso.domain.finance.validateTransactionForm
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -217,5 +221,49 @@ class FinanceEngineTest {
         assertEquals("expense", imported[0].type)
         assertEquals(25000L, imported[1].amountCents)
         assertEquals("income", imported[1].type)
+    }
+
+    @Test
+    fun transactionFormValidationAndBrDateFormattingWorkCorrectly() {
+        assertEquals("03/12/2026", MoneyAndDates.formatBrDateInput("03122026"))
+        assertEquals("2026-12-03", MoneyAndDates.parseBrDateToIso("03/12/2026"))
+        assertNull(MoneyAndDates.parseBrDateToIso("31/02/2026"))
+
+        assertTrue(FORM_PAYMENT_METHODS.none { it.first == "pix_credit" })
+
+        val invalid = validateTransactionForm(
+            amountText = "",
+            description = " ",
+            dateBr = "31/02/2026",
+            usesCard = true,
+            selectedCardId = null,
+            isInstallment = true,
+            installmentsText = "1",
+            isSubscription = true,
+            billingDayText = "35",
+        )
+        assertFalse(invalid.isValid)
+        assertNotNull(invalid.amountError)
+        assertNotNull(invalid.descriptionError)
+        assertNotNull(invalid.dateError)
+        assertNotNull(invalid.cardError)
+        assertNotNull(invalid.installmentError)
+        assertNotNull(invalid.billingDayError)
+
+        val valid = validateTransactionForm(
+            amountText = "87,50",
+            description = "Supermercado",
+            dateBr = "03/12/2026",
+            usesCard = true,
+            selectedCardId = "card-nu",
+            isInstallment = true,
+            installmentsText = "3",
+            isSubscription = false,
+            billingDayText = "",
+        )
+        assertTrue(valid.isValid)
+        assertEquals(8750L, valid.parsedAmountCents)
+        assertEquals("2026-12-03", valid.parsedDateIso)
+        assertTrue(MoneyAndDates.formatBrl(8750L, hideValues = true).contains("••"))
     }
 }

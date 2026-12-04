@@ -28,12 +28,14 @@ import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Refresh
@@ -77,6 +79,7 @@ import com.saviocsta.meubolso.nativefeatures.BiometricLockManager
 import com.saviocsta.meubolso.nativefeatures.RemoteAndroidVersion
 import com.saviocsta.meubolso.ui.components.AnimatedProgressBar
 import com.saviocsta.meubolso.ui.components.MbCard
+import com.saviocsta.meubolso.ui.components.MbSegmentedControl
 import com.saviocsta.meubolso.ui.components.StatusPill
 import com.saviocsta.meubolso.ui.components.bounceClick
 import com.saviocsta.meubolso.ui.components.mbTextFieldColors
@@ -95,6 +98,7 @@ fun SettingsScreen(
     pendingSyncCount: Int,
     lastSyncAtMs: Long,
     hideValues: Boolean,
+    isLightTheme: Boolean = false,
     biometricEnabled: Boolean,
     remindersEnabled: Boolean,
     updateState: AppUpdateState,
@@ -107,6 +111,7 @@ fun SettingsScreen(
     onImportFileContent: (String) -> Unit,
     onSyncNow: () -> Unit,
     onToggleHideValues: () -> Unit,
+    onSetLightTheme: (Boolean) -> Unit = {},
     onSetBiometricEnabled: (Boolean) -> Unit,
     onSetRemindersEnabled: (Boolean) -> Unit,
     onCheckUpdate: () -> Unit,
@@ -316,10 +321,38 @@ fun SettingsScreen(
             }
         }
 
-        // Privacidade, Lembretes e Recursos Nativos Android
+        // Aparência, Privacidade, Lembretes e Recursos Nativos Android
         item {
             MbCard(cornerRadius = 20.dp, contentPadding = 16.dp) {
-                Text("Privacidade, lembretes e recursos nativos", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
+                Text("Aparência, privacidade e recursos nativos", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MbColors.Fg)
+                Spacer(Modifier.height(12.dp))
+
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = if (isLightTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                        contentDescription = null,
+                        tint = MbColors.AccentBright,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Tema do aplicativo", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MbColors.Fg)
+                        Text(
+                            if (isLightTheme) "Modo claro ativado" else "Modo escuro esmeralda (padrão)",
+                            fontSize = 12.sp,
+                            color = MbColors.FgMuted,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                MbSegmentedControl(
+                    options = listOf("dark" to "Escuro", "light" to "Claro"),
+                    selected = if (isLightTheme) "light" else "dark",
+                    onSelect = { onSetLightTheme(it == "light") },
+                )
+
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider(color = MbColors.Border, thickness = 0.5.dp)
                 Spacer(Modifier.height(12.dp))
 
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
